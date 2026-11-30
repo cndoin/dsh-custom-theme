@@ -24,7 +24,7 @@ Apple-style liquid-glass composer with a pointer-following specular highlight.
 | **WCAG 2.1 readability check** | Eight text/plate pairs graded in the scheme you are looking at, measured on the tokens actually emitted. Below-AA spots are named instead of hidden. |
 | **Share codes** | One `dsct1:…` string carries the CSS *and* the mapping options, so someone else reproduces your theme exactly. |
 | **Paste-safety** | Only CSS custom-property *declarations* are read. Pasted content is never inserted as a stylesheet. `url()`, `@import`, `expression()`, `javascript:`, braces and semicolons are rejected. |
-| **Custom wallpaper** | Image or video, `blur` / `dim` / `tint` sliders, optional local file (downscaled to 1920 px and re-encoded as JPEG before storage). |
+| **Wallpaper, three ways** | Procedural **live scenes** (pure CSS, no assets, no network), an image URL or local file, or a looping video — with `blur` / `dim` / `tint` sliders. |
 | **Liquid glass** | Frosted composer with a white specular highlight that follows the pointer. The element itself never scales or transforms. |
 | **Interaction effects** | Optional fade-in for new reply text, button feedback and glass that stays visible while typing. |
 | **Offline, no telemetry** | Everything runs in the renderer. No network requests, no analytics, no account. |
@@ -154,6 +154,51 @@ switches were on. Codes are UTF-8 and URL-safe, so non-ASCII theme names survive
 The wallpaper and glass card is independent of the theme paste; changes are instant and do
 not require Apply. Both are **off by default** — enable them only if you want them.
 
+The background has three kinds:
+
+| Kind | What it is |
+| --- | --- |
+| **Live** | A procedurally generated moving scene — pure CSS, nothing to download. |
+| **Image** | A URL, or a local file downscaled to 1920 px and re-encoded as JPEG. |
+| **Video** | An `http(s)` URL to a looping video. |
+
+#### Live scenes
+
+Four built-in scenes — **Aurora**, **Mesh gradient**, **Starfield**, **Grid** — generated as
+CSS keyframes with no canvas, no WebGL, no shader and no bundled asset.
+
+Two constraints shaped that choice:
+
+- **Only `transform` and `opacity` animate.** Both are compositor properties, so the motion
+  keeps running on the GPU while the renderer is busy streaming reply tokens. Animating
+  `background-position` or `filter` would force a full-window main-thread repaint every
+  frame — exactly the jank this plugin already fights elsewhere.
+- **`prefers-reduced-motion` freezes the scene outright.** A breathing gradient is precisely
+  what that preference exists to stop, so it gets a still frame rather than a slower
+  animation.
+
+Flow speed and scene strength each have a slider and a discrete-stop dropdown.
+
+#### Why there is no "see-through window" mode
+
+The obvious wish is to put Wallpaper Engine (or any animated desktop) *behind* the app and
+make the window translucent. That is **not possible** with the current DSH desktop build, and
+the reason is in the main process, not in this plugin:
+
+- Electron can only make a window translucent via the `transparent: true` **creation-time**
+  flag. DSH's shipped `lib/main.js` contains **zero** occurrences of `transparent:`.
+- On Windows the main window is created with an **opaque** `backgroundColor`
+  (`chromeFallbackFill()` → `#1b1b1c` / `#f9fafb`) plus `titleBarStyle: 'hidden'`.
+- `backgroundMaterial: 'acrylic'` appears **only on the welcome window**, and `vibrancy` /
+  `backgroundColor: '#00000000'` only on macOS.
+- The preload exposes no renderer-callable `setBackgroundColor` and no window-control IPC
+  channel, so a plugin cannot change any of this at runtime.
+
+Making it work would mean patching and re-signing `app.asar` on every DSH upgrade, and would
+turn a self-contained plugin into a fork of the host. The live scenes are the honest
+alternative: the animation happens *inside* the window, where a plugin is actually allowed to
+draw.
+
 Every numeric parameter now has **both** a discrete-stop dropdown and its original slider
 (the two stay in sync); dragging the slider flips the dropdown to "Custom". The glass card
 also offers three one-click quality presets: **Smooth** (recommended on low-end machines:
@@ -192,7 +237,7 @@ The parser is exercised against a matrix of real generator outputs, not just the
 | Single-palette community exports | companion dark/light scheme derived from luminance |
 | `dsct1:` share codes | decoded to CSS + mapping options, even inside a sentence |
 
-`npm test` runs 117 unit tests plus six compatibility scripts:
+`npm test` runs 121 unit tests plus six compatibility scripts:
 
 ```
 ALL FORMATS PASS                 0 case(s) need attention
@@ -318,7 +363,7 @@ scripts/build-presets.mjs  Regenerates presets.json from the frozen tweakcn fixt
 client.js               Generated browser half — committed, no build step at install time.
 index.js                Host half: a no-op entry (state lives in the browser).
 cordis.patch.yml        Inserts only this plugin's own entry.
-tests/                  117 unit tests, including a VM end-to-end DOM injection check.
+tests/                  121 unit tests, including a VM end-to-end DOM injection check.
 tests/fixtures/         Self-contained fact snapshots: 8 theme exports, the 42
                         tweakcn presets, the DSH token-name / declaration sheets.
 scripts/                Compatibility / adversarial / generator-parity probes.
@@ -350,7 +395,7 @@ the same code the tests import.
 
 ```bash
 node scripts/build.mjs     # regenerate client.js
-npm test                   # 117 unit tests + 6 compatibility scripts
+npm test                   # 121 unit tests + 6 compatibility scripts
 npm run check              # build + node --check + full test
 ```
 

@@ -3,6 +3,38 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.0] - 2026-12-01
+
+### Added
+
+- **Procedural live wallpapers.** A third background kind alongside image and video: four
+  built-in scenes (**Aurora**, **Mesh gradient**, **Starfield**, **Grid**) generated as CSS
+  keyframes. No canvas, no WebGL, no shader, no bundled asset, no network — so the feature
+  works offline and adds nothing to the package. Flow speed and scene strength are adjustable.
+  Only `transform` and `opacity` animate, which keeps the motion on the GPU compositor while
+  the renderer streams tokens; `prefers-reduced-motion` freezes the scene to a still frame
+  instead of merely slowing it.
+
+### Documented
+
+- **Why there is no see-through-window mode.** Putting Wallpaper Engine behind the app and
+  making the window translucent is impossible with the shipped desktop build, and the reason
+  is verifiable rather than assumed: DSH's `lib/main.js` (848,505 bytes) contains **zero**
+  occurrences of `transparent:`; the Windows main window uses an opaque `backgroundColor`
+  (`chromeFallbackFill()`), `backgroundMaterial: 'acrylic'` appears only on the welcome window,
+  and `vibrancy` / `#00000000` only on macOS. The preload exposes no renderer-callable
+  `setBackgroundColor` and no window-control IPC, so no plugin can change it at runtime.
+  Doing it anyway would require patching and re-signing `app.asar` on every DSH upgrade. Live
+  scenes are the honest alternative: the animation happens inside the window.
+
+### Changed
+
+- `describeMedia()` returns a `live` descriptor with no attributes, and `hasMedia` now asks
+  the *kind* rather than the source string, because a scene legitimately has no URL.
+- Switching to a live scene clears any stored URL, so switching back cannot resurrect a
+  wallpaper the user thought they had replaced, and a URL handed to a live scene is reported
+  as an error rather than silently dropped.
+
 ## [1.3.0] - 2026-12-01
 
 Four changes, each one answering something measurable rather than a hunch.

@@ -343,6 +343,49 @@ window.__ModuleLoader__.load({
   max-height: 132px;
   overflow: auto;
 }
+/* --- live scenes ------------------------------------------------------ */
+.cctLive { display: flex; flex-direction: column; gap: 10px; }
+.cctLiveGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+.cctSceneSwatch {
+  display: block;
+  height: 44px;
+  /* The swatch is a miniature of the scene, painted with the same palette the
+     real layer uses. Static: a grid of eight animating previews would cost more
+     than the one background it is previewing. */
+  background-color: var(--dsw-alias-bg-layer-2);
+}
+.cctSceneSwatch[data-scene='aurora'] {
+  background-image:
+    radial-gradient(circle at 18% 12%, rgb(72 120 255 / 0.85), transparent 60%),
+    radial-gradient(circle at 82% 78%, rgb(150 90 255 / 0.7), transparent 62%),
+    radial-gradient(circle at 50% 100%, rgb(40 200 190 / 0.55), transparent 65%);
+}
+.cctSceneSwatch[data-scene='mesh'] {
+  background-image:
+    radial-gradient(circle at 10% 20%, rgb(255 110 160 / 0.8), transparent 58%),
+    radial-gradient(circle at 90% 15%, rgb(120 140 255 / 0.75), transparent 60%),
+    radial-gradient(circle at 20% 90%, rgb(80 220 200 / 0.7), transparent 60%),
+    radial-gradient(circle at 80% 85%, rgb(255 200 100 / 0.6), transparent 58%);
+}
+.cctSceneSwatch[data-scene='starfield'] {
+  background-color: #0b1020;
+  background-image:
+    radial-gradient(circle, rgb(255 255 255 / 0.95) 0 1px, transparent 1.5px),
+    radial-gradient(circle, rgb(190 210 255 / 0.8) 0 1px, transparent 1.5px);
+  background-size: 26px 26px, 17px 17px;
+  background-position: 0 0, 8px 11px;
+}
+.cctSceneSwatch[data-scene='grid'] {
+  background-color: #0a1420;
+  background-image:
+    linear-gradient(to right, rgb(120 200 255 / 0.5) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(120 200 255 / 0.5) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
 .cctDivider { height: 0.5px; background: var(--dsw-alias-border-l1); }
 /* --- master switch ---------------------------------------------------- */
 .cctMaster {
@@ -1019,7 +1062,11 @@ window.__ModuleLoader__.load({
           || typeof body.appendChild !== 'function') { teardownDom(); return; }
 
         const mediaInfo = describeMedia(bd);
-        const mediaKey = mediaInfo === null ? '' : `${mediaInfo.tag}:${mediaInfo.attributes.src}`;
+        // A live scene's identity is the scene id: changing it must rebuild the
+        // layer stack, because the number of bands differs per scene.
+        const mediaKey = mediaInfo === null
+          ? ''
+          : (mediaInfo.tag === 'live' ? `live:${bd.live}` : `${mediaInfo.tag}:${mediaInfo.attributes.src}`);
 
         // Full rebuild only when the media identity changes.
         if (dom.layer !== null && dom.mediaKey !== mediaKey) {
@@ -1045,7 +1092,8 @@ window.__ModuleLoader__.load({
           dom.style.textContent = css;
         }
 
-        const needsCaptionDrag = bd.enabled === true && bd.source !== ''
+        const needsCaptionDrag = bd.enabled === true
+          && (bd.kind === 'live' || bd.source !== '')
           && document.documentElement.hasAttribute('data-windows-titlebar');
         if (needsCaptionDrag && captionDrag === null) {
           captionDrag = document.createElement('div');
@@ -1069,22 +1117,39 @@ window.__ModuleLoader__.load({
           // region computation, never clicks. Harmless on Web and Windows,
           // where the attribute is not read.
           layer.setAttribute('data-window-drag-exclude', '');
-          const media = document.createElement(mediaInfo.tag);
-          for (const [key, value] of Object.entries(mediaInfo.attributes)) {
-            if (value === true) media.setAttribute(key, '');
-            else if (value !== false) media.setAttribute(key, String(value));
+          if (mediaInfo.tag === 'live') {
+            // One element per scene layer; the CSS paints and animates them.
+            // No media element and no network — nothing here can decode.
+            const live = document.createElement('div');
+            live.id = `${BACKDROP_LAYER_ID}-live`;
+            live.setAttribute('aria-hidden', 'true');
+            const scene = LIVE_SCENES[bd.live] ?? LIVE_SCENES[DEFAULT_BACKDROP.live];
+            for (const layerSpec of scene.layers) {
+              const band = document.createElement('div');
+              band.className = 'dsh-live-layer';
+              band.dataset.tone = layerSpec.tone;
+              live.appendChild(band);
+            }
+            layer.appendChild(live);
+            dom.media = live;
+          } else {
+            const media = document.createElement(mediaInfo.tag);
+            for (const [key, value] of Object.entries(mediaInfo.attributes)) {
+              if (value === true) media.setAttribute(key, '');
+              else if (value !== false) media.setAttribute(key, String(value));
+            }
+            layer.appendChild(media);
+            dom.media = media;
           }
-          layer.appendChild(media);
           const scrim = document.createElement('div');
           scrim.className = 'dsh-backdrop-scrim';
           layer.appendChild(scrim);
           body.appendChild(layer);
           dom.layer = layer;
-          dom.media = media;
           dom.mediaKey = mediaKey;
 
           if (mediaInfo.tag === 'video' && shouldPauseVideo(bd)) {
-            try { media.pause(); media.removeAttribute('autoplay'); } catch { /* noop */ }
+            try { dom.media.pause(); dom.media.removeAttribute('autoplay'); } catch { /* noop */ }
           }
         } else if (dom.media !== null && dom.media.tagName === 'VIDEO') {
           // Reduced-motion may change without the media identity changing.
@@ -1096,7 +1161,7 @@ window.__ModuleLoader__.load({
           }
         }
 
-        if (bd.enabled === true && bd.source !== '') body.setAttribute(BACKDROP_ATTR, 'on');
+        if (bd.enabled === true && (bd.kind === 'live' || bd.source !== '')) body.setAttribute(BACKDROP_ATTR, 'on');
         else body.removeAttribute(BACKDROP_ATTR);
         if (bd.glass) body.setAttribute(GLASS_ATTR, 'on');
         else body.removeAttribute(GLASS_ATTR);
@@ -1733,12 +1798,14 @@ window.__ModuleLoader__.load({
               h('label', { key: 'l', className: 'cctInlineLabel' }, t('bg.kind')),
               h('select', {
                 key: 's', className: 'cctSelect', value: bd.kind,
+                'data-role': 'kind',
                 onChange: event => setBackdrop('kind', event.target.value),
               }, [
+                h('option', { key: 'live', value: 'live' }, t('bg.kindLive')),
                 h('option', { key: 'img', value: 'image' }, t('bg.kindImage')),
                 h('option', { key: 'vid', value: 'video' }, t('bg.kindVideo')),
               ]),
-              h('select', {
+              bd.kind === 'live' ? null : h('select', {
                 key: 'fit', className: 'cctSelect', value: bd.fit,
                 onChange: event => setBackdrop('fit', event.target.value),
               }, [
@@ -1747,7 +1814,35 @@ window.__ModuleLoader__.load({
               ]),
             ]),
 
-            h('input', {
+            // ---- procedural scenes ------------------------------------
+            // No URL, no file, no network: the scene is CSS keyframes, so the
+            // whole feature works offline and adds nothing to the package.
+            bd.kind !== 'live' ? null : h('div', { key: 'live', className: 'cctLive' }, [
+              h('div', { className: 'cctHint', key: 'h' }, t('bg.liveHint')),
+              h('div', { className: 'cctLiveGrid', key: 'grid' }, LIVE_SCENE_IDS.map(id => h('button', {
+                key: id,
+                type: 'button',
+                className: 'cctTile',
+                'data-scene': id,
+                'data-active': bd.live === id ? 'true' : 'false',
+                'aria-label': t(`bg.scene.${id}`),
+                title: t(`bg.scene.${id}`),
+                onClick: () => setBackdrop('live', id),
+              }, [
+                h('span', {
+                  key: 'sw',
+                  className: 'cctSceneSwatch',
+                  'data-scene': id,
+                  'aria-hidden': 'true',
+                }),
+                h('span', { key: 'label', className: 'cctTileLabel' }, t(`bg.scene.${id}`)),
+              ]))),
+              slider('liveSpeed', t('bg.liveSpeed'), 20, 300, 10, '%'),
+              slider('liveIntensity', t('bg.liveIntensity'), 20, 100, 5, '%'),
+              h('div', { className: 'cctHint', key: 'perf' }, t('bg.liveMotion')),
+            ]),
+
+            bd.kind === 'live' ? null : h('input', {
               key: 'url', className: 'cctInputSmall', type: 'text',
               value: urlDraft ?? (bd.source.startsWith('data:') ? '' : bd.source),
               placeholder: t(bd.source.startsWith('data:') ? 'bg.localImage' : 'bg.urlPlaceholder'),
@@ -1759,7 +1854,7 @@ window.__ModuleLoader__.load({
               },
               onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.blur(); },
             }),
-            h('div', { className: 'cctRow', key: 'filerow' }, [
+            bd.kind === 'live' ? null : h('div', { className: 'cctRow', key: 'filerow' }, [
               h('label', { key: 'f', className: 'cctButton', htmlFor: 'cct-bg-file' }, t('bg.pickFile')),
               h('input', {
                 key: 'i', id: 'cct-bg-file', type: 'file',

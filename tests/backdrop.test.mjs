@@ -17,6 +17,7 @@ import {
   checkBackgroundUrl, normalizeBackdrop, buildBackdropCss, buildGlassCss,
   buildBackgroundTokens, describeMedia, shouldPauseVideo,
   pointerGlassVars, restingGlassVars, buildWindowDragCss,
+  LIVE_SCENES, LIVE_SCENE_IDS, buildLiveSceneCss,
 } from '../src/backdrop.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -728,4 +729,84 @@ test('a stored profile with custom numbers is honestly labelled custom', () => {
   // mislabelled as a named look after an upgrade.
   const bd = normalizeBackdrop({ glass: true, glassBlur: 21 }).backdrop;
   assert.equal(bd.glassPreset, 'custom');
+});
+
+// ---------------------------------------------------------------------------
+// Procedural (live) wallpapers
+// ---------------------------------------------------------------------------
+
+test('every live scene is complete and generates real CSS', async () => {
+  assert.ok(LIVE_SCENE_IDS.length >= 4, `expected several scenes, got ${LIVE_SCENE_IDS.length}`);
+
+  for (const id of LIVE_SCENE_IDS) {
+    const scene = LIVE_SCENES[id];
+    assert.ok(scene !== undefined, `${id} exists`);
+    assert.ok(scene.layers.length > 0, `${id} has at least one layer`);
+    for (const layer of scene.layers) {
+      assert.equal(typeof layer.motion, 'string', `${id}/${layer.tone} names a motion`);
+      assert.ok(Number.isFinite(layer.alpha) && layer.alpha > 0 && layer.alpha <= 1,
+        `${id}/${layer.tone} alpha ${layer.alpha}`);
+      // Colours are bare "r g b" triples so CSS `rgb()` interpolation works.
+      assert.match(layer.color, /^\d{1,3} \d{1,3} \d{1,3}$/, `${id}/${layer.tone} colour`);
+    }
+
+    const { backdrop } = normalizeBackdrop({ enabled: true, kind: 'live', live: id });
+    assert.equal(backdrop.kind, 'live');
+    assert.equal(backdrop.source, '', 'a live scene carries no URL');
+    assert.equal(backdrop.live, id);
+
+    const css = buildBackdropCss(backdrop, null);
+    assert.ok(css.length > 500, `${id}: expected a stylesheet, got ${css.length} bytes`);
+    // The freeze rule is what makes this safe for reduced-motion users.
+    assert.match(css, /prefers-reduced-motion: reduce/, `${id} freezes under reduced motion`);
+    // Only compositor properties may animate, or the animation repaints the
+    // whole window on the main thread while tokens stream.
+    assert.match(css, /@keyframes dsh-live-/, `${id} has keyframes`);
+    const animated = [...css.matchAll(/@keyframes dsh-live-[\w-]+\s*\{([^}]*\}[^}]*)\}/g)]
+      .map(m => m[1]).join(' ');
+    assert.ok(!/background-position|filter|box-shadow|width\s*:|height\s*:/.test(animated),
+      `${id}: keyframes must animate only transform/opacity, saw: ${animated.slice(0, 120)}`);
+    assert.match(animated, /transform/, `${id} moves something`);
+  }
+});
+
+test('the speed slider scales every animation without rewriting them', () => {
+  const at = (speed) => {
+    const { backdrop } = normalizeBackdrop({ enabled: true, kind: 'live', live: 'mesh', liveSpeed: speed });
+    const css = buildBackdropCss(backdrop, null);
+    return (css.match(/dsh-live-mesh-a ([0-9.]+)s/) ?? [])[1];
+  };
+  const slow = Number(at(100));
+  const fast = Number(at(200));
+  assert.ok(Number.isFinite(slow) && slow > 0, `base duration ${slow}`);
+  assert.ok(Math.abs(fast - slow / 2) < 0.05, `200% should halve ${slow} -> ${fast}`);
+  // Out-of-range speeds clamp rather than producing a 0s (frozen) or absurd value.
+  assert.equal(Number(at(1)), Number(at(20)), 'below the floor clamps up');
+  assert.equal(Number(at(9999)), Number(at(300)), 'above the ceiling clamps down');
+});
+
+test('a live scene never keeps a stale URL and rejects one', () => {
+  // Switching image -> live must drop the old source, or switching back would
+  // resurrect a wallpaper the user thought they had replaced.
+  const { backdrop } = normalizeBackdrop({ kind: 'live', live: 'aurora', source: 'https://example.test/a.jpg' });
+  assert.equal(backdrop.source, '', 'stale source cleared');
+
+  // A URL handed to a live scene is a mistake, and is reported as one.
+  assert.equal(checkBackgroundUrl('https://example.test/a.jpg', 'live').ok, false);
+  assert.equal(checkBackgroundUrl('', 'live').ok, true, 'no URL is correct for a scene');
+
+  // An unknown scene id falls back instead of rendering nothing.
+  assert.equal(normalizeBackdrop({ kind: 'live', live: 'nope' }).backdrop.live, DEFAULT_BACKDROP.live);
+});
+
+test('a live scene needs no media element and keeps the drag repair', () => {
+  const { backdrop } = normalizeBackdrop({ enabled: true, kind: 'live', live: 'starfield' });
+  const info = describeMedia(backdrop);
+  assert.equal(info.tag, 'live', 'builds a div stack, not an img/video');
+  assert.deepEqual(info.attributes, {}, 'nothing to load');
+
+  // Image and video behaviour is unchanged.
+  const img = describeMedia(normalizeBackdrop({ enabled: true, kind: 'image', source: 'https://e.test/a.png' }).backdrop);
+  assert.equal(img.tag, 'img');
+  assert.equal(describeMedia(normalizeBackdrop({ enabled: false, kind: 'live' }).backdrop), null);
 });

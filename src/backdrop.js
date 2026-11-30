@@ -41,8 +41,11 @@ export const GLASS_ATTR = 'data-dsh-glass';
 
 export const DEFAULT_BACKDROP = Object.freeze({
   enabled: false,
-  kind: 'image',              // 'image' | 'video'
+  kind: 'image',              // 'image' | 'video' | 'live'
   source: '',                 // URL or raster data URL
+  live: 'aurora',             // which procedural scene, when kind === 'live'
+  liveSpeed: 100,             // 20..300 %, multiplies every scene's own tempo
+  liveIntensity: 100,         // 20..100 %, opacity of the scene behind the scrim
   blur: 0,                    // background blur, 0..40 px
   dim: 35,                    // scrim darkening, 0..70 %
   tint: '',                   // optional #rrggbb colour cast
@@ -76,6 +79,8 @@ export const SLIDER_STEPS = Object.freeze({
   blur:             Object.freeze([0, 6, 14, 26, 40]),
   dim:              Object.freeze([0, 20, 35, 55, 70]),
   tintStrength:     Object.freeze([0, 10, 20, 30, 40]),
+  liveSpeed:        Object.freeze([20, 50, 100, 180, 300]),
+  liveIntensity:    Object.freeze([20, 45, 70, 85, 100]),
   glassOpacity:     Object.freeze([0, 8, 14, 28, 50, 70]),
   glassBlur:        Object.freeze([0, 4, 8, 14, 22, 32]),
   glassSaturate:    Object.freeze([100, 130, 160, 190, 220]),
@@ -85,6 +90,61 @@ export const SLIDER_STEPS = Object.freeze({
   refract:          Object.freeze([0, 6, 12, 18, 24]),
   refractFrequency: Object.freeze([5, 12, 18, 24, 30]),
 });
+
+/**
+ * Procedural wallpapers.
+ *
+ * Everything here is CSS only — no canvas, no WebGL, no shader, no network, no
+ * bundled asset. That matters for three reasons:
+ *
+ *   1. A canvas loop would repaint the whole window at 30-60 fps *underneath*
+ *      an app that is streaming tokens; CSS transforms and opacity are
+ *      composited on the GPU and never touch the main thread.
+ *   2. Shipping a video file would add megabytes to a plugin that installs into
+ *      a local profile, and the repo's "no build step, no assets" property is
+ *      worth keeping.
+ *   3. `prefers-reduced-motion` can freeze all of it with one media query, which
+ *      a canvas loop has to implement by hand and often gets wrong.
+ *
+ * Each scene is a list of layers. `motion` is the keyframe name that layer
+ * animates with; a layer with no motion is static. `tone` is a stable id the
+ * settings page and the tests address a scene by.
+ */
+export const LIVE_SCENES = Object.freeze({
+  aurora: Object.freeze({
+    // Slow drifting colour fields: the calmest scene, and the default.
+    layers: Object.freeze([
+      { tone: 'a', motion: 'drift-a', size: 130, from: '18% 12%', color: '72 120 255', alpha: 0.55 },
+      { tone: 'b', motion: 'drift-b', size: 120, from: '82% 78%', color: '150 90 255', alpha: 0.42 },
+      { tone: 'c', motion: 'drift-c', size: 150, from: '50% 100%', color: '40 200 190', alpha: 0.32 },
+    ]),
+  }),
+  mesh: Object.freeze({
+    // Four-point gradient mesh; brighter and more "designer", still calm.
+    layers: Object.freeze([
+      { tone: 'a', motion: 'mesh-a', size: 110, from: '10% 20%', color: '255 110 160', alpha: 0.5 },
+      { tone: 'b', motion: 'mesh-b', size: 130, from: '90% 15%', color: '120 140 255', alpha: 0.45 },
+      { tone: 'c', motion: 'mesh-c', size: 120, from: '20% 90%', color: '80 220 200', alpha: 0.4 },
+      { tone: 'd', motion: 'mesh-d', size: 100, from: '80% 85%', color: '255 200 100', alpha: 0.3 },
+    ]),
+  }),
+  'starfield': Object.freeze({
+    // Static dot layers that only parallax; reads as depth without any glow.
+    layers: Object.freeze([
+      { tone: 'a', motion: 'stars-a', size: 100, from: '0 0', color: '255 255 255', alpha: 0.5 },
+      { tone: 'b', motion: 'stars-b', size: 100, from: '0 0', color: '190 210 255', alpha: 0.35 },
+    ]),
+  }),
+  'grid': Object.freeze({
+    // A single slowly panning perspective grid: the "technical" look.
+    layers: Object.freeze([
+      { tone: 'a', motion: 'grid-a', size: 100, from: '0 0', color: '120 200 255', alpha: 0.3 },
+    ]),
+  }),
+});
+
+/** Scene ids in display order; the settings page and tests share this list. */
+export const LIVE_SCENE_IDS = Object.freeze(Object.keys(LIVE_SCENES));
 
 /**
  * One-click glass "looks". They exist so a user never has to hunt through
@@ -149,6 +209,17 @@ const clampNumber = (value, min, max, fallback) => {
  * @returns `{ ok, value }` or `{ ok: false, reason }`.
  */
 export function checkBackgroundUrl(raw, kind) {
+  // A procedural scene has no URL at all, so `''` is the correct value rather
+  // than an error. Handled first: the empty check below would otherwise reject
+  // the only valid input a scene can have.
+  if (kind === 'live') {
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    // Only the empty string is valid; anything else is a caller mistake that
+    // must be reported rather than silently discarded.
+    return value === ''
+      ? { ok: true, value: '' }
+      : { ok: false, reason: 'a live scene takes no URL' };
+  }
   if (typeof raw !== 'string' || raw.trim() === '') return { ok: false, reason: 'empty' };
   const value = raw.trim();
   // eslint-disable-next-line no-control-regex
@@ -181,7 +252,9 @@ export function checkBackgroundUrl(raw, kind) {
  */
 export function normalizeBackdrop(raw) {
   const input = raw !== null && typeof raw === 'object' ? raw : {};
-  const kind = input.kind === 'video' ? 'video' : 'image';
+  const kind = ['video', 'live'].includes(input.kind)
+    ? input.kind
+    : 'image';
   const source = typeof input.source === 'string' ? input.source.trim() : '';
   const checked = source === '' ? { ok: true, value: '' } : checkBackgroundUrl(source, kind);
 
@@ -189,6 +262,9 @@ export function normalizeBackdrop(raw) {
     enabled: typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_BACKDROP.enabled,
     kind,
     source: checked.ok ? checked.value : '',
+    live: LIVE_SCENE_IDS.includes(input.live) ? input.live : DEFAULT_BACKDROP.live,
+    liveSpeed: clampNumber(input.liveSpeed, 20, 300, DEFAULT_BACKDROP.liveSpeed),
+    liveIntensity: clampNumber(input.liveIntensity, 20, 100, DEFAULT_BACKDROP.liveIntensity),
     blur: clampNumber(input.blur, 0, 40, DEFAULT_BACKDROP.blur),
     dim: clampNumber(input.dim, 0, 70, DEFAULT_BACKDROP.dim),
     tint: typeof input.tint === 'string' && /^#[0-9a-f]{6}$/i.test(input.tint) ? input.tint : '',
@@ -208,6 +284,9 @@ export function normalizeBackdrop(raw) {
     glassPreset: ['lite', 'balanced', 'fine', 'custom'].includes(input.glassPreset)
       ? input.glassPreset : DEFAULT_BACKDROP.glassPreset,
   };
+  // A live scene never keeps a URL: switching to `live` must not silently leave
+  // a stale source behind that would come back if the user switched back.
+  if (backdrop.kind === 'live') backdrop.source = '';
   if (input.glassPreset === 'balanced' && backdrop.refract === 0
     && matchGlassPreset({ ...backdrop, refract: DEFAULT_BACKDROP.refract }) === 'balanced') {
     backdrop.refract = DEFAULT_BACKDROP.refract;
@@ -257,7 +336,10 @@ export function buildBackdropCss(backdrop, captionFill) {
   // wallpaper switch is off (the first version gated everything behind
   // `enabled && source`, so ticking "liquid glass" alone silently did nothing).
   if (backdrop.enabled !== true && backdrop.glass !== true) return '';
-  const hasMedia = backdrop.enabled === true && backdrop.source !== '';
+  // A procedural scene has no URL by design, so "does this backdrop have
+  // artwork?" is answered by the kind, not by the source string.
+  const hasMedia = backdrop.enabled === true
+    && (backdrop.kind === 'live' || backdrop.source !== '');
   const blur = backdrop.performance ? Math.min(backdrop.blur, 8) : backdrop.blur;
   const dim = num(backdrop.dim / 100);
 
@@ -301,7 +383,28 @@ html[data-windows-titlebar] [data-window-drag] {
 }
 `.trim());
   }
-  if (hasMedia && backdrop.kind === 'image') {
+  if (hasMedia && backdrop.kind === 'live') {
+    // A live scene paints inside the layer element, not on the body: the body
+    // needs a transparent background so the layer shows through, and the scene
+    // needs to own its own stacking context so `blur` applies to it as a whole.
+    lines.push(`
+body[${BACKDROP_ATTR}="on"] { background-color: transparent !important; }
+#${BACKDROP_LAYER_ID}-live {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: ${num((backdrop.liveIntensity ?? 100) / 100)};
+  ${blur > 0 ? `filter: blur(${blur}px);\n  transform: scale(${num(1 + blur / 150)});` : ''}
+}
+#${BACKDROP_LAYER_ID}-live > .dsh-live-layer {
+  position: absolute;
+  inset: -25%;
+  background-repeat: no-repeat;
+  will-change: transform, opacity;
+}
+${buildLiveSceneCss(backdrop)}
+`.trim());
+  } else if (hasMedia && backdrop.kind === 'image') {
     // Belt-and-braces: paint the image on the body itself as well. A data URL
     // is validated by checkBackgroundUrl() and contains no quote/backslash, so
     // embedding it in url("…") is safe. This path survives any z-index issue.
@@ -354,6 +457,137 @@ body[${BACKDROP_ATTR}="on"] { background-color: transparent !important; }
 
   if (backdrop.glass) lines.push(buildGlassCss(backdrop));
   return lines.join('\n');
+}
+
+/**
+ * Build the keyframes and per-layer rules for one procedural scene.
+ *
+ * Two deliberate constraints shape this:
+ *
+ *   - Only `transform` and `opacity` are animated. Both are compositor
+ *     properties, so the animation keeps running on the GPU while the renderer
+ *     is busy streaming tokens. Animating `background-position` or `filter`
+ *     would force a main-thread repaint of a full-window surface every frame,
+ *     which is exactly the jank this plugin already fights elsewhere.
+ *   - Every duration is divided by `liveSpeed`, so one slider scales the whole
+ *     scene without touching the per-layer choreography.
+ *
+ * `prefers-reduced-motion` gets a hard freeze rather than a slower animation —
+ * a drifting gradient is precisely what that preference exists to stop.
+ *
+ * @param backdrop - normalised backdrop.
+ * @returns CSS text (keyframes + layer rules), or '' for an unknown scene.
+ */
+export function buildLiveSceneCss(backdrop) {
+  const scene = LIVE_SCENES[backdrop.live] ?? LIVE_SCENES[DEFAULT_BACKDROP.live];
+  if (scene === undefined) return '';
+  const speed = Math.max(0.2, (backdrop.liveSpeed ?? 100) / 100);
+  /** Scale a nominal duration by the speed slider; 2 decimals is plenty. */
+  const dur = (seconds) => `${Math.round((seconds / speed) * 100) / 100}s`;
+
+  const rules = scene.layers.map((layer, index) => {
+    const colour = `rgb(${layer.color})`;
+    // `starfield` and `grid` define their own artwork below; giving them a
+    // radial gradient first would emit a second `background-image` for the same
+    // element, which the later rule wins but which reads as a mistake.
+    const art = backdrop.live === 'starfield' || backdrop.live === 'grid';
+    return `
+#${BACKDROP_LAYER_ID}-live > .dsh-live-layer:nth-child(${index + 1}) {
+${art ? '' : `  background-image: radial-gradient(circle at ${layer.from}, ${colour} 0%, transparent ${layer.size / 2}%);
+`}  opacity: ${num(layer.alpha)};
+  animation: dsh-live-${layer.motion} ${dur(layer.seconds ?? 24)} ease-in-out infinite alternate;
+}`.trim();
+  });
+
+  // Keyframes. Each drift moves on a different axis pair so the layers never
+  // move as one block; `alternate` turns the linear motion into a there-and-back
+  // so no frame shows a jump.
+  const keyframes = `
+@keyframes dsh-live-drift-a {
+  from { transform: translate3d(-6%, -4%, 0) scale(1); }
+  to   { transform: translate3d(8%, 6%, 0) scale(1.12); }
+}
+@keyframes dsh-live-drift-b {
+  from { transform: translate3d(7%, 5%, 0) scale(1.08); }
+  to   { transform: translate3d(-9%, -3%, 0) scale(1); }
+}
+@keyframes dsh-live-drift-c {
+  from { transform: translate3d(0, 8%, 0) scale(1); }
+  to   { transform: translate3d(-7%, -7%, 0) scale(1.15); }
+}
+@keyframes dsh-live-mesh-a {
+  from { transform: translate3d(-4%, -6%, 0) scale(1); }
+  to   { transform: translate3d(6%, 4%, 0) scale(1.1); }
+}
+@keyframes dsh-live-mesh-b {
+  from { transform: translate3d(5%, -3%, 0) scale(1.05); }
+  to   { transform: translate3d(-6%, 7%, 0) scale(1); }
+}
+@keyframes dsh-live-mesh-c {
+  from { transform: translate3d(-5%, 6%, 0) scale(1); }
+  to   { transform: translate3d(7%, -5%, 0) scale(1.12); }
+}
+@keyframes dsh-live-mesh-d {
+  from { transform: translate3d(6%, 7%, 0) scale(1.08); }
+  to   { transform: translate3d(-5%, -6%, 0) scale(1); }
+}
+@keyframes dsh-live-stars-a {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-3%, -2%, 0); }
+}
+@keyframes dsh-live-stars-b {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(2%, -4%, 0); }
+}
+@keyframes dsh-live-grid-a {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(0, -12%, 0); }
+}
+`.trim();
+
+  // The two non-gradient scenes need their own artwork, expressed as repeating
+  // gradients so there is still nothing to download.
+  const art = backdrop.live === 'starfield'
+    ? `
+#${BACKDROP_LAYER_ID}-live > .dsh-live-layer:nth-child(1) {
+  background-image:
+    radial-gradient(circle, rgb(255 255 255 / 0.9) 0 1px, transparent 1.5px),
+    radial-gradient(circle, rgb(255 255 255 / 0.7) 0 1px, transparent 1.5px);
+  background-size: 140px 140px, 90px 90px;
+  background-position: 0 0, 40px 60px;
+}
+#${BACKDROP_LAYER_ID}-live > .dsh-live-layer:nth-child(2) {
+  background-image: radial-gradient(circle, rgb(190 210 255 / 0.6) 0 1px, transparent 1.5px);
+  background-size: 220px 220px;
+  background-position: 70px 20px;
+}
+`.trim()
+    : backdrop.live === 'grid'
+      ? `
+#${BACKDROP_LAYER_ID}-live > .dsh-live-layer:nth-child(1) {
+  inset: -60% -25%;
+  background-image:
+    linear-gradient(to right, rgb(120 200 255 / 0.28) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(120 200 255 / 0.28) 1px, transparent 1px);
+  background-size: 56px 56px;
+  transform-origin: center top;
+  perspective: 620px;
+}
+`.trim()
+      : '';
+
+  // A hard freeze under the OS preference, plus a switch the plugin itself can
+  // flip without touching the media query.
+  const still = `
+@media (prefers-reduced-motion: reduce) {
+  #${BACKDROP_LAYER_ID}-live > .dsh-live-layer { animation: none !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  #${BACKDROP_LAYER_ID}-live { opacity: 0.35; }
+}
+`.trim();
+
+  return [keyframes, ...rules, art, still].filter(part => part !== '').join('\n');
 }
 
 /**
@@ -650,7 +884,14 @@ export function buildBackgroundTokens(backdrop, themeTokens = {}) {
  * @returns `{ tag, attributes, pauseOnReducedMotion }`, or null when off.
  */
 export function describeMedia(backdrop) {
-  if (backdrop.enabled !== true || backdrop.source === '') return null;
+  if (backdrop.enabled !== true) return null;
+  // A live scene has no media element at all: the layer stack is plain divs
+  // painted by CSS. The tag `live` tells the client half to build that stack
+  // instead of an <img>/<video>.
+  if (backdrop.kind === 'live') {
+    return { tag: 'live', attributes: {}, pauseOnReducedMotion: true };
+  }
+  if (backdrop.source === '') return null;
   if (backdrop.kind === 'video') {
     return {
       tag: 'video',
