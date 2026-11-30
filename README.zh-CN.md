@@ -45,6 +45,30 @@ dsh plugin --profile web install
 
 然后重启宿主（`dsh web`）—— bundle 在宿主进程启动时挂载。
 
+### 离线 / 不用 git 的安装方式
+
+每个 [Release](https://github.com/cndoin/dsh-custom-theme/releases) 都带一个
+`dsh-custom-theme-<版本>.tgz` 附件，里面正好是运行时需要的文件（14 个，约 392 kB），
+**生成好的 `client.js` 已经包含在内**，所以不需要构建、也不需要联网：
+
+```bash
+mkdir -p "$HOME/.dsh/plugins/dsh-custom-theme"
+tar -xzf dsh-custom-theme-1.5.1.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
+dsh plugin --profile web add link:"$HOME/.dsh/plugins/dsh-custom-theme"
+dsh plugin --profile web install
+```
+
+用 Release 说明里公布的哈希校验下载：
+
+```bash
+sha256sum dsh-custom-theme-1.5.1.tgz
+# 4c06c42fb3abd66f294fa512b269b7366480e46f86a09346836656eeefe0e919
+```
+
+> **没有发布到 npm。** npm 上 `dsh-custom-theme` 这个名字属于另一位作者
+> （`Sparrived`，v0.10.0），和本项目无关。本插件只通过 GitHub 分发；
+> 从 npm 装 `dsh-custom-theme` 装到的是另一个包。
+
 ```bash
 grep -A6 '"dsh"' "$HOME/.dsh/profiles/web/package.json"
 # dsh-custom-theme 必须出现在 dsh.profile.bundles 里

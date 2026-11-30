@@ -71,6 +71,31 @@ dsh plugin --profile web install
 
 Then restart the host (`dsh web`) — the host half mounts only at process start.
 
+### Offline / no-git install
+
+Every [release](https://github.com/cndoin/dsh-custom-theme/releases) carries a
+`dsh-custom-theme-<version>.tgz` attachment. It contains exactly the files the plugin needs at
+runtime (14 files, ~392 kB) — the generated `client.js` is included, so **no build step and no
+network access** are required:
+
+```bash
+mkdir -p "$HOME/.dsh/plugins/dsh-custom-theme"
+tar -xzf dsh-custom-theme-1.5.1.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
+dsh plugin --profile web add link:"$HOME/.dsh/plugins/dsh-custom-theme"
+dsh plugin --profile web install
+```
+
+Verify the download against the hash published in the release notes:
+
+```bash
+sha256sum dsh-custom-theme-1.5.1.tgz
+# 4c06c42fb3abd66f294fa512b269b7366480e46f86a09346836656eeefe0e919
+```
+
+> **Not on npm.** The name `dsh-custom-theme` on the public registry belongs to a different
+> author (`Sparrived`, v0.10.0) and is unrelated to this project. This plugin is distributed
+> through GitHub only; installing `dsh-custom-theme` from npm gets you the other package.
+
 Verify:
 
 ```bash
