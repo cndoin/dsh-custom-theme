@@ -10,3 +10,5 @@ Thumbs.db
 
 # Local, machine-specific research artefacts. Not part of the plugin package.
 research/
+
+dist/
