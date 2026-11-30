@@ -1059,10 +1059,11 @@ test('client.js is up to date with src/ (read-only in-memory rebuild)', async ()
   // the assertion trivially true under `npm run check`. Everything below is
   // read-only: read the sources, replay the inlining/placeholder logic in
   // memory, then compare with the shipped artifact byte for byte.
-  const [template, core, backdrop, presets, dictionaries, shipped] = await Promise.all([
+  const [template, core, backdrop, shader, presets, dictionaries, shipped] = await Promise.all([
     read('src/client.template.js'),
     read('src/core.js'),
     read('src/backdrop.js'),
+    read('src/shader.js'),
     read('src/presets.json'),
     read('src/dictionaries.js'),
     read('client.js'),
@@ -1082,6 +1083,7 @@ test('client.js is up to date with src/ (read-only in-memory rebuild)', async ()
   const known = {
     '/*__CORE__*/': () => inlineCore(core),
     '/*__BACKDROP__*/': () => inlineCore(backdrop),
+    '/*__SHADER__*/': () => inlineCore(shader),
     '/*__PRESETS__*/': () => `const PRESETS = ${presets.trim()};`,
     '/*__DICTIONARIES__*/': () => inlineDictionaries(dictionaries),
   };

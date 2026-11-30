@@ -39,6 +39,11 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
     /*__BACKDROP__*/
 
+    // ---------------------------------------------------------------------
+    // GPU shader wallpapers (generated from src/shader.js).
+    // ---------------------------------------------------------------------
+    /*__SHADER__*/
+
 
     // ---------------------------------------------------------------------
     // Built-in presets (copied from tweakcn, oklch export shape).
@@ -385,6 +390,51 @@ window.__ModuleLoader__.load({
     linear-gradient(to right, rgb(120 200 255 / 0.5) 1px, transparent 1px),
     linear-gradient(to bottom, rgb(120 200 255 / 0.5) 1px, transparent 1px);
   background-size: 14px 14px;
+}
+/* GPU scenes get a miniature that echoes what the shader actually draws — the
+   swatch can never be a live GL preview, so it approximates the palette instead
+   of pretending to be a screenshot. */
+.cctSceneSwatch[data-scene='nebula'] {
+  background-color: #070410;
+  background-image:
+    radial-gradient(circle at 30% 28%, rgb(120 60 190 / 0.9), transparent 55%),
+    radial-gradient(circle at 72% 68%, rgb(190 90 170 / 0.75), transparent 58%),
+    radial-gradient(circle at 55% 40%, rgb(240 200 255 / 0.55), transparent 30%);
+}
+.cctSceneSwatch[data-scene='plasma'] {
+  background-image:
+    linear-gradient(135deg, rgb(20 24 52) 0%, rgb(150 66 170) 45%, rgb(60 160 190) 100%);
+}
+.cctSceneSwatch[data-scene='waves'] {
+  background-color: #06121c;
+  background-image:
+    radial-gradient(ellipse 120% 40% at 20% 78%, rgb(30 110 160 / 0.85), transparent 70%),
+    radial-gradient(ellipse 120% 35% at 70% 88%, rgb(140 210 230 / 0.6), transparent 70%);
+}
+.cctSceneBadge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  line-height: 13px;
+  letter-spacing: 0.02em;
+  color: var(--dsw-alias-label-tertiary);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  vertical-align: 1px;
+}
+.cctSceneBadge[data-engine='gpu'] {
+  color: var(--dsw-alias-label-on-color);
+  background: var(--dsw-alias-state-business-primary);
+  border-color: transparent;
+}
+/* The shader canvas sits above the CSS backing stack and below the scrim. */
+#dsh-custom-theme-backdrop .dsh-shader-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 .cctDivider { height: 0.5px; background: var(--dsw-alias-border-l1); }
 /* --- master switch ---------------------------------------------------- */
@@ -1014,6 +1064,142 @@ window.__ModuleLoader__.load({
         for (const listener of listeners) listener();
       };
 
+      // -------------------------------------------------------------------
+      // GPU shader wallpaper
+      // -------------------------------------------------------------------
+
+      // The rAF loop and its renderer live outside `state` because they are
+      // hardware resources, not settings. `shaderScene` is the id currently
+      // rendering, so a scene change is detectable without re-reading the DOM.
+      let shaderRenderer = null;
+      let shaderScene = '';
+      let shaderFrame = 0;
+      let shaderLast = Number.NaN;
+      let shaderStarted = 0;
+      let shaderCanvas = null;
+
+      /** True when the OS asks for reduced motion right now. */
+      const wantsReducedMotion = () => typeof window !== 'undefined'
+        && typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      /** Stop the loop and release the GL context. Safe to call repeatedly. */
+      const stopShader = () => {
+        if (shaderFrame !== 0) {
+          try { window.cancelAnimationFrame(shaderFrame); } catch { /* noop */ }
+        }
+        shaderFrame = 0;
+        shaderLast = Number.NaN;
+        if (shaderRenderer !== null) {
+          shaderRenderer.dispose();
+          shaderRenderer = null;
+        }
+        shaderScene = '';
+        shaderCanvas = null;
+      };
+
+      /**
+       * One frame.
+       *
+       * Re-evaluates every pause condition per frame rather than caching: the
+       * window can be hidden, the theme paused, or reduced-motion toggled at any
+       * time, and a wallpaper that keeps shading a hidden window is a battery
+       * bug that is hard to attribute later.
+       */
+      const shaderTick = (timestamp) => {
+        shaderFrame = 0;
+        if (shaderRenderer === null || disposed) return;
+        const decision = frameDecision({
+          enabled: state.backdrop.enabled === true && state.backdrop.kind === 'live',
+          hidden: typeof document !== 'undefined' && document.hidden === true,
+          reducedMotion: wantsReducedMotion(),
+          contextLost: shaderRenderer.isLost === true,
+        });
+        if (decision.render !== true) return;
+        if (!shouldDrawFrame(shaderLast, timestamp)) {
+          // Not this frame, but keep the loop alive.
+          shaderFrame = window.requestAnimationFrame(shaderTick);
+          return;
+        }
+        shaderLast = timestamp;
+        const seconds = (timestamp - shaderStarted) / 1000;
+        const bd = state.backdrop;
+        try {
+          shaderRenderer.frame(seconds, (bd.liveSpeed ?? 100) / 100, (bd.liveIntensity ?? 100) / 100);
+        } catch {
+          // A driver throwing mid-frame leaves nothing usable; drop to the CSS
+          // backing scene, which is already painted underneath.
+          stopShader();
+          return;
+        }
+        shaderFrame = window.requestAnimationFrame(shaderTick);
+      };
+
+      /**
+       * Mount, resize or tear down the GPU canvas for the current scene.
+       *
+       * `liveSize` is the last layout size, so a resize does not have to come
+       * from a ResizeObserver.
+       */
+      const syncShader = (host, sceneId) => {
+        if (host === null || host === undefined || typeof window === 'undefined'
+          || typeof window.requestAnimationFrame !== 'function') {
+          stopShader();
+          return 'unavailable';
+        }
+        if (shaderRenderer !== null && shaderScene === sceneId) return 'running';
+
+        stopShader();
+        const canvas = document.createElement('canvas');
+        canvas.className = 'dsh-shader-canvas';
+        canvas.setAttribute('aria-hidden', 'true');
+        canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
+        const rect = typeof host.getBoundingClientRect === 'function' ? host.getBoundingClientRect() : null;
+        const size = renderSizeFor(
+          rect?.width ?? window.innerWidth ?? 1,
+          rect?.height ?? window.innerHeight ?? 1,
+          window.devicePixelRatio,
+        );
+        canvas.width = size.width;
+        canvas.height = size.height;
+
+        // A lost context is not fatal: Chromium may restore it, and until then
+        // the CSS backing scene shows. Releasing on `lost` also frees the
+        // budget slot so another canvas can take it.
+        canvas.addEventListener('webglcontextlost', (event) => {
+          event.preventDefault();
+          shaderRenderer?.markLost();
+        });
+        canvas.addEventListener('webglcontextrestored', () => {
+          shaderRenderer?.markRestored();
+        });
+
+        const renderer = createShaderRenderer(canvas, sceneId);
+        if (renderer.ok !== true) return renderer.reason ?? 'failed';
+
+        host.appendChild(canvas);
+        shaderRenderer = renderer;
+        shaderScene = sceneId;
+        shaderCanvas = canvas;
+        shaderStarted = typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now();
+        shaderLast = Number.NaN;
+        shaderFrame = window.requestAnimationFrame(shaderTick);
+        return 'running';
+      };
+
+      /** Resize the shader canvas to its host without restarting the scene. */
+      const resizeShader = () => {
+        if (shaderRenderer === null || shaderCanvas === null) return;
+        const host = shaderCanvas.parentElement;
+        if (host === null || host === undefined || typeof host.getBoundingClientRect !== 'function') return;
+        const rect = host.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) return;
+        const size = renderSizeFor(rect.width, rect.height, window.devicePixelRatio);
+        shaderRenderer.resize(size.width, size.height);
+      };
+
       /** Drop the current token layer; a no-op when none is stacked. */
       const clear = () => {
         try {
@@ -1026,6 +1212,9 @@ window.__ModuleLoader__.load({
 
       /** Remove every DOM node this plugin created for the wallpaper. */
       const teardownDom = () => {
+        // Release the GL context first: the canvas is about to be detached, and
+        // a detached-but-live context still occupies one of Chromium's ~16 slots.
+        stopShader();
         if (captionDrag !== null) captionDrag.remove();
         captionDrag = null;
         if (dom.media !== null && dom.media.tagName === 'VIDEO') {
@@ -1123,7 +1312,10 @@ window.__ModuleLoader__.load({
             const live = document.createElement('div');
             live.id = `${BACKDROP_LAYER_ID}-live`;
             live.setAttribute('aria-hidden', 'true');
-            const scene = LIVE_SCENES[bd.live] ?? LIVE_SCENES[DEFAULT_BACKDROP.live];
+            // A GPU scene still gets the CSS backing stack underneath; its
+            // canvas is appended on top afterwards, so a failed context leaves
+            // a painted wallpaper rather than a black window.
+            const scene = LIVE_SCENES[backingSceneOf(bd.live)] ?? LIVE_SCENES[DEFAULT_BACKDROP.live];
             for (const layerSpec of scene.layers) {
               const band = document.createElement('div');
               band.className = 'dsh-live-layer';
@@ -1159,6 +1351,17 @@ window.__ModuleLoader__.load({
             dom.media.setAttribute('autoplay', '');
             try { const play = dom.media.play(); if (play && play.catch) play.catch(() => {}); } catch { /* noop */ }
           }
+        }
+
+        // GPU scene: mount, reuse or release the shader canvas. Done after the
+        // layer exists so the canvas has a sized host to measure.
+        if (mediaInfo !== null && mediaInfo.tag === 'live' && liveEngineOf(bd.live) === 'gpu') {
+          if (shaderRenderer !== null && shaderScene === bd.live) resizeShader();
+          else if (dom.layer !== null) syncShader(dom.layer, bd.live);
+        } else if (shaderRenderer !== null) {
+          // Switched to a CSS scene, an image, a video, or the wallpaper is off.
+          stopShader();
+          if (shaderCanvas !== null) shaderCanvas.remove();
         }
 
         if (bd.enabled === true && (bd.kind === 'live' || bd.source !== '')) body.setAttribute(BACKDROP_ATTR, 'on');
@@ -1299,6 +1502,19 @@ window.__ModuleLoader__.load({
               ? window.CSS.supports('backdrop-filter', 'blur(1px)')
                 || window.CSS.supports('-webkit-backdrop-filter', 'blur(1px)')
               : null,
+            // GPU scene state, separated so "the wallpaper is a CSS one" is not
+            // reported as "the shader failed".
+            shader: liveEngineOf(state.backdrop.live) !== 'gpu'
+              ? { requested: false }
+              : {
+                requested: true,
+                scene: state.backdrop.live,
+                running: shaderRenderer !== null && shaderRenderer.isLost !== true,
+                contextLost: shaderRenderer !== null && shaderRenderer.isLost === true,
+                // A GPU scene always has a CSS backing scene underneath, so
+                // "fallback" is what the user sees if GL never came up.
+                fallbackScene: backingSceneOf(state.backdrop.live),
+              },
           };
         },
         /**
@@ -1371,6 +1587,9 @@ window.__ModuleLoader__.load({
           clear();
           stopMotion?.();
           pointerGlass.disable();
+          // teardownDom() already calls stopShader(); repeated here so the GL
+          // context is released even if the layer never mounted.
+          stopShader();
           teardownDom();
           listeners.clear();
         },
@@ -1819,27 +2038,42 @@ window.__ModuleLoader__.load({
             // whole feature works offline and adds nothing to the package.
             bd.kind !== 'live' ? null : h('div', { key: 'live', className: 'cctLive' }, [
               h('div', { className: 'cctHint', key: 'h' }, t('bg.liveHint')),
-              h('div', { className: 'cctLiveGrid', key: 'grid' }, LIVE_SCENE_IDS.map(id => h('button', {
-                key: id,
-                type: 'button',
-                className: 'cctTile',
-                'data-scene': id,
-                'data-active': bd.live === id ? 'true' : 'false',
-                'aria-label': t(`bg.scene.${id}`),
-                title: t(`bg.scene.${id}`),
-                onClick: () => setBackdrop('live', id),
-              }, [
-                h('span', {
-                  key: 'sw',
-                  className: 'cctSceneSwatch',
+              h('div', { className: 'cctLiveGrid', key: 'grid' }, allLiveSceneIds().map((id) => {
+                const engine = liveEngineOf(id);
+                return h('button', {
+                  key: id,
+                  type: 'button',
+                  className: 'cctTile',
                   'data-scene': id,
-                  'aria-hidden': 'true',
-                }),
-                h('span', { key: 'label', className: 'cctTileLabel' }, t(`bg.scene.${id}`)),
-              ]))),
+                  'data-engine': engine,
+                  'data-active': bd.live === id ? 'true' : 'false',
+                  'aria-label': t(`bg.scene.${id}`),
+                  title: `${t(`bg.scene.${id}`)} — ${t(engine === 'gpu' ? 'bg.engineGpu' : 'bg.engineCss')}`,
+                  onClick: () => setBackdrop('live', id),
+                }, [
+                  h('span', {
+                    key: 'sw',
+                    className: 'cctSceneSwatch',
+                    // The swatch mirrors what will actually be drawn: a GPU
+                    // scene shows its own artwork key, a CSS scene its own.
+                    'data-scene': id,
+                    'data-engine': engine,
+                    'aria-hidden': 'true',
+                  }),
+                  h('span', { key: 'label', className: 'cctTileLabel' }, [
+                    t(`bg.scene.${id}`),
+                    h('span', {
+                      key: 'badge',
+                      className: 'cctSceneBadge',
+                      'data-engine': engine,
+                    }, engine === 'gpu' ? 'GPU' : 'CSS'),
+                  ]),
+                ]);
+              })),
               slider('liveSpeed', t('bg.liveSpeed'), 20, 300, 10, '%'),
               slider('liveIntensity', t('bg.liveIntensity'), 20, 100, 5, '%'),
               h('div', { className: 'cctHint', key: 'perf' }, t('bg.liveMotion')),
+              h('div', { className: 'cctHint', key: 'gpuNote' }, t('bg.gpuNote')),
             ]),
 
             bd.kind === 'live' ? null : h('input', {

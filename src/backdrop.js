@@ -143,8 +143,68 @@ export const LIVE_SCENES = Object.freeze({
   }),
 });
 
-/** Scene ids in display order; the settings page and tests share this list. */
+/** Scene ids in display order for the CSS engine. */
 export const LIVE_SCENE_IDS = Object.freeze(Object.keys(LIVE_SCENES));
+
+/**
+ * Scene ids drawn by the GPU engine (see `shader.js`).
+ *
+ * Duplicated here on purpose, as plain data. `shader.js` is inlined into the same
+ * closure but *after* this module, so a `typeof SHADER_SCENE_IDS` probe would hit
+ * a `const` in its temporal dead zone and throw — `typeof` does NOT protect
+ * against TDZ, only against a genuinely undeclared name. Listing the ids here
+ * keeps the catalogue readable without an ordering constraint, and
+ * `tests/backdrop.test.mjs` asserts the two lists stay identical.
+ */
+export const GPU_SCENE_IDS = Object.freeze(['aurora', 'nebula', 'plasma', 'waves']);
+
+/**
+ * Which engine draws a given live scene.
+ *
+ * CSS scenes are free and cannot fail; shader scenes need WebGL. Keeping the two
+ * apart means the CSS generator never has to know about GLSL, and the renderer
+ * can fall back from a shader scene to a CSS namesake — `aurora` exists in both
+ * — instead of dropping the wallpaper entirely.
+ *
+ * Precedence is deliberate: a CSS scene of the same name wins, because the CSS
+ * path is the one that cannot fail.
+ *
+ * @param id - a scene id.
+ * @returns `'css'`, `'gpu'`, or null when the id is unknown.
+ */
+export function liveEngineOf(id) {
+  if (Object.prototype.hasOwnProperty.call(LIVE_SCENES, id)) return 'css';
+  if (GPU_SCENE_IDS.includes(id)) return 'gpu';
+  return null;
+}
+
+/** Every live scene id, CSS first then GPU, in display order. */
+export function allLiveSceneIds() {
+  return [...LIVE_SCENE_IDS, ...GPU_SCENE_IDS.filter(id => !LIVE_SCENE_IDS.includes(id))];
+}
+
+/**
+ * The CSS scene painted beneath a GPU scene, as its no-WebGL fallback.
+ *
+ * Chosen for visual kinship rather than name equality: `nebula` and `plasma` have
+ * no CSS namesake, so they borrow the nearest gradient family.
+ */
+const GPU_FALLBACK_SCENE = Object.freeze({
+  aurora: 'aurora',
+  nebula: 'mesh',
+  plasma: 'mesh',
+  waves: 'grid',
+});
+
+/**
+ * The CSS scene to paint underneath `id`, whatever engine draws it.
+ *
+ * @param id - a scene id.
+ * @returns a key of {@link LIVE_SCENES}.
+ */
+export function backingSceneOf(id) {
+  return liveEngineOf(id) === 'gpu' ? (GPU_FALLBACK_SCENE[id] ?? DEFAULT_BACKDROP.live) : id;
+}
 
 /**
  * One-click glass "looks". They exist so a user never has to hunt through
@@ -262,7 +322,7 @@ export function normalizeBackdrop(raw) {
     enabled: typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_BACKDROP.enabled,
     kind,
     source: checked.ok ? checked.value : '',
-    live: LIVE_SCENE_IDS.includes(input.live) ? input.live : DEFAULT_BACKDROP.live,
+    live: allLiveSceneIds().includes(input.live) ? input.live : DEFAULT_BACKDROP.live,
     liveSpeed: clampNumber(input.liveSpeed, 20, 300, DEFAULT_BACKDROP.liveSpeed),
     liveIntensity: clampNumber(input.liveIntensity, 20, 100, DEFAULT_BACKDROP.liveIntensity),
     blur: clampNumber(input.blur, 0, 40, DEFAULT_BACKDROP.blur),
@@ -479,8 +539,18 @@ body[${BACKDROP_ATTR}="on"] { background-color: transparent !important; }
  * @returns CSS text (keyframes + layer rules), or '' for an unknown scene.
  */
 export function buildLiveSceneCss(backdrop) {
-  const scene = LIVE_SCENES[backdrop.live] ?? LIVE_SCENES[DEFAULT_BACKDROP.live];
+  // A GPU scene has no CSS artwork of its own, but it still needs a painted
+  // backdrop: if WebGL is unavailable (hardware acceleration off is common on
+  // Windows laptops) the canvas stays blank, and a blank window is worse than a
+  // simpler wallpaper. So each GPU scene names a CSS fallback and that fallback
+  // is painted UNDER the canvas — always present, simply covered when GL works.
+  const engine = liveEngineOf(backdrop.live);
+  const cssSceneId = backingSceneOf(backdrop.live);
+  const scene = LIVE_SCENES[cssSceneId] ?? LIVE_SCENES[DEFAULT_BACKDROP.live];
   if (scene === undefined) return '';
+  // The artwork branch below keys off the *CSS* scene, so a GPU scene never
+  // emits the CSS-only pattern rules it does not use.
+  const cssSceneKey = cssSceneId;
   const speed = Math.max(0.2, (backdrop.liveSpeed ?? 100) / 100);
   /** Scale a nominal duration by the speed slider; 2 decimals is plenty. */
   const dur = (seconds) => `${Math.round((seconds / speed) * 100) / 100}s`;
@@ -490,7 +560,7 @@ export function buildLiveSceneCss(backdrop) {
     // `starfield` and `grid` define their own artwork below; giving them a
     // radial gradient first would emit a second `background-image` for the same
     // element, which the later rule wins but which reads as a mistake.
-    const art = backdrop.live === 'starfield' || backdrop.live === 'grid';
+    const art = cssSceneKey === 'starfield' || cssSceneKey === 'grid';
     return `
 #${BACKDROP_LAYER_ID}-live > .dsh-live-layer:nth-child(${index + 1}) {
 ${art ? '' : `  background-image: radial-gradient(circle at ${layer.from}, ${colour} 0%, transparent ${layer.size / 2}%);
@@ -547,7 +617,7 @@ ${art ? '' : `  background-image: radial-gradient(circle at ${layer.from}, ${col
 
   // The two non-gradient scenes need their own artwork, expressed as repeating
   // gradients so there is still nothing to download.
-  const art = backdrop.live === 'starfield'
+  const art = cssSceneKey === 'starfield'
     ? `
 #${BACKDROP_LAYER_ID}-live > .dsh-live-layer:nth-child(1) {
   background-image:
@@ -562,7 +632,7 @@ ${art ? '' : `  background-image: radial-gradient(circle at ${layer.from}, ${col
   background-position: 70px 20px;
 }
 `.trim()
-    : backdrop.live === 'grid'
+    : cssSceneKey === 'grid'
       ? `
 #${BACKDROP_LAYER_ID}-live > .dsh-live-layer:nth-child(1) {
   inset: -60% -25%;

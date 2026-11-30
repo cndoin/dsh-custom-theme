@@ -164,10 +164,14 @@ The background has three kinds:
 
 #### Live scenes
 
-Four built-in scenes — **Aurora**, **Mesh gradient**, **Starfield**, **Grid** — generated as
-CSS keyframes with no canvas, no WebGL, no shader and no bundled asset.
+Seven built-in scenes in two engines, both with nothing to download:
 
-Two constraints shaped that choice:
+| Engine | Scenes | What it is |
+| --- | --- | --- |
+| **CSS** | Aurora · Mesh gradient · Starfield · Grid | CSS keyframes only. Cannot fail, no GPU needed. |
+| **GPU** | Nebula · Plasma · Waves · Aurora | A WebGL fragment shader, one draw call of one triangle. |
+
+Two constraints shaped the CSS engine:
 
 - **Only `transform` and `opacity` animate.** Both are compositor properties, so the motion
   keeps running on the GPU while the renderer is busy streaming reply tokens. Animating
@@ -176,6 +180,23 @@ Two constraints shaped that choice:
 - **`prefers-reduced-motion` freezes the scene outright.** A breathing gradient is precisely
   what that preference exists to stop, so it gets a still frame rather than a slower
   animation.
+
+The GPU engine is hand-written GLSL (~150 lines of harness, no dependency) and every GPU
+scene also paints a **CSS backing scene underneath**, so a machine with hardware acceleration
+off shows a gradient instead of a black window. The render loop:
+
+- caps at **30 fps** — gradients this slow gain nothing from 120;
+- stops entirely when the page is hidden, the OS asks for reduced motion, or the wallpaper is
+  switched off;
+- releases the WebGL context on teardown, including a `WEBGL_lose_context` call, because
+  Chromium only allows ~16 live contexts per renderer and a detached canvas can hold one.
+
+> **Why not `vanta.js` / `@paper-design/shaders` / `shader-web-background`?** All three were
+> considered. Vanta pulls in three.js and drives an unconditional rAF loop; Paper's own README
+> says breaking changes ship on `0.0.x` patch versions and asks you to pin, which is a bad fit
+> for a plugin installed by `git pull` into a profile; `shader-web-background` is the closest
+> architecturally but is a Closure-compiled distribution with no npm package. Adapting any of
+> them to this lifecycle would be larger than owning the harness.
 
 Flow speed and scene strength each have a slider and a discrete-stop dropdown.
 
@@ -237,7 +258,7 @@ The parser is exercised against a matrix of real generator outputs, not just the
 | Single-palette community exports | companion dark/light scheme derived from luminance |
 | `dsct1:` share codes | decoded to CSS + mapping options, even inside a sentence |
 
-`npm test` runs 121 unit tests plus six compatibility scripts:
+`npm test` runs 129 unit tests plus six compatibility scripts:
 
 ```
 ALL FORMATS PASS                 0 case(s) need attention
@@ -363,7 +384,7 @@ scripts/build-presets.mjs  Regenerates presets.json from the frozen tweakcn fixt
 client.js               Generated browser half — committed, no build step at install time.
 index.js                Host half: a no-op entry (state lives in the browser).
 cordis.patch.yml        Inserts only this plugin's own entry.
-tests/                  121 unit tests, including a VM end-to-end DOM injection check.
+tests/                  129 unit tests, including a VM end-to-end DOM injection check.
 tests/fixtures/         Self-contained fact snapshots: 8 theme exports, the 42
                         tweakcn presets, the DSH token-name / declaration sheets.
 scripts/                Compatibility / adversarial / generator-parity probes.
@@ -395,7 +416,7 @@ the same code the tests import.
 
 ```bash
 node scripts/build.mjs     # regenerate client.js
-npm test                   # 121 unit tests + 6 compatibility scripts
+npm test                   # 129 unit tests + 6 compatibility scripts
 npm run check              # build + node --check + full test
 ```
 

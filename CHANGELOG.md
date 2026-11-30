@@ -3,6 +3,61 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.5.0] - 2026-12-01
+
+### Added
+
+- **GPU shader wallpapers.** Three new scenes — **Nebula**, **Plasma** and **Waves** — plus
+  **Aurora** promoted to a shader version. Each is a fragment shader over a single
+  full-viewport triangle, written by hand: no three.js, no Vanta, no `@paper-design/shaders`,
+  no Closure bundle. The scene grid now labels every tile `CSS` or `GPU`.
+- `src/shader.js`: GLSL sources, a render-size helper that caps `devicePixelRatio` at 1.5, a
+  frame-budget helper, and a renderer whose `dispose()` calls `WEBGL_lose_context`.
+- A **CSS backing scene** under every GPU scene. Hardware acceleration is off by default on
+  plenty of Windows laptops, and a black window is worse than a simpler wallpaper, so
+  `backingSceneOf()` picks a gradient namesake that paints whether or not WebGL comes up.
+
+### Why not an existing library
+
+All three realistic candidates were evaluated and rejected for *this* plugin's shape:
+
+- **`vanta.js`** (MIT) pulls in three.js for what is one fragment shader per effect, and runs
+  its own unconditional rAF loop with no pause hook.
+- **`@paper-design/shaders`** (Apache-2.0/MIT dual, the best of the three artistically) states
+  in its own README that breaking changes ship on `0.0.x` **patch** versions and asks callers
+  to pin — unacceptable for a plugin installed by `git pull` into a profile.
+- **`shader-web-background`** (MIT-ish) is architecturally the closest match, but ships as a
+  Closure-compiled distribution with no npm package and no ES module.
+
+More decisively, all of them own their animation lifecycle. This plugin must stop rendering
+when the window is hidden, when the OS asks for reduced motion, and when the user switches the
+wallpaper off; and it must hand the GL context back. Owning ~150 lines of harness is smaller
+and more honest than adapting someone else's loop.
+
+### Verified before shipping
+
+- **Chromium's context budget.** It caps a renderer at ~16 live WebGL contexts and silently
+  evicts the oldest. Checked against the shipped `app.asar`: the only two bundles calling
+  `getContext('webgl')` are inside `dsh-experimental-inspector` (the DevTools layer viewer and
+  a Console Insights GPU probe), neither on the normal UI path, and `@xterm/addon-webgl` is not
+  shipped at all. One context for the wallpaper has the budget to itself — but it is still
+  released eagerly on every teardown.
+- **The loop stops on three conditions**, each with its own reason string in `diagnose()`:
+  `disabled`, `hidden`, `reduced-motion`, plus `context-lost`.
+
+### Fixed
+
+- `dispose()` used to skip resource deletion once `markLost()` had run, leaking the program and
+  both shaders. Cleanup now always runs; only `loseContext` is guarded by a `released` flag so
+  it cannot fire twice.
+
+### Tests
+
+129 unit tests (84 core + 45 backdrop). The new ones pin the GLSL contract (every uniform the
+harness sets is declared, braces balance, `gl_FragColor` is written), the CSS/GPU catalogue
+agreeing in both directions, the frame-budget maths, the DPR cap, and an end-to-end VM run
+that mounts a GPU scene and asserts the context is released when the user switches to an image.
+
 ## [1.4.0] - 2026-12-01
 
 ### Added

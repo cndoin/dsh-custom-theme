@@ -2584,8 +2584,68 @@ const LIVE_SCENES = Object.freeze({
   }),
 });
 
-/** Scene ids in display order; the settings page and tests share this list. */
+/** Scene ids in display order for the CSS engine. */
 const LIVE_SCENE_IDS = Object.freeze(Object.keys(LIVE_SCENES));
+
+/**
+ * Scene ids drawn by the GPU engine (see `shader.js`).
+ *
+ * Duplicated here on purpose, as plain data. `shader.js` is inlined into the same
+ * closure but *after* this module, so a `typeof SHADER_SCENE_IDS` probe would hit
+ * a `const` in its temporal dead zone and throw — `typeof` does NOT protect
+ * against TDZ, only against a genuinely undeclared name. Listing the ids here
+ * keeps the catalogue readable without an ordering constraint, and
+ * `tests/backdrop.test.mjs` asserts the two lists stay identical.
+ */
+const GPU_SCENE_IDS = Object.freeze(['aurora', 'nebula', 'plasma', 'waves']);
+
+/**
+ * Which engine draws a given live scene.
+ *
+ * CSS scenes are free and cannot fail; shader scenes need WebGL. Keeping the two
+ * apart means the CSS generator never has to know about GLSL, and the renderer
+ * can fall back from a shader scene to a CSS namesake — `aurora` exists in both
+ * — instead of dropping the wallpaper entirely.
+ *
+ * Precedence is deliberate: a CSS scene of the same name wins, because the CSS
+ * path is the one that cannot fail.
+ *
+ * @param id - a scene id.
+ * @returns `'css'`, `'gpu'`, or null when the id is unknown.
+ */
+function liveEngineOf(id) {
+  if (Object.prototype.hasOwnProperty.call(LIVE_SCENES, id)) return 'css';
+  if (GPU_SCENE_IDS.includes(id)) return 'gpu';
+  return null;
+}
+
+/** Every live scene id, CSS first then GPU, in display order. */
+function allLiveSceneIds() {
+  return [...LIVE_SCENE_IDS, ...GPU_SCENE_IDS.filter(id => !LIVE_SCENE_IDS.includes(id))];
+}
+
+/**
+ * The CSS scene painted beneath a GPU scene, as its no-WebGL fallback.
+ *
+ * Chosen for visual kinship rather than name equality: `nebula` and `plasma` have
+ * no CSS namesake, so they borrow the nearest gradient family.
+ */
+const GPU_FALLBACK_SCENE = Object.freeze({
+  aurora: 'aurora',
+  nebula: 'mesh',
+  plasma: 'mesh',
+  waves: 'grid',
+});
+
+/**
+ * The CSS scene to paint underneath `id`, whatever engine draws it.
+ *
+ * @param id - a scene id.
+ * @returns a key of {@link LIVE_SCENES}.
+ */
+function backingSceneOf(id) {
+  return liveEngineOf(id) === 'gpu' ? (GPU_FALLBACK_SCENE[id] ?? DEFAULT_BACKDROP.live) : id;
+}
 
 /**
  * One-click glass "looks". They exist so a user never has to hunt through
@@ -2703,7 +2763,7 @@ function normalizeBackdrop(raw) {
     enabled: typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_BACKDROP.enabled,
     kind,
     source: checked.ok ? checked.value : '',
-    live: LIVE_SCENE_IDS.includes(input.live) ? input.live : DEFAULT_BACKDROP.live,
+    live: allLiveSceneIds().includes(input.live) ? input.live : DEFAULT_BACKDROP.live,
     liveSpeed: clampNumber(input.liveSpeed, 20, 300, DEFAULT_BACKDROP.liveSpeed),
     liveIntensity: clampNumber(input.liveIntensity, 20, 100, DEFAULT_BACKDROP.liveIntensity),
     blur: clampNumber(input.blur, 0, 40, DEFAULT_BACKDROP.blur),
@@ -2920,8 +2980,18 @@ body[${BACKDROP_ATTR}="on"] { background-color: transparent !important; }
  * @returns CSS text (keyframes + layer rules), or '' for an unknown scene.
  */
 function buildLiveSceneCss(backdrop) {
-  const scene = LIVE_SCENES[backdrop.live] ?? LIVE_SCENES[DEFAULT_BACKDROP.live];
+  // A GPU scene has no CSS artwork of its own, but it still needs a painted
+  // backdrop: if WebGL is unavailable (hardware acceleration off is common on
+  // Windows laptops) the canvas stays blank, and a blank window is worse than a
+  // simpler wallpaper. So each GPU scene names a CSS fallback and that fallback
+  // is painted UNDER the canvas — always present, simply covered when GL works.
+  const engine = liveEngineOf(backdrop.live);
+  const cssSceneId = backingSceneOf(backdrop.live);
+  const scene = LIVE_SCENES[cssSceneId] ?? LIVE_SCENES[DEFAULT_BACKDROP.live];
   if (scene === undefined) return '';
+  // The artwork branch below keys off the *CSS* scene, so a GPU scene never
+  // emits the CSS-only pattern rules it does not use.
+  const cssSceneKey = cssSceneId;
   const speed = Math.max(0.2, (backdrop.liveSpeed ?? 100) / 100);
   /** Scale a nominal duration by the speed slider; 2 decimals is plenty. */
   const dur = (seconds) => `${Math.round((seconds / speed) * 100) / 100}s`;
@@ -2931,7 +3001,7 @@ function buildLiveSceneCss(backdrop) {
     // `starfield` and `grid` define their own artwork below; giving them a
     // radial gradient first would emit a second `background-image` for the same
     // element, which the later rule wins but which reads as a mistake.
-    const art = backdrop.live === 'starfield' || backdrop.live === 'grid';
+    const art = cssSceneKey === 'starfield' || cssSceneKey === 'grid';
     return `
 #${BACKDROP_LAYER_ID}-live > .dsh-live-layer:nth-child(${index + 1}) {
 ${art ? '' : `  background-image: radial-gradient(circle at ${layer.from}, ${colour} 0%, transparent ${layer.size / 2}%);
@@ -2988,7 +3058,7 @@ ${art ? '' : `  background-image: radial-gradient(circle at ${layer.from}, ${col
 
   // The two non-gradient scenes need their own artwork, expressed as repeating
   // gradients so there is still nothing to download.
-  const art = backdrop.live === 'starfield'
+  const art = cssSceneKey === 'starfield'
     ? `
 #${BACKDROP_LAYER_ID}-live > .dsh-live-layer:nth-child(1) {
   background-image:
@@ -3003,7 +3073,7 @@ ${art ? '' : `  background-image: radial-gradient(circle at ${layer.from}, ${col
   background-position: 70px 20px;
 }
 `.trim()
-    : backdrop.live === 'grid'
+    : cssSceneKey === 'grid'
       ? `
 #${BACKDROP_LAYER_ID}-live > .dsh-live-layer:nth-child(1) {
   inset: -60% -25%;
@@ -3373,6 +3443,493 @@ function shouldPauseVideo(backdrop, query, hidden) {
   return matches('(prefers-reduced-motion: reduce)');
 }
 
+    // ---------------------------------------------------------------------
+    // GPU shader wallpapers (generated from src/shader.js).
+    // ---------------------------------------------------------------------
+    /**
+ * GPU shader wallpapers.
+ *
+ * The CSS scenes in `backdrop.js` are free and never fail, but they are limited
+ * to what gradient layers can express. This module adds real fragment-shader
+ * scenes for the effects CSS cannot do: domain-warped fluid, volumetric haze,
+ * plasma.
+ *
+ * ## Why this is hand-written instead of a dependency
+ *
+ * The obvious candidates were considered and rejected for this plugin's shape:
+ *
+ *   - **`vanta.js`** (MIT, ~6.6k★) pulls in three.js for effects that are one
+ *     fragment shader each, and drives its own rAF loop with no pause hook.
+ *   - **`@paper-design/shaders`** (Apache-2.0 / MIT dual, ~3.9k★) is the best of
+ *     the bunch, but its own README says breaking changes ship on `0.0.x` patch
+ *     versions and asks you to pin — a bad fit for a plugin installed by
+ *     `git pull` into a profile.
+ *   - **`shader-web-background`** (MIT-ish, ~230★) is architecturally the closest
+ *     match — canvas background + shader + fallback class — but it is a
+ *     Closure-compiled distribution with no npm package and no ES module.
+ *
+ * More importantly, all three drive their own animation loop. This plugin has to
+ * stop rendering when the window is hidden, when the OS asks for reduced motion,
+ * and when the user turns the wallpaper off, and it has to release the GL
+ * context on teardown. Owning ~150 lines of harness is smaller than adapting
+ * someone else's lifecycle, and it keeps the "no build step, no dependencies"
+ * property that makes this plugin installable by copying a folder.
+ *
+ * ## Chromium's context budget
+ *
+ * Chromium caps a renderer at ~16 live WebGL contexts and silently evicts the
+ * oldest. Checked against the shipped `app.asar`: the only two bundles that call
+ * `getContext('webgl')` are inside `dsh-experimental-inspector` (the DevTools
+ * layer viewer and a Console Insights GPU probe), neither of which is on the
+ * normal UI path, and `@xterm/addon-webgl` is not shipped at all. One context
+ * for the wallpaper therefore has the whole budget to itself — but it is still
+ * released eagerly, because "the app now draws a terminal blank" is not a bug
+ * worth risking.
+ *
+ * @module dsh-custom-theme/shader
+ */
+
+/**
+ * Shared vertex shader: one oversized triangle covering the viewport.
+ *
+ * A single triangle rather than a quad: no diagonal seam, one fewer vertex, and
+ * the interpolation is identical across the whole surface.
+ */
+const VERTEX_SOURCE = `
+attribute vec2 aPos;
+void main() {
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`.trim();
+
+/** Header shared by every fragment shader: precision, uniforms, cheap noise. */
+const FRAGMENT_HEADER = `
+precision mediump float;
+
+uniform vec2 uResolution;
+uniform float uTime;
+uniform float uSpeed;
+uniform float uIntensity;
+
+// Ashima / Stefan Gustavson 2-D simplex noise (MIT).
+vec3 permute(vec3 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
+float snoise(vec2 v) {
+  const vec4 C = vec4(0.211324865405187, 0.366025403784439,
+                     -0.577350269189626, 0.024390243902439);
+  vec2 i  = floor(v + dot(v, C.yy));
+  vec2 x0 = v - i + dot(i, C.xx);
+  vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+  vec4 x12 = x0.xyxy + C.xxzz;
+  x12.xy -= i1;
+  i = mod(i, 289.0);
+  vec3 p = permute(permute(i.y + vec3(0.0, i1.y, 1.0))
+                 + i.x + vec3(0.0, i1.x, 1.0));
+  vec3 m = max(0.5 - vec3(dot(x0, x0), dot(x12.xy, x12.xy), dot(x12.zw, x12.zw)), 0.0);
+  m = m * m; m = m * m;
+  vec3 x = 2.0 * fract(p * C.www) - 1.0;
+  vec3 h = abs(x) - 0.5;
+  vec3 ox = floor(x + 0.5);
+  vec3 a0 = x - ox;
+  m *= 1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h);
+  vec3 g;
+  g.x = a0.x * x0.x + h.x * x0.y;
+  g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+  return 130.0 * dot(m, g);
+}
+
+// Fractal Brownian motion: four octaves is the point where the eye stops
+// seeing added detail on a blurred, scrim-covered background.
+float fbm(vec2 p) {
+  float value = 0.0;
+  float amplitude = 0.5;
+  for (int i = 0; i < 4; i++) {
+    value += amplitude * snoise(p);
+    p *= 2.02;
+    amplitude *= 0.5;
+  }
+  return value;
+}
+
+// Aspect-correct so circles stay circular in a wide window.
+vec2 uvCentered() {
+  vec2 uv = gl_FragCoord.xy / uResolution.xy;
+  uv.x *= uResolution.x / uResolution.y;
+  return uv;
+}
+
+// 0..1 progress, slowed or sped up by the speed slider.
+float phase() { return uTime * uSpeed; }
+
+float saturate(float v) { return clamp(v, 0.0, 1.0); }
+`.trim();
+
+/** One fragment shader per scene, each ending in `gl_FragColor`. */
+const FRAGMENT_BODIES = {
+  /**
+   * Aurora — a vertical curtain sheared by two layers of domain warping.
+   *
+   * The trick is that the noise field is sampled at a position that is itself
+   * displaced by another noise field; that second-order warp is what turns
+   * smooth blobs into the streaked, folded look of real aurora.
+   */
+  aurora: `
+void main() {
+  vec2 uv = uvCentered();
+  float t = phase() * 0.12;
+
+  // First warp.
+  vec2 q = vec2(fbm(uv * 1.5 + vec2(0.0, t)),
+                fbm(uv * 1.5 + vec2(5.2, 1.3) - vec2(t, 0.0)));
+  // Second warp, driven by the first.
+  vec2 r = vec2(fbm(uv * 1.9 + 3.5 * q + vec2(1.7, 9.2) + 0.15 * t),
+                fbm(uv * 1.9 + 3.5 * q + vec2(8.3, 2.8) - 0.12 * t));
+  float f = fbm(uv * 1.4 + 2.6 * r);
+
+  // Curtain: the field is flattened vertically so it reads as hanging light.
+  float curtain = saturate(f * 0.5 + 0.5);
+  curtain *= saturate(1.0 - abs(uv.y - 0.55) * 1.35);
+
+  vec3 deep   = vec3(0.03, 0.05, 0.11);
+  vec3 teal   = vec3(0.13, 0.62, 0.55);
+  vec3 violet = vec3(0.42, 0.28, 0.78);
+  vec3 glow   = vec3(0.62, 0.90, 0.78);
+
+  vec3 col = mix(deep, teal, saturate(curtain * 1.6));
+  col = mix(col, violet, saturate(length(r) * 0.55));
+  col = mix(col, glow, saturate(pow(curtain, 3.0) * 1.1));
+  col *= mix(0.55, 1.0, uIntensity);
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`.trim(),
+
+  /**
+   * Nebula — fbm cloud with a colour ramp and a sparse star field.
+   *
+   * Stars come from a hash on the cell index rather than a texture: no asset, and
+   * they stay sharp at any resolution.
+   */
+  nebula: `
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+void main() {
+  vec2 uv = uvCentered();
+  float t = phase() * 0.05;
+
+  vec2 warp = vec2(fbm(uv * 0.9 + t), fbm(uv * 0.9 - t + 4.1));
+  float cloud = fbm(uv * 1.2 + 2.0 * warp);
+  cloud = saturate(cloud * 0.7 + 0.5);
+
+  vec3 col = vec3(0.02, 0.02, 0.06);
+  col = mix(col, vec3(0.16, 0.10, 0.36), saturate(cloud * 1.5));
+  col = mix(col, vec3(0.42, 0.20, 0.55), saturate(pow(cloud, 2.4)));
+  col = mix(col, vec3(0.85, 0.55, 0.75), saturate(pow(cloud, 6.0) * 0.8));
+
+  // Stars: one candidate per 40px cell, kept when the hash clears a threshold.
+  vec2 cell = floor(gl_FragCoord.xy / 40.0);
+  float star = step(0.995, hash21(cell));
+  float twinkle = 0.6 + 0.4 * sin(uTime * 1.5 + hash21(cell + 7.0) * 6.2831);
+  col += star * twinkle * vec3(0.9, 0.95, 1.0) * 0.9;
+
+  col *= mix(0.6, 1.0, uIntensity);
+  gl_FragColor = vec4(col, 1.0);
+}
+`.trim(),
+
+  /**
+   * Plasma — the classic layered-sine field, phase-shifted by a slow radial term.
+   *
+   * Kept because it is cheap, unmistakably "wallpaper", and reads well behind a
+   * scrim at any size.
+   */
+  plasma: `
+void main() {
+  vec2 uv = uvCentered() * 3.0;
+  float t = phase() * 0.3;
+
+  float v = sin(uv.x + t);
+  v += sin((uv.y + t) * 0.5);
+  v += sin((uv.x + uv.y + t) * 0.5);
+  float cx = uv.x + 0.5 * sin(t * 0.33);
+  float cy = uv.y + 0.5 * cos(t * 0.41);
+  v += sin(sqrt(cx * cx + cy * cy + 1.0) + t);
+  v *= 0.25;
+
+  float f = saturate(v * 0.5 + 0.5);
+  vec3 col = mix(vec3(0.05, 0.06, 0.14), vec3(0.55, 0.22, 0.62), f);
+  col = mix(col, vec3(0.20, 0.62, 0.72), saturate(pow(f, 2.0)));
+  col *= mix(0.55, 1.0, uIntensity);
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`.trim(),
+
+  /**
+   * Waves — layered sine bands with per-band phase drift, giving slow horizontal
+   * swells. The calmest of the four, closest to a still wallpaper.
+   */
+  waves: `
+void main() {
+  vec2 uv = uvCentered();
+  float t = phase() * 0.18;
+
+  float sum = 0.0;
+  float amp = 0.5;
+  float freq = 2.0;
+  for (int i = 0; i < 5; i++) {
+    sum += amp * sin(uv.x * freq + t * (1.0 + float(i) * 0.35) + uv.y * 1.2);
+    amp *= 0.55;
+    freq *= 1.9;
+  }
+  float band = saturate(sum * 0.5 + 0.5);
+  band *= saturate(1.0 - uv.y * 0.85);
+
+  vec3 low  = vec3(0.04, 0.10, 0.18);
+  vec3 mid  = vec3(0.10, 0.42, 0.62);
+  vec3 high = vec3(0.55, 0.85, 0.92);
+
+  vec3 col = mix(low, mid, band);
+  col = mix(col, high, saturate(pow(band, 4.0)));
+  col *= mix(0.6, 1.0, uIntensity);
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`.trim(),
+};
+
+/** Scene ids backed by a shader, in display order. */
+const SHADER_SCENE_IDS = Object.freeze(Object.keys(FRAGMENT_BODIES));
+
+/**
+ * The complete GLSL pair for one shader scene.
+ *
+ * @param id - a {@link SHADER_SCENE_IDS} entry.
+ * @returns `{ vertex, fragment }`; unknown ids fall back to `aurora`.
+ */
+function shaderSourceFor(id) {
+  const body = FRAGMENT_BODIES[id] ?? FRAGMENT_BODIES.aurora;
+  return {
+    vertex: VERTEX_SOURCE,
+    fragment: `${FRAGMENT_HEADER}\n\n${body}`,
+  };
+}
+
+/**
+ * Render size for the canvas, capped so a 4K display does not shade 8M pixels.
+ *
+ * The wallpaper sits behind a scrim and is usually blurred, so it does not need
+ * full devicePixelRatio. 1.5 is the point where a soft gradient stops showing
+ * resampling artefacts; 2.0 doubles the fragment count for no visible gain.
+ *
+ * @param cssWidth - layout width in CSS pixels.
+ * @param cssHeight - layout height in CSS pixels.
+ * @param dpr - `window.devicePixelRatio`.
+ * @param maxDpr - ceiling, defaults to 1.5.
+ * @returns `{ width, height }` in device pixels, at least 1×1.
+ */
+function renderSizeFor(cssWidth, cssHeight, dpr, maxDpr = 1.5) {
+  const ratio = Math.min(
+    Number.isFinite(dpr) && dpr > 0 ? dpr : 1,
+    Number.isFinite(maxDpr) && maxDpr > 0 ? maxDpr : 1.5,
+  );
+  const px = (value) => Math.max(1, Math.round((Number.isFinite(value) ? value : 1) * ratio));
+  return { width: px(cssWidth), height: px(cssHeight) };
+}
+
+/**
+ * Whether the next frame should be drawn.
+ *
+ * Three independent reasons to skip: the user disabled the wallpaper, the page
+ * is hidden (Chromium throttles rAF but a hidden Electron window can still get
+ * frames), or the OS asked for reduced motion. Returns a reason so callers can
+ * tell "paused" from "off" in diagnostics.
+ *
+ * @param state - `{ enabled, hidden, reducedMotion, contextLost }`.
+ * @returns `{ render: boolean, reason: string }`.
+ */
+function frameDecision(state) {
+  if (state?.enabled !== true) return { render: false, reason: 'disabled' };
+  if (state?.contextLost === true) return { render: false, reason: 'context-lost' };
+  if (state?.hidden === true) return { render: false, reason: 'hidden' };
+  if (state?.reducedMotion === true) return { render: false, reason: 'reduced-motion' };
+  return { render: true, reason: 'ok' };
+}
+
+/**
+ * Frame budget: aim at a target refresh rate rather than display refresh.
+ *
+ * A wallpaper does not need 120 fps, and shading a full window at 120 fps would
+ * compete with the compositor for the GPU while a reply streams. 30 fps is
+ * indistinguishable for gradients this slow.
+ *
+ * @param lastTimestamp - previous frame time in ms.
+ * @param now - current frame time in ms.
+ * @param targetFps - cap, defaults to 30.
+ * @returns true when this frame should be drawn.
+ */
+function shouldDrawFrame(lastTimestamp, now, targetFps = 30) {
+  const budget = 1000 / (Number.isFinite(targetFps) && targetFps > 0 ? targetFps : 30);
+  if (!Number.isFinite(lastTimestamp)) return true;
+  if (!Number.isFinite(now)) return false;
+  return now - lastTimestamp >= budget - 1.5;
+}
+
+/**
+ * Compile one shader, reporting the GLSL log on failure.
+ *
+ * @returns the compiled shader, or null (already deleted).
+ */
+function compile(gl, type, source) {
+  const shader = gl.createShader(type);
+  if (shader === null) return null;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS) === true) return shader;
+  // Deliberately not thrown: a driver without mediump float support must fall
+  // back to the CSS scenes, not break the settings page.
+  gl.deleteShader(shader);
+  return null;
+}
+
+/**
+ * Build a renderer over an existing canvas.
+ *
+ * Never throws. A failure returns `ok: false` with a reason, so the caller can
+ * silently fall back to the CSS scene of the same name.
+ *
+ * @param canvas - the `<canvas>` element to draw into.
+ * @param sceneId - shader scene id.
+ * @returns `{ ok, reason?, frame?, resize?, dispose?, isLost? }`.
+ */
+function createShaderRenderer(canvas, sceneId) {
+  if (canvas === null || canvas === undefined || typeof canvas.getContext !== 'function') {
+    return { ok: false, reason: 'no-canvas' };
+  }
+  // `preserveDrawingBuffer: false` + `alpha: false`: the wallpaper is opaque and
+  // is never read back, so both save a full-buffer copy per frame.
+  const attributes = {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    premultipliedAlpha: false,
+    preserveDrawingBuffer: false,
+    powerPreference: 'low-power',
+    failIfMajorPerformanceCaveat: false,
+  };
+  let gl = null;
+  try {
+    gl = canvas.getContext('webgl', attributes)
+      ?? canvas.getContext('experimental-webgl', attributes);
+  } catch {
+    gl = null;
+  }
+  if (gl === null || gl === undefined) return { ok: false, reason: 'no-webgl' };
+
+  const { vertex, fragment } = shaderSourceFor(sceneId);
+  const vs = compile(gl, gl.VERTEX_SHADER, vertex);
+  const fs = compile(gl, gl.FRAGMENT_SHADER, fragment);
+  if (vs === null || fs === null) {
+    if (vs !== null) gl.deleteShader(vs);
+    if (fs !== null) gl.deleteShader(fs);
+    return { ok: false, reason: 'shader-compile' };
+  }
+
+  const program = gl.createProgram();
+  if (program === null) {
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    return { ok: false, reason: 'no-program' };
+  }
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true) {
+    gl.deleteProgram(program);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    return { ok: false, reason: 'link-failed' };
+  }
+  gl.useProgram(program);
+
+  // One triangle: (-1,-1) (3,-1) (-1,3) covers the clip space with room to spare.
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(program, 'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  const uResolution = gl.getUniformLocation(program, 'uResolution');
+  const uTime = gl.getUniformLocation(program, 'uTime');
+  const uSpeed = gl.getUniformLocation(program, 'uSpeed');
+  const uIntensity = gl.getUniformLocation(program, 'uIntensity');
+
+  let lost = gl.isContextLost() === true;
+  let released = false;
+
+  return {
+    ok: true,
+    get isLost() { return lost; },
+    /** Sync the drawing buffer to layout size. */
+    resize(width, height) {
+      if (lost || canvas.width === width && canvas.height === height) return;
+      canvas.width = width;
+      canvas.height = height;
+      gl.viewport(0, 0, width, height);
+    },
+    /** Draw one frame. `time` is seconds; `speed`/`intensity` are 0..1-ish. */
+    frame(time, speed = 1, intensity = 1) {
+      if (lost) return;
+      gl.useProgram(program);
+      if (uResolution !== null) gl.uniform2f(uResolution, canvas.width, canvas.height);
+      if (uTime !== null) gl.uniform1f(uTime, time);
+      if (uSpeed !== null) gl.uniform1f(uSpeed, speed);
+      if (uIntensity !== null) gl.uniform1f(uIntensity, intensity);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+    /**
+     * Mark the context lost (called from `webglcontextlost`).
+     *
+     * Once lost, drawing is a no-op until the browser restores it — which it may
+     * never do, hence the caller's CSS fallback.
+     */
+    markLost() { lost = true; },
+    markRestored() { lost = gl.isContextLost() === true; },
+    /**
+     * Release everything.
+     *
+     * The explicit `loseContext` extension call is what actually returns the
+     * context to Chromium's budget; dropping the canvas alone can leave it alive
+     * until GC, and there are only ~16 to go round.
+     *
+     * Cleanup runs even after `markLost()`: a context can be reported lost while
+     * the objects we created are still ours to delete, and skipping them would
+     * leak the program and shaders. The one thing that must not happen twice is
+     * `loseContext`, hence `released`.
+     */
+    dispose() {
+      if (released) return;
+      released = true;
+      try {
+        gl.deleteBuffer(buffer);
+        gl.deleteProgram(program);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+        // `WEBGL_lose_context` throws or returns null on an already-lost context
+        // in some drivers, which is why it is last and guarded.
+        const ext = gl.getExtension('WEBGL_lose_context');
+        if (ext !== null && ext !== undefined) ext.loseContext();
+      } catch { /* the context may already be gone */ }
+      lost = true;
+    },
+  };
+}
+
 
     // ---------------------------------------------------------------------
     // Built-in presets (copied from tweakcn, oklch export shape).
@@ -3530,6 +4087,12 @@ const DICTIONARIES = {
     'bg.scene.mesh': '网格渐变',
     'bg.scene.starfield': '星野',
     'bg.scene.grid': '网格',
+    'bg.scene.nebula': '星云',
+    'bg.scene.plasma': '等离子',
+    'bg.scene.waves': '波纹',
+    'bg.engineCss': '纯 CSS，任何设备都能跑',
+    'bg.engineGpu': 'GPU 着色器，画面更细腻',
+    'bg.gpuNote': '标 GPU 的场景用 WebGL 实时计算，效果更立体；如果显卡加速被关掉，会自动退回到同名的纯 CSS 场景，不会变成黑屏。',
     'bg.fitCover': '铺满裁切',
     'bg.fitContain': '完整显示',
     'bg.urlPlaceholder': '粘贴背景链接，按 Enter 应用',
@@ -3650,6 +4213,12 @@ const DICTIONARIES = {
     'bg.scene.mesh': 'Mesh gradient',
     'bg.scene.starfield': 'Starfield',
     'bg.scene.grid': 'Grid',
+    'bg.scene.nebula': 'Nebula',
+    'bg.scene.plasma': 'Plasma',
+    'bg.scene.waves': 'Waves',
+    'bg.engineCss': 'Pure CSS, runs anywhere',
+    'bg.engineGpu': 'GPU shader, more detail',
+    'bg.gpuNote': 'Scenes marked GPU are computed live with WebGL for real depth; if hardware acceleration is off they fall back to a matching CSS scene instead of going black.',
     'bg.fitCover': 'Cover',
     'bg.fitContain': 'Contain',
     'bg.urlPlaceholder': 'Paste a wallpaper URL and press Enter',
@@ -4038,6 +4607,51 @@ const DICTIONARIES = {
     linear-gradient(to right, rgb(120 200 255 / 0.5) 1px, transparent 1px),
     linear-gradient(to bottom, rgb(120 200 255 / 0.5) 1px, transparent 1px);
   background-size: 14px 14px;
+}
+/* GPU scenes get a miniature that echoes what the shader actually draws — the
+   swatch can never be a live GL preview, so it approximates the palette instead
+   of pretending to be a screenshot. */
+.cctSceneSwatch[data-scene='nebula'] {
+  background-color: #070410;
+  background-image:
+    radial-gradient(circle at 30% 28%, rgb(120 60 190 / 0.9), transparent 55%),
+    radial-gradient(circle at 72% 68%, rgb(190 90 170 / 0.75), transparent 58%),
+    radial-gradient(circle at 55% 40%, rgb(240 200 255 / 0.55), transparent 30%);
+}
+.cctSceneSwatch[data-scene='plasma'] {
+  background-image:
+    linear-gradient(135deg, rgb(20 24 52) 0%, rgb(150 66 170) 45%, rgb(60 160 190) 100%);
+}
+.cctSceneSwatch[data-scene='waves'] {
+  background-color: #06121c;
+  background-image:
+    radial-gradient(ellipse 120% 40% at 20% 78%, rgb(30 110 160 / 0.85), transparent 70%),
+    radial-gradient(ellipse 120% 35% at 70% 88%, rgb(140 210 230 / 0.6), transparent 70%);
+}
+.cctSceneBadge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  line-height: 13px;
+  letter-spacing: 0.02em;
+  color: var(--dsw-alias-label-tertiary);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  vertical-align: 1px;
+}
+.cctSceneBadge[data-engine='gpu'] {
+  color: var(--dsw-alias-label-on-color);
+  background: var(--dsw-alias-state-business-primary);
+  border-color: transparent;
+}
+/* The shader canvas sits above the CSS backing stack and below the scrim. */
+#dsh-custom-theme-backdrop .dsh-shader-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 .cctDivider { height: 0.5px; background: var(--dsw-alias-border-l1); }
 /* --- master switch ---------------------------------------------------- */
@@ -4667,6 +5281,142 @@ const DICTIONARIES = {
         for (const listener of listeners) listener();
       };
 
+      // -------------------------------------------------------------------
+      // GPU shader wallpaper
+      // -------------------------------------------------------------------
+
+      // The rAF loop and its renderer live outside `state` because they are
+      // hardware resources, not settings. `shaderScene` is the id currently
+      // rendering, so a scene change is detectable without re-reading the DOM.
+      let shaderRenderer = null;
+      let shaderScene = '';
+      let shaderFrame = 0;
+      let shaderLast = Number.NaN;
+      let shaderStarted = 0;
+      let shaderCanvas = null;
+
+      /** True when the OS asks for reduced motion right now. */
+      const wantsReducedMotion = () => typeof window !== 'undefined'
+        && typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      /** Stop the loop and release the GL context. Safe to call repeatedly. */
+      const stopShader = () => {
+        if (shaderFrame !== 0) {
+          try { window.cancelAnimationFrame(shaderFrame); } catch { /* noop */ }
+        }
+        shaderFrame = 0;
+        shaderLast = Number.NaN;
+        if (shaderRenderer !== null) {
+          shaderRenderer.dispose();
+          shaderRenderer = null;
+        }
+        shaderScene = '';
+        shaderCanvas = null;
+      };
+
+      /**
+       * One frame.
+       *
+       * Re-evaluates every pause condition per frame rather than caching: the
+       * window can be hidden, the theme paused, or reduced-motion toggled at any
+       * time, and a wallpaper that keeps shading a hidden window is a battery
+       * bug that is hard to attribute later.
+       */
+      const shaderTick = (timestamp) => {
+        shaderFrame = 0;
+        if (shaderRenderer === null || disposed) return;
+        const decision = frameDecision({
+          enabled: state.backdrop.enabled === true && state.backdrop.kind === 'live',
+          hidden: typeof document !== 'undefined' && document.hidden === true,
+          reducedMotion: wantsReducedMotion(),
+          contextLost: shaderRenderer.isLost === true,
+        });
+        if (decision.render !== true) return;
+        if (!shouldDrawFrame(shaderLast, timestamp)) {
+          // Not this frame, but keep the loop alive.
+          shaderFrame = window.requestAnimationFrame(shaderTick);
+          return;
+        }
+        shaderLast = timestamp;
+        const seconds = (timestamp - shaderStarted) / 1000;
+        const bd = state.backdrop;
+        try {
+          shaderRenderer.frame(seconds, (bd.liveSpeed ?? 100) / 100, (bd.liveIntensity ?? 100) / 100);
+        } catch {
+          // A driver throwing mid-frame leaves nothing usable; drop to the CSS
+          // backing scene, which is already painted underneath.
+          stopShader();
+          return;
+        }
+        shaderFrame = window.requestAnimationFrame(shaderTick);
+      };
+
+      /**
+       * Mount, resize or tear down the GPU canvas for the current scene.
+       *
+       * `liveSize` is the last layout size, so a resize does not have to come
+       * from a ResizeObserver.
+       */
+      const syncShader = (host, sceneId) => {
+        if (host === null || host === undefined || typeof window === 'undefined'
+          || typeof window.requestAnimationFrame !== 'function') {
+          stopShader();
+          return 'unavailable';
+        }
+        if (shaderRenderer !== null && shaderScene === sceneId) return 'running';
+
+        stopShader();
+        const canvas = document.createElement('canvas');
+        canvas.className = 'dsh-shader-canvas';
+        canvas.setAttribute('aria-hidden', 'true');
+        canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
+        const rect = typeof host.getBoundingClientRect === 'function' ? host.getBoundingClientRect() : null;
+        const size = renderSizeFor(
+          rect?.width ?? window.innerWidth ?? 1,
+          rect?.height ?? window.innerHeight ?? 1,
+          window.devicePixelRatio,
+        );
+        canvas.width = size.width;
+        canvas.height = size.height;
+
+        // A lost context is not fatal: Chromium may restore it, and until then
+        // the CSS backing scene shows. Releasing on `lost` also frees the
+        // budget slot so another canvas can take it.
+        canvas.addEventListener('webglcontextlost', (event) => {
+          event.preventDefault();
+          shaderRenderer?.markLost();
+        });
+        canvas.addEventListener('webglcontextrestored', () => {
+          shaderRenderer?.markRestored();
+        });
+
+        const renderer = createShaderRenderer(canvas, sceneId);
+        if (renderer.ok !== true) return renderer.reason ?? 'failed';
+
+        host.appendChild(canvas);
+        shaderRenderer = renderer;
+        shaderScene = sceneId;
+        shaderCanvas = canvas;
+        shaderStarted = typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now();
+        shaderLast = Number.NaN;
+        shaderFrame = window.requestAnimationFrame(shaderTick);
+        return 'running';
+      };
+
+      /** Resize the shader canvas to its host without restarting the scene. */
+      const resizeShader = () => {
+        if (shaderRenderer === null || shaderCanvas === null) return;
+        const host = shaderCanvas.parentElement;
+        if (host === null || host === undefined || typeof host.getBoundingClientRect !== 'function') return;
+        const rect = host.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) return;
+        const size = renderSizeFor(rect.width, rect.height, window.devicePixelRatio);
+        shaderRenderer.resize(size.width, size.height);
+      };
+
       /** Drop the current token layer; a no-op when none is stacked. */
       const clear = () => {
         try {
@@ -4679,6 +5429,9 @@ const DICTIONARIES = {
 
       /** Remove every DOM node this plugin created for the wallpaper. */
       const teardownDom = () => {
+        // Release the GL context first: the canvas is about to be detached, and
+        // a detached-but-live context still occupies one of Chromium's ~16 slots.
+        stopShader();
         if (captionDrag !== null) captionDrag.remove();
         captionDrag = null;
         if (dom.media !== null && dom.media.tagName === 'VIDEO') {
@@ -4776,7 +5529,10 @@ const DICTIONARIES = {
             const live = document.createElement('div');
             live.id = `${BACKDROP_LAYER_ID}-live`;
             live.setAttribute('aria-hidden', 'true');
-            const scene = LIVE_SCENES[bd.live] ?? LIVE_SCENES[DEFAULT_BACKDROP.live];
+            // A GPU scene still gets the CSS backing stack underneath; its
+            // canvas is appended on top afterwards, so a failed context leaves
+            // a painted wallpaper rather than a black window.
+            const scene = LIVE_SCENES[backingSceneOf(bd.live)] ?? LIVE_SCENES[DEFAULT_BACKDROP.live];
             for (const layerSpec of scene.layers) {
               const band = document.createElement('div');
               band.className = 'dsh-live-layer';
@@ -4812,6 +5568,17 @@ const DICTIONARIES = {
             dom.media.setAttribute('autoplay', '');
             try { const play = dom.media.play(); if (play && play.catch) play.catch(() => {}); } catch { /* noop */ }
           }
+        }
+
+        // GPU scene: mount, reuse or release the shader canvas. Done after the
+        // layer exists so the canvas has a sized host to measure.
+        if (mediaInfo !== null && mediaInfo.tag === 'live' && liveEngineOf(bd.live) === 'gpu') {
+          if (shaderRenderer !== null && shaderScene === bd.live) resizeShader();
+          else if (dom.layer !== null) syncShader(dom.layer, bd.live);
+        } else if (shaderRenderer !== null) {
+          // Switched to a CSS scene, an image, a video, or the wallpaper is off.
+          stopShader();
+          if (shaderCanvas !== null) shaderCanvas.remove();
         }
 
         if (bd.enabled === true && (bd.kind === 'live' || bd.source !== '')) body.setAttribute(BACKDROP_ATTR, 'on');
@@ -4952,6 +5719,19 @@ const DICTIONARIES = {
               ? window.CSS.supports('backdrop-filter', 'blur(1px)')
                 || window.CSS.supports('-webkit-backdrop-filter', 'blur(1px)')
               : null,
+            // GPU scene state, separated so "the wallpaper is a CSS one" is not
+            // reported as "the shader failed".
+            shader: liveEngineOf(state.backdrop.live) !== 'gpu'
+              ? { requested: false }
+              : {
+                requested: true,
+                scene: state.backdrop.live,
+                running: shaderRenderer !== null && shaderRenderer.isLost !== true,
+                contextLost: shaderRenderer !== null && shaderRenderer.isLost === true,
+                // A GPU scene always has a CSS backing scene underneath, so
+                // "fallback" is what the user sees if GL never came up.
+                fallbackScene: backingSceneOf(state.backdrop.live),
+              },
           };
         },
         /**
@@ -5024,6 +5804,9 @@ const DICTIONARIES = {
           clear();
           stopMotion?.();
           pointerGlass.disable();
+          // teardownDom() already calls stopShader(); repeated here so the GL
+          // context is released even if the layer never mounted.
+          stopShader();
           teardownDom();
           listeners.clear();
         },
@@ -5472,27 +6255,42 @@ const DICTIONARIES = {
             // whole feature works offline and adds nothing to the package.
             bd.kind !== 'live' ? null : h('div', { key: 'live', className: 'cctLive' }, [
               h('div', { className: 'cctHint', key: 'h' }, t('bg.liveHint')),
-              h('div', { className: 'cctLiveGrid', key: 'grid' }, LIVE_SCENE_IDS.map(id => h('button', {
-                key: id,
-                type: 'button',
-                className: 'cctTile',
-                'data-scene': id,
-                'data-active': bd.live === id ? 'true' : 'false',
-                'aria-label': t(`bg.scene.${id}`),
-                title: t(`bg.scene.${id}`),
-                onClick: () => setBackdrop('live', id),
-              }, [
-                h('span', {
-                  key: 'sw',
-                  className: 'cctSceneSwatch',
+              h('div', { className: 'cctLiveGrid', key: 'grid' }, allLiveSceneIds().map((id) => {
+                const engine = liveEngineOf(id);
+                return h('button', {
+                  key: id,
+                  type: 'button',
+                  className: 'cctTile',
                   'data-scene': id,
-                  'aria-hidden': 'true',
-                }),
-                h('span', { key: 'label', className: 'cctTileLabel' }, t(`bg.scene.${id}`)),
-              ]))),
+                  'data-engine': engine,
+                  'data-active': bd.live === id ? 'true' : 'false',
+                  'aria-label': t(`bg.scene.${id}`),
+                  title: `${t(`bg.scene.${id}`)} — ${t(engine === 'gpu' ? 'bg.engineGpu' : 'bg.engineCss')}`,
+                  onClick: () => setBackdrop('live', id),
+                }, [
+                  h('span', {
+                    key: 'sw',
+                    className: 'cctSceneSwatch',
+                    // The swatch mirrors what will actually be drawn: a GPU
+                    // scene shows its own artwork key, a CSS scene its own.
+                    'data-scene': id,
+                    'data-engine': engine,
+                    'aria-hidden': 'true',
+                  }),
+                  h('span', { key: 'label', className: 'cctTileLabel' }, [
+                    t(`bg.scene.${id}`),
+                    h('span', {
+                      key: 'badge',
+                      className: 'cctSceneBadge',
+                      'data-engine': engine,
+                    }, engine === 'gpu' ? 'GPU' : 'CSS'),
+                  ]),
+                ]);
+              })),
               slider('liveSpeed', t('bg.liveSpeed'), 20, 300, 10, '%'),
               slider('liveIntensity', t('bg.liveIntensity'), 20, 100, 5, '%'),
               h('div', { className: 'cctHint', key: 'perf' }, t('bg.liveMotion')),
+              h('div', { className: 'cctHint', key: 'gpuNote' }, t('bg.gpuNote')),
             ]),
 
             bd.kind === 'live' ? null : h('input', {

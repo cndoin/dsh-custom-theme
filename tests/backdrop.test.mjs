@@ -18,7 +18,12 @@ import {
   buildBackgroundTokens, describeMedia, shouldPauseVideo,
   pointerGlassVars, restingGlassVars, buildWindowDragCss,
   LIVE_SCENES, LIVE_SCENE_IDS, buildLiveSceneCss,
+  GPU_SCENE_IDS, liveEngineOf, allLiveSceneIds, backingSceneOf,
 } from '../src/backdrop.js';
+import {
+  SHADER_SCENE_IDS, shaderSourceFor, createShaderRenderer,
+  frameDecision, shouldDrawFrame, renderSizeFor,
+} from '../src/shader.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFile(join(root, path), 'utf8');
@@ -809,4 +814,315 @@ test('a live scene needs no media element and keeps the drag repair', () => {
   const img = describeMedia(normalizeBackdrop({ enabled: true, kind: 'image', source: 'https://e.test/a.png' }).backdrop);
   assert.equal(img.tag, 'img');
   assert.equal(describeMedia(normalizeBackdrop({ enabled: false, kind: 'live' }).backdrop), null);
+});
+
+// ---------------------------------------------------------------------------
+// GPU shader wallpapers
+// ---------------------------------------------------------------------------
+
+test('the scene catalogue and the GPU list agree', async () => {
+  // GPU_SCENE_IDS is duplicated as plain data in backdrop.js to avoid a temporal
+  // dead zone (shader.js is inlined after it), so the two lists must be checked
+  // against each other rather than derived.
+  const shaderSource = await readFile(join(root, 'src', 'shader.js'), 'utf8');
+  const declared = [...shaderSource.matchAll(/^\s{2}([a-z]+):\s*`\n/gm)].map(m => m[1]);
+  assert.ok(declared.length >= 4, `expected shader scenes, saw ${declared.length}`);
+  for (const id of GPU_SCENE_IDS) {
+    assert.ok(declared.includes(id), `${id} is in GPU_SCENE_IDS but has no shader`);
+  }
+  for (const id of declared) {
+    assert.ok(GPU_SCENE_IDS.includes(id), `${id} has a shader but is not in GPU_SCENE_IDS`);
+  }
+});
+
+test('every shader scene compiles to a complete GLSL pair', () => {
+  for (const id of GPU_SCENE_IDS) {
+    const { vertex, fragment } = shaderSourceFor(id);
+    assert.ok(vertex.includes('gl_Position'), `${id}: vertex writes gl_Position`);
+    assert.ok(fragment.includes('void main'), `${id}: fragment has a main`);
+    assert.ok(fragment.includes('gl_FragColor'), `${id}: fragment writes gl_FragColor`);
+    assert.ok(fragment.includes('precision mediump float'), `${id}: declares precision`);
+    // Every uniform the harness sets must be declared, or the location is null.
+    for (const uniform of ['uResolution', 'uTime', 'uSpeed', 'uIntensity']) {
+      assert.match(fragment, new RegExp(`uniform[^;]*${uniform}`), `${id}: declares ${uniform}`);
+    }
+    // Braces must balance; a truncated shader fails at compile time, not here.
+    assert.equal((fragment.match(/\{/g) ?? []).length, (fragment.match(/\}/g) ?? []).length,
+      `${id}: unbalanced braces`);
+  }
+  // An unknown id falls back rather than throwing.
+  assert.ok(shaderSourceFor('nope').fragment.includes('gl_FragColor'));
+});
+
+test('a GPU scene keeps a CSS backing scene so no-WebGL still paints', () => {
+  for (const id of GPU_SCENE_IDS) {
+    if (liveEngineOf(id) === 'css') continue;
+    const backing = backingSceneOf(id);
+    assert.ok(LIVE_SCENES[backing] !== undefined, `${id} backs onto a real CSS scene`);
+
+    const { backdrop } = normalizeBackdrop({ enabled: true, kind: 'live', live: id });
+    assert.equal(backdrop.live, id, `${id} is accepted`);
+    const css = buildBackdropCss(backdrop, null);
+    assert.ok(css.length > 500, `${id}: fallback CSS is emitted (${css.length} bytes)`);
+    assert.match(css, /@keyframes/, `${id}: fallback still animates`);
+  }
+});
+
+test('frame decisions cover every pause reason', () => {
+  assert.deepEqual(frameDecision({ enabled: true }), { render: true, reason: 'ok' });
+  assert.equal(frameDecision({ enabled: false }).reason, 'disabled');
+  assert.equal(frameDecision({ enabled: true, contextLost: true }).reason, 'context-lost');
+  assert.equal(frameDecision({ enabled: true, hidden: true }).reason, 'hidden');
+  assert.equal(frameDecision({ enabled: true, reducedMotion: true }).reason, 'reduced-motion');
+  // Missing state must never animate.
+  assert.equal(frameDecision(undefined).render, false);
+  assert.equal(frameDecision({}).render, false);
+});
+
+test('the frame budget caps the wallpaper well below display refresh', () => {
+  assert.equal(shouldDrawFrame(Number.NaN, 16), true, 'the first frame always draws');
+  assert.equal(shouldDrawFrame(0, 10), false, 'too soon');
+  assert.equal(shouldDrawFrame(0, 34), true, 'past the 30fps budget');
+  // A slower cap draws less often.
+  assert.equal(shouldDrawFrame(0, 34, 10), false, 'at 10fps, 34ms is too soon');
+  assert.equal(shouldDrawFrame(0, 101, 10), true, 'at 10fps, 101ms is due');
+  // A non-finite clock never draws.
+  assert.equal(shouldDrawFrame(0, Number.NaN), false);
+});
+
+test('the render size caps devicePixelRatio', () => {
+  assert.deepEqual(renderSizeFor(1000, 500, 1), { width: 1000, height: 500 });
+  assert.deepEqual(renderSizeFor(1000, 500, 2), { width: 1500, height: 750 }, 'capped at 1.5x');
+  assert.deepEqual(renderSizeFor(1000, 500, 2, 3), { width: 2000, height: 1000 }, 'explicit ceiling');
+  // Degenerate sizes still produce a usable buffer.
+  assert.deepEqual(renderSizeFor(0, 0, 1), { width: 1, height: 1 });
+  assert.equal(renderSizeFor(100, 100, Number.NaN).width, 100, 'bad dpr falls back to 1');
+});
+
+test('the renderer reports failure instead of throwing, and releases on dispose', () => {
+  // A canvas with no GL context at all: hardware acceleration off.
+  const dead = { getContext: () => null };
+  const failed = createShaderRenderer(dead, 'aurora');
+  assert.equal(failed.ok, false);
+  assert.equal(failed.reason, 'no-webgl');
+
+  assert.equal(createShaderRenderer(null, 'aurora').reason, 'no-canvas');
+
+  // A GL stub good enough to prove the wiring: every call is counted, and the
+  // lose_context extension must be invoked exactly once on dispose, because that
+  // is what returns the slot to Chromium's ~16-context budget.
+  const calls = { drawArrays: 0, loseContext: 0, deleteProgram: 0 };
+  const gl = {
+    VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, COMPILE_STATUS: 3, LINK_STATUS: 4,
+    ARRAY_BUFFER: 5, STATIC_DRAW: 6, FLOAT: 7, TRIANGLES: 8,
+    createShader: () => ({}),
+    shaderSource() {}, compileShader() {},
+    getShaderParameter: () => true,
+    deleteShader() {},
+    createProgram: () => ({}),
+    attachShader() {}, linkProgram() {}, useProgram() {},
+    getProgramParameter: () => true,
+    deleteProgram() { calls.deleteProgram += 1; },
+    createBuffer: () => ({}),
+    bindBuffer() {}, bufferData() {},
+    getAttribLocation: () => 0,
+    enableVertexAttribArray() {}, vertexAttribPointer() {},
+    getUniformLocation: () => ({}),
+    uniform2f() {}, uniform1f() {},
+    drawArrays() { calls.drawArrays += 1; },
+    viewport() {},
+    isContextLost: () => false,
+    getExtension: (name) => (name === 'WEBGL_lose_context'
+      ? { loseContext() { calls.loseContext += 1; } }
+      : null),
+    deleteBuffer() {},
+  };
+  const canvas = { width: 0, height: 0, getContext: () => gl };
+  const renderer = createShaderRenderer(canvas, 'aurora');
+  assert.equal(renderer.ok, true);
+  assert.equal(renderer.isLost, false);
+
+  renderer.resize(320, 200);
+  assert.equal(canvas.width, 320);
+  assert.equal(canvas.height, 200);
+
+  renderer.frame(1.5, 1, 1);
+  renderer.frame(2.5, 1, 1);
+  assert.equal(calls.drawArrays, 2, 'each frame issues one triangle');
+
+  renderer.markLost();
+  renderer.frame(3.5, 1, 1);
+  assert.equal(calls.drawArrays, 2, 'a lost context draws nothing');
+
+  renderer.dispose();
+  assert.equal(calls.loseContext, 1, 'the GL context is released exactly once');
+  assert.equal(calls.deleteProgram, 1, 'program deleted');
+  // Idempotent: a second dispose must not double-free.
+  renderer.dispose();
+  assert.equal(calls.loseContext, 1);
+});
+
+test('switching wallpaper kind releases the shader context', async () => {
+  // End-to-end through the real settings page: a GPU scene is mounted, then the
+  // user switches to an image. The GL context must be released, because a
+  // detached-but-live context still occupies one of Chromium's ~16 slots.
+  const source = await read('client.js');
+
+  // Minimal React stand-in: this file has no shared harness, and the assertions
+  // below only need hooks that run once and components that build a tree.
+  const makeHooks = () => {
+    let cursor = 0;
+    const states = [];
+    let queue = [];
+    const React = {
+      createElement: (type, props, ...children) => ({
+        type,
+        props: props ?? {},
+        children: children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false),
+      }),
+      useState: (init) => {
+        const index = cursor++;
+        if (!(index in states)) states[index] = typeof init === 'function' ? init() : init;
+        return [states[index], (next) => {
+          states[index] = typeof next === 'function' ? next(states[index]) : next;
+        }];
+      },
+      useEffect: (fn) => { queue.push(fn); },
+      useMemo: (fn) => fn(),
+      useCallback: (fn) => fn,
+    };
+    return {
+      React,
+      render(Component) {
+        cursor = 0;
+        queue = [];
+        const result = Component();
+        for (const fn of queue) { try { fn(); } catch { /* best effort */ } }
+        return { result };
+      },
+    };
+  };
+
+  const store = new Map();
+  store.set('dsh-custom-theme/v1', JSON.stringify({
+    css: '', name: '', enabled: false, suspended: false, motion: false,
+    options: {},
+    backdrop: { enabled: true, kind: 'live', live: 'plasma' },
+    fontsMigrationV2: true,
+  }));
+
+  const created = { canvases: 0, loseContext: 0, drawArrays: 0 };
+  const makeGl = () => ({
+    VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, COMPILE_STATUS: 3, LINK_STATUS: 4,
+    ARRAY_BUFFER: 5, STATIC_DRAW: 6, FLOAT: 7, TRIANGLES: 8,
+    createShader: () => ({}), shaderSource() {}, compileShader() {},
+    getShaderParameter: () => true, deleteShader() {},
+    createProgram: () => ({}), attachShader() {}, linkProgram() {}, useProgram() {},
+    getProgramParameter: () => true, deleteProgram() {},
+    createBuffer: () => ({}), bindBuffer() {}, bufferData() {},
+    getAttribLocation: () => 0, enableVertexAttribArray() {}, vertexAttribPointer() {},
+    getUniformLocation: () => ({}), uniform2f() {}, uniform1f() {},
+    drawArrays() { created.drawArrays += 1; },
+    viewport() {}, isContextLost: () => false, deleteBuffer() {},
+    getExtension: (name) => (name === 'WEBGL_lose_context'
+      ? { loseContext() { created.loseContext += 1; } }
+      : null),
+  });
+
+  const frames = [];
+  const document = {
+    createElement: (tag) => {
+      const node = {
+        tagName: String(tag).toUpperCase(), dataset: {}, style: { cssText: '' },
+        children: [], listeners: {},
+        setAttribute() {}, removeAttribute() {}, hasAttribute: () => false,
+        appendChild(child) { node.children.push(child); return child; },
+        remove() { node.removed = true; },
+        addEventListener(type, fn) { node.listeners[type] = fn; },
+        getBoundingClientRect: () => ({ width: 800, height: 600 }),
+      };
+      if (String(tag) === 'canvas') {
+        created.canvases += 1;
+        node.getContext = () => makeGl();
+        node.width = 0;
+        node.height = 0;
+      }
+      return node;
+    },
+    head: { appendChild() {} },
+    body: {
+      children: [],
+      setAttribute() {}, removeAttribute() {}, getAttribute: () => null,
+      hasAttribute: () => false,
+      appendChild(child) { document.body.children.push(child); return child; },
+    },
+    documentElement: { hasAttribute: () => false },
+    hidden: false,
+  };
+  const localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+  };
+  const win = {
+    __ModuleLoader__: { load: (d) => { factory = d.factory; } },
+    // The plugin reads `window.localStorage`, so the store must hang off the
+    // window object, not only be a separate sandbox global.
+    localStorage,
+    devicePixelRatio: 2,
+    innerWidth: 800, innerHeight: 600,
+    requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; },
+    cancelAnimationFrame: () => {},
+    matchMedia: () => ({ matches: false }),
+    CSS: { supports: () => true },
+  };
+  let factory;
+  const sandbox = win;
+  const vm = await import('node:vm');
+  vm.runInNewContext(source, { window: sandbox, console, document, localStorage, performance: { now: () => 0 } });
+
+  const hooks = makeHooks();
+  const themeService = { overrideTokens: () => () => {}, getTheme: () => ({ active: { colorScheme: 'light' } }) };
+  let Section;
+  const provided = factory(() => hooks.React);
+  provided.apply({
+    effect: (cb) => cb(),
+    on: () => () => {},
+    get: () => themeService,
+    theme: themeService,
+    locale: { register: () => () => {}, bind: () => (key) => key },
+    slots: {
+      inject: (_slot, cb) => {
+        const effect = cb();
+        const disposers = typeof effect === 'function' ? [effect] : [...effect];
+        return () => disposers.forEach(fn => fn());
+      },
+      register: (options, component) => {
+        if (options.name === 'settings.section') Section = component;
+        return () => {};
+      },
+    },
+  });
+
+  const findAll = (node, predicate, out = []) => {
+    if (node === null || typeof node !== 'object') return out;
+    if (Array.isArray(node)) {
+      for (const child of node) findAll(child, predicate, out);
+      return out;
+    }
+    if (node.type !== undefined && predicate(node)) out.push(node);
+    for (const child of node.children ?? []) findAll(child, predicate, out);
+    return out;
+  };
+
+  hooks.render(Section);
+  assert.equal(created.canvases, 1, 'a GPU scene mounted one canvas');
+  assert.ok(frames.length >= 1, 'the render loop was scheduled');
+
+  // Switch to an image: the context must be released.
+  const kindSelect = findAll(hooks.render(Section).result, node => node.type === 'select'
+    && node.props?.['data-role'] === 'kind')[0];
+  assert.ok(kindSelect !== undefined, 'has a kind selector');
+  kindSelect.props.onChange({ target: { value: 'image' } });
+
+  assert.ok(created.loseContext >= 1, 'the GL context was released on switch');
 });
