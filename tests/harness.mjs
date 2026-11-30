@@ -76,7 +76,10 @@ export function findAll(node, predicate, out = []) {
  */
 export function makeSectionHarness(source, seed, options = {}) {
   const hooks = makeHooks();
-  const store = new Map([[STORAGE_KEY, JSON.stringify(seed)]]);
+  // `rawSeed` stores the payload verbatim, so a test can simulate the corrupt
+  // localStorage entry a crashed write leaves behind.
+  const seeded = options.rawSeed === true ? String(seed) : JSON.stringify(seed);
+  const store = new Map([[STORAGE_KEY, seeded]]);
   const overrides = [];
   const writes = [];
   const themeService = {
@@ -115,22 +118,29 @@ export function makeSectionHarness(source, seed, options = {}) {
 
   const document = {
     createElement: makeNode,
-    head: { appendChild() {} },
+    head: {
+      children: [],
+      appendChild(child) { document.head.children.push(child); return child; },
+    },
     body: {
       children: [],
-      setAttribute() {},
-      removeAttribute() {},
+      attrs: new Set(),
+      setAttribute(name) { document.body.attrs.add(name); },
+      removeAttribute(name) { document.body.attrs.delete(name); },
       getAttribute: () => null,
-      hasAttribute: () => false,
+      hasAttribute: (name) => document.body.attrs.has(name),
       appendChild(child) { document.body.children.push(child); return child; },
     },
-    documentElement: { hasAttribute: () => false },
+    documentElement: { hasAttribute: () => false, attrs: new Set() },
     hidden: false,
   };
 
   const localStorage = {
     getItem: (key) => (store.has(key) ? store.get(key) : null),
     setItem: (key, value) => {
+      // `failWrites` simulates a locked or full profile: the plugin must report
+      // the failure rather than throw out of a click handler.
+      if (options.failWrites === true) throw new Error('QuotaExceededError');
       writes.push(value);
       store.set(key, String(value));
     },
@@ -163,6 +173,7 @@ export function makeSectionHarness(source, seed, options = {}) {
   if (factory === undefined) throw new Error('client.js did not call __ModuleLoader__.load');
 
   let Section;
+  let slotCleanup = null;
   const provided = factory(() => hooks.React);
   provided.apply({
     effect: (cb) => cb(),
@@ -174,7 +185,10 @@ export function makeSectionHarness(source, seed, options = {}) {
       inject: (_slot, cb) => {
         const effect = cb();
         const disposers = typeof effect === 'function' ? [effect] : [...effect];
-        return () => disposers.forEach(fn => fn());
+        // Keep the running cleanup so `dispose()` can unmount the way the host
+        // would, instead of the test having to reach into the closure.
+        slotCleanup = () => disposers.forEach(fn => fn());
+        return slotCleanup;
       },
       register: (options, component) => {
         if (options.name === 'settings.section') Section = component;
@@ -191,5 +205,25 @@ export function makeSectionHarness(source, seed, options = {}) {
     render() { return hooks.render(Section); },
     writes: () => writes.length,
     read() { return JSON.parse(store.get(STORAGE_KEY)); },
+    /**
+     * What the plugin has put into the document: node ids/classes still attached
+     * and body attributes still set. Used to prove disposal leaves nothing.
+     */
+    snapshotDom() {
+      const nodes = [];
+      const describe = (node) => {
+        if (node === null || node === undefined || node.removed === true) return;
+        const id = node.id ?? '';
+        const cls = node.className ?? '';
+        nodes.push(`${node.tagName ?? '?'}${id ? `#${id}` : ''}${cls ? `.${String(cls).split(' ')[0]}` : ''}`);
+        for (const child of node.children ?? []) describe(child);
+      };
+      for (const child of document.body.children) describe(child);
+      return { nodes, attrs: [...document.body.attrs], head: document.head.children.length };
+    },
+    /** Run the plugin's own teardown, the way an unmount would. */
+    dispose() {
+      if (typeof slotCleanup === 'function') slotCleanup();
+    },
   };
 }

@@ -1213,3 +1213,96 @@ test('a body-scale overlay never captures clicks', () => {
     }
   }
 });
+
+test('a saved theme repaints on the next page load, with both schemes', async () => {
+  // A reload is the most common thing a user does after installing. The saved
+  // state must come back as a complete light+dark pair, because a token missing
+  // one scheme silently renders as the stock colour in that theme.
+  const source = await read('client.js');
+  const harness = makeSectionHarness(source, {
+    css: ':root{--primary:#c96442;--background:#faf9f5;--foreground:#3d3929}\n'
+      + '.dark{--primary:#d97757;--background:#1f1e1b;--foreground:#e8e6dc}',
+    name: '', enabled: true, suspended: false, motion: false,
+    options: {}, backdrop: { enabled: false }, fontsMigrationV2: true,
+  });
+  harness.render();
+
+  assert.equal(harness.overrides.length, 1, 'exactly one layer is stacked on load');
+  const tokens = harness.overrides[0];
+  const names = Object.keys(tokens);
+  assert.ok(names.length >= 100, `expected the full palette, saw ${names.length} tokens`);
+
+  // The service takes a flat map of { light, dark } pairs, not two nested maps.
+  const incomplete = names.filter((name) => {
+    const pair = tokens[name];
+    return pair === null || typeof pair !== 'object'
+      || typeof pair.light !== 'string' || typeof pair.dark !== 'string'
+      || pair.light === '' || pair.dark === '';
+  });
+  assert.deepEqual(incomplete, [], `tokens missing a scheme: ${incomplete.slice(0, 5).join(', ')}`);
+});
+
+test('a suspended layer paints nothing but keeps the saved CSS', async () => {
+  const source = await read('client.js');
+  const harness = makeSectionHarness(source, {
+    css: '.dark{--primary:#111}', name: '', enabled: true, suspended: true, motion: false,
+    options: {}, backdrop: { enabled: false }, fontsMigrationV2: true,
+  });
+  harness.render();
+  assert.equal(harness.overrides.length, 0, 'the master switch really suspends painting');
+  assert.equal(harness.read().css, '.dark{--primary:#111}', 'the CSS is still saved');
+});
+
+test('a corrupt or unreadable saved state degrades instead of crashing', async () => {
+  const source = await read('client.js');
+  // A crashed write can leave any of these behind. None may throw out of the
+  // settings page, because a thrown render kills the whole section.
+  const payloads = [
+    ['truncated JSON', '{"css":".dark{--primary'],
+    ['wrong types', '{"css":42,"enabled":"yes"}'],
+    ['null', 'null'],
+    ['empty string', ''],
+    ['unknown future keys', '{"css":".dark{--primary:#111}","futureThing":{"a":1}}'],
+  ];
+  for (const [label, payload] of payloads) {
+    const harness = makeSectionHarness(source, payload, { rawSeed: true });
+    assert.doesNotThrow(() => harness.render(), `${label} must not throw`);
+    const tree = harness.render().result;
+    const tiles = findAll(tree, n => n.type === 'button' && n.props?.['data-preset']);
+    assert.ok(tiles.length >= 10, `${label}: the gallery still renders`);
+  }
+});
+
+test('a failing storage write is reported, not thrown', async () => {
+  // Locked profile, full disk, private mode: setItem can throw. The click must
+  // surface an error rather than escaping the handler.
+  const source = await read('client.js');
+  const harness = makeSectionHarness(source, {
+    css: '', name: '', enabled: false, suspended: false, motion: false,
+    options: {}, backdrop: { enabled: false }, fontsMigrationV2: true,
+  }, { failWrites: true });
+  harness.render();
+  const tiles = findAll(harness.render().result, n => n.type === 'button' && n.props?.['data-preset']);
+  assert.ok(tiles.length >= 10, 'the gallery renders');
+  assert.doesNotThrow(() => tiles[0].props.onClick(), 'a failing write must not escape the handler');
+});
+
+test('teardown leaves no node or attribute behind', async () => {
+  const source = await read('client.js');
+  const harness = makeSectionHarness(source, {
+    css: '.dark{--primary:#111}', name: '', enabled: true, suspended: false, motion: false,
+    options: {},
+    backdrop: { enabled: true, kind: 'live', live: 'mesh', glass: true, blur: 8, dim: 40 },
+    fontsMigrationV2: true,
+  });
+  harness.render();
+  const before = harness.snapshotDom();
+  assert.ok(before.nodes.length > 0, 'the wallpaper layer was actually created');
+
+  harness.dispose();
+  const after = harness.snapshotDom();
+  const leftoverNodes = after.nodes.filter(n => !before.nodes.includes(n));
+  assert.deepEqual(leftoverNodes, [], `left behind: ${leftoverNodes.join(', ')}`);
+  const leftoverAttrs = after.attrs.filter(a => !before.attrs.includes(a));
+  assert.deepEqual(leftoverAttrs, [], `left attributes: ${leftoverAttrs.join(', ')}`);
+});

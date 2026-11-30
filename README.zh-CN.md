@@ -252,7 +252,7 @@ Markdown、链接、选中和复制继续使用原生行为。系统开启「减
 
 ```bash
 node scripts/build.mjs              # 从 src/ 生成 client.js
-npm test                            # 135 项单测 + 全部兼容性脚本
+npm test                            # 140 项单测 + 全部兼容性脚本
 node scripts/dump-mapping.mjs X.css # 打印某套主题的完整映射表（调试用）
 ```
 

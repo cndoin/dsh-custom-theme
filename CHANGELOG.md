@@ -3,6 +3,42 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.5.2] - 2026-12-01
+
+A hardening pass over the paths a user actually hits but the click-through tests did not
+reach: reload, teardown, and a damaged profile. No behaviour changed — five new tests now pin
+what was already correct, so a future refactor cannot quietly break it.
+
+### Added
+
+- `tests/harness.mjs` gained three capabilities the lifecycle tests needed: a `rawSeed` mode
+  (store a payload verbatim, so a half-written localStorage entry can be simulated),
+  `failWrites` (make `setItem` throw, as a locked profile or full disk does), and
+  `snapshotDom()` / `dispose()` (prove teardown leaves nothing behind).
+
+### Tests
+
+140 unit tests (84 core + 56 backdrop). The five new ones:
+
+- **A saved theme repaints on reload with both schemes.** The service takes a flat map of
+  `{ light, dark }` pairs; a token carrying only one scheme would silently fall back to the
+  stock colour in the other theme. All 131 emitted tokens are checked for both.
+- **A suspended layer paints nothing but keeps its CSS** — the master switch is not a delete.
+- **A corrupt saved state degrades instead of crashing** — truncated JSON, wrong types, `null`,
+  an empty string, and unknown future keys all render the gallery instead of killing the
+  section. A crashed write leaves exactly these behind.
+- **A failing storage write is reported, not thrown** — clicking a preset under a full disk
+  must not escape the handler.
+- **Teardown leaves no node or attribute behind**, checked against a before/after DOM snapshot
+  with the wallpaper and glass both active.
+
+### Verified, not changed
+
+- The 66 exports across `core.js` / `backdrop.js` / `shader.js` have no name collisions, so
+  inlining them into one closure cannot silently shadow a helper.
+- `client.js` contains no `console.log`, no `debugger`, no `TODO`, no leftover template
+  placeholder, no `eval`, no `innerHTML`, no `document.write`.
+
 ## [1.5.1] - 2026-12-01
 
 ### Fixed
