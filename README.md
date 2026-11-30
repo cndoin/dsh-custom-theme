@@ -80,7 +80,7 @@ network access** are required:
 
 ```bash
 mkdir -p "$HOME/.dsh/plugins/dsh-custom-theme"
-tar -xzf dsh-custom-theme-1.5.1.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
+tar -xzf dsh-custom-theme-1.5.3.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
 dsh plugin --profile web add link:"$HOME/.dsh/plugins/dsh-custom-theme"
 dsh plugin --profile web install
 ```
@@ -88,8 +88,8 @@ dsh plugin --profile web install
 Verify the download against the hash published in the release notes:
 
 ```bash
-sha256sum dsh-custom-theme-1.5.1.tgz
-# 4c06c42fb3abd66f294fa512b269b7366480e46f86a09346836656eeefe0e919
+sha256sum dsh-custom-theme-1.5.3.tgz
+# 762dee328459fd4439668abd64b45e948389a83a7ff6f20f47040b6ee096881a
 ```
 
 > **Not on npm.** The name `dsh-custom-theme` on the public registry belongs to a different

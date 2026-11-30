@@ -3,6 +3,30 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.5.3] - 2026-12-01
+
+### Fixed
+
+- **`LICENSE` named the wrong copyright holder.** It said `lindz` while `package.json`
+  declares `cndoin` and the repository lives under `cndoin`. The git history confirms `lindz`
+  and `going-ahead` are earlier identities of the same author (same two account emails), so
+  this was a leftover rather than a second contributor — but an MIT licence naming somebody
+  the manifest does not mention is exactly the kind of ambiguity a downstream user should not
+  have to resolve. Now `cndoin`, matching the manifest.
+
+### Verified for a first-time user
+
+Checked by simulating a stranger's install rather than assuming it:
+
+- **Anonymous clone** of the public repository succeeds with no credentials, and the clone
+  builds (`node scripts/build.mjs`) and passes all 140 tests on a machine that had never seen
+  the project.
+- **The release asset is publicly reachable** without authentication, and its SHA-256 matches
+  the one published in the release notes.
+- **The documented tarball install works end to end**: download → `tar -xzf --strip-components=1`
+  → 14 files → host half loads as real ESM (`name: custom-theme`, `apply` is a function) →
+  client half registers a `__ModuleLoader__.load` factory → `cordis.patch.yml` parses.
+
 ## [1.5.2] - 2026-12-01
 
 A hardening pass over the paths a user actually hits but the click-through tests did not
