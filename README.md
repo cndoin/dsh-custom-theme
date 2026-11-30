@@ -258,7 +258,7 @@ The parser is exercised against a matrix of real generator outputs, not just the
 | Single-palette community exports | companion dark/light scheme derived from luminance |
 | `dsct1:` share codes | decoded to CSS + mapping options, even inside a sentence |
 
-`npm test` runs 129 unit tests plus six compatibility scripts:
+`npm test` runs 135 unit tests plus six compatibility scripts:
 
 ```
 ALL FORMATS PASS                 0 case(s) need attention
@@ -384,7 +384,7 @@ scripts/build-presets.mjs  Regenerates presets.json from the frozen tweakcn fixt
 client.js               Generated browser half — committed, no build step at install time.
 index.js                Host half: a no-op entry (state lives in the browser).
 cordis.patch.yml        Inserts only this plugin's own entry.
-tests/                  129 unit tests, including a VM end-to-end DOM injection check.
+tests/                  135 unit tests, including a VM end-to-end DOM injection check.
 tests/fixtures/         Self-contained fact snapshots: 8 theme exports, the 42
                         tweakcn presets, the DSH token-name / declaration sheets.
 scripts/                Compatibility / adversarial / generator-parity probes.
@@ -416,7 +416,7 @@ the same code the tests import.
 
 ```bash
 node scripts/build.mjs     # regenerate client.js
-npm test                   # 129 unit tests + 6 compatibility scripts
+npm test                   # 135 unit tests + 6 compatibility scripts
 npm run check              # build + node --check + full test
 ```
 

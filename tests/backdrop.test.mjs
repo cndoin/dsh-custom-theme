@@ -24,6 +24,7 @@ import {
   SHADER_SCENE_IDS, shaderSourceFor, createShaderRenderer,
   frameDecision, shouldDrawFrame, renderSizeFor,
 } from '../src/shader.js';
+import { makeSectionHarness, findAll } from './harness.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFile(join(root, path), 'utf8');
@@ -963,55 +964,13 @@ test('the renderer reports failure instead of throwing, and releases on dispose'
 });
 
 test('switching wallpaper kind releases the shader context', async () => {
-  // End-to-end through the real settings page: a GPU scene is mounted, then the
-  // user switches to an image. The GL context must be released, because a
-  // detached-but-live context still occupies one of Chromium's ~16 slots.
+  // A GPU scene is mounted, then the user switches to an image. The GL context
+  // must be released: a detached-but-live context still occupies one of
+  // Chromium's ~16 slots, so leaking one per switch would eventually blank the
+  // application.
   const source = await read('client.js');
 
-  // Minimal React stand-in: this file has no shared harness, and the assertions
-  // below only need hooks that run once and components that build a tree.
-  const makeHooks = () => {
-    let cursor = 0;
-    const states = [];
-    let queue = [];
-    const React = {
-      createElement: (type, props, ...children) => ({
-        type,
-        props: props ?? {},
-        children: children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false),
-      }),
-      useState: (init) => {
-        const index = cursor++;
-        if (!(index in states)) states[index] = typeof init === 'function' ? init() : init;
-        return [states[index], (next) => {
-          states[index] = typeof next === 'function' ? next(states[index]) : next;
-        }];
-      },
-      useEffect: (fn) => { queue.push(fn); },
-      useMemo: (fn) => fn(),
-      useCallback: (fn) => fn,
-    };
-    return {
-      React,
-      render(Component) {
-        cursor = 0;
-        queue = [];
-        const result = Component();
-        for (const fn of queue) { try { fn(); } catch { /* best effort */ } }
-        return { result };
-      },
-    };
-  };
-
-  const store = new Map();
-  store.set('dsh-custom-theme/v1', JSON.stringify({
-    css: '', name: '', enabled: false, suspended: false, motion: false,
-    options: {},
-    backdrop: { enabled: true, kind: 'live', live: 'plasma' },
-    fontsMigrationV2: true,
-  }));
-
-  const created = { canvases: 0, loseContext: 0, drawArrays: 0 };
+  const made = { canvases: 0, loseContext: 0 };
   const makeGl = () => ({
     VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, COMPILE_STATUS: 3, LINK_STATUS: 4,
     ARRAY_BUFFER: 5, STATIC_DRAW: 6, FLOAT: 7, TRIANGLES: 8,
@@ -1022,107 +981,235 @@ test('switching wallpaper kind releases the shader context', async () => {
     createBuffer: () => ({}), bindBuffer() {}, bufferData() {},
     getAttribLocation: () => 0, enableVertexAttribArray() {}, vertexAttribPointer() {},
     getUniformLocation: () => ({}), uniform2f() {}, uniform1f() {},
-    drawArrays() { created.drawArrays += 1; },
-    viewport() {}, isContextLost: () => false, deleteBuffer() {},
+    drawArrays() {}, viewport() {}, isContextLost: () => false, deleteBuffer() {},
     getExtension: (name) => (name === 'WEBGL_lose_context'
-      ? { loseContext() { created.loseContext += 1; } }
+      ? { loseContext() { made.loseContext += 1; } }
       : null),
   });
 
-  const frames = [];
-  const document = {
-    createElement: (tag) => {
-      const node = {
-        tagName: String(tag).toUpperCase(), dataset: {}, style: { cssText: '' },
-        children: [], listeners: {},
-        setAttribute() {}, removeAttribute() {}, hasAttribute: () => false,
-        appendChild(child) { node.children.push(child); return child; },
-        remove() { node.removed = true; },
-        addEventListener(type, fn) { node.listeners[type] = fn; },
-        getBoundingClientRect: () => ({ width: 800, height: 600 }),
-      };
-      if (String(tag) === 'canvas') {
-        created.canvases += 1;
-        node.getContext = () => makeGl();
-        node.width = 0;
-        node.height = 0;
-      }
-      return node;
-    },
-    head: { appendChild() {} },
-    body: {
-      children: [],
-      setAttribute() {}, removeAttribute() {}, getAttribute: () => null,
-      hasAttribute: () => false,
-      appendChild(child) { document.body.children.push(child); return child; },
-    },
-    documentElement: { hasAttribute: () => false },
-    hidden: false,
-  };
-  const localStorage = {
-    getItem: (k) => (store.has(k) ? store.get(k) : null),
-    setItem: (k, v) => { store.set(k, String(v)); },
-  };
-  const win = {
-    __ModuleLoader__: { load: (d) => { factory = d.factory; } },
-    // The plugin reads `window.localStorage`, so the store must hang off the
-    // window object, not only be a separate sandbox global.
-    localStorage,
-    devicePixelRatio: 2,
-    innerWidth: 800, innerHeight: 600,
-    requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; },
-    cancelAnimationFrame: () => {},
-    matchMedia: () => ({ matches: false }),
-    CSS: { supports: () => true },
-  };
-  let factory;
-  const sandbox = win;
-  const vm = await import('node:vm');
-  vm.runInNewContext(source, { window: sandbox, console, document, localStorage, performance: { now: () => 0 } });
-
-  const hooks = makeHooks();
-  const themeService = { overrideTokens: () => () => {}, getTheme: () => ({ active: { colorScheme: 'light' } }) };
-  let Section;
-  const provided = factory(() => hooks.React);
-  provided.apply({
-    effect: (cb) => cb(),
-    on: () => () => {},
-    get: () => themeService,
-    theme: themeService,
-    locale: { register: () => () => {}, bind: () => (key) => key },
-    slots: {
-      inject: (_slot, cb) => {
-        const effect = cb();
-        const disposers = typeof effect === 'function' ? [effect] : [...effect];
-        return () => disposers.forEach(fn => fn());
-      },
-      register: (options, component) => {
-        if (options.name === 'settings.section') Section = component;
-        return () => {};
-      },
+  const harness = makeSectionHarness(source, {
+    css: '', name: '', enabled: false, suspended: false, motion: false,
+    options: {},
+    backdrop: { enabled: true, kind: 'live', live: 'plasma' },
+    fontsMigrationV2: true,
+  }, {
+    // This one test needs a working GL stub, so the harness is told to provide
+    // one instead of its default "no WebGL" node.
+    createNode: (tag) => {
+      if (String(tag) !== 'canvas') return undefined;
+      made.canvases += 1;
+      return { getContext: () => makeGl(), width: 0, height: 0 };
     },
   });
 
-  const findAll = (node, predicate, out = []) => {
-    if (node === null || typeof node !== 'object') return out;
-    if (Array.isArray(node)) {
-      for (const child of node) findAll(child, predicate, out);
-      return out;
-    }
-    if (node.type !== undefined && predicate(node)) out.push(node);
-    for (const child of node.children ?? []) findAll(child, predicate, out);
-    return out;
-  };
+  harness.render();
+  assert.equal(made.canvases, 1, 'a GPU scene mounted one canvas');
 
-  hooks.render(Section);
-  assert.equal(created.canvases, 1, 'a GPU scene mounted one canvas');
-  assert.ok(frames.length >= 1, 'the render loop was scheduled');
-
-  // Switch to an image: the context must be released.
-  const kindSelect = findAll(hooks.render(Section).result, node => node.type === 'select'
+  const kindSelect = harness.findAll(harness.render().result, node => node.type === 'select'
     && node.props?.['data-role'] === 'kind')[0];
   assert.ok(kindSelect !== undefined, 'has a kind selector');
   kindSelect.props.onChange({ target: { value: 'image' } });
 
-  assert.ok(created.loseContext >= 1, 'the GL context was released on switch');
+  assert.ok(made.loseContext >= 1, 'the GL context was released on switch');
+});
+
+test('clicking a gallery tile applies the theme immediately', async () => {
+  // Regression: the tile used to call only `setDraft()`, so the textarea filled
+  // in and `activeId` highlighted, but no tokens were ever written until the
+  // user pressed Apply. It looked like a dead button.
+  const source = await read('client.js');
+  const harness = makeSectionHarness(source, {
+    css: '', name: '', enabled: false, suspended: false, motion: false,
+    options: {}, backdrop: { enabled: false }, fontsMigrationV2: true,
+  });
+
+  harness.render();
+  const before = harness.overrides.length;
+  assert.equal(before, 0, 'nothing is stacked before a pick');
+
+  const tiles = harness.findAll(harness.render().result, n => n.type === 'button'
+    && typeof n.props?.['data-preset'] === 'string');
+  assert.ok(tiles.length >= 10, `expected the shipped gallery, got ${tiles.length} tiles`);
+
+  const chosen = tiles[2];
+  chosen.props.onClick();
+
+  assert.ok(harness.overrides.length > before,
+    'picking a preset must write tokens, not just the textarea');
+
+  // The saved state must name that preset, so a reopen shows it as active.
+  const saved = JSON.parse(harness.store.get('dsh-custom-theme/v1'));
+  assert.equal(saved.enabled, true, 'the layer is enabled by the pick');
+  assert.ok(saved.css.length > 0, 'CSS stored');
+  const activeTile = harness.findAll(harness.render().result, n => n.type === 'button'
+    && n.props?.['data-active'] === 'true');
+  assert.equal(activeTile.length, 1, 'exactly one tile is marked active');
+  assert.equal(activeTile[0].props['data-preset'], chosen.props['data-preset'],
+    'the tile the user clicked is the one marked active');
+});
+
+test('picking a preset re-arms a suspended layer', async () => {
+  // With the master switch off the CSS would be stored but nothing painted,
+  // which is the same "dead button" symptom from a different cause.
+  const source = await read('client.js');
+  const harness = makeSectionHarness(source, {
+    css: '.dark{--primary:#111}', name: '', enabled: true, suspended: true, motion: false,
+    options: {}, backdrop: { enabled: false }, fontsMigrationV2: true,
+  });
+  harness.render();
+  const tiles = harness.findAll(harness.render().result, n => n.type === 'button'
+    && typeof n.props?.['data-preset'] === 'string');
+  tiles[0].props.onClick();
+  const saved = JSON.parse(harness.store.get('dsh-custom-theme/v1'));
+  assert.equal(saved.suspended, false, 'a preset pick turns the layer back on');
+});
+
+test('every interactive control in the settings page does something', async () => {
+  // The gallery was not the only control that could rot: this walks the whole
+  // page and fails on any control whose handler changes nothing.
+  const source = await read('client.js');
+  const harness = makeSectionHarness(source, {
+    css: ':root{--primary:#c96442}\n.dark{--primary:#d97757}',
+    name: '', enabled: true, suspended: false, motion: false,
+    options: {},
+    backdrop: {
+      enabled: true, kind: 'live', live: 'mesh', source: '',
+      glass: true, glassOpacity: 14, glassBlur: 10, glassSaturate: 180,
+      glassRadius: 16, glassHighlight: 40, glassShadow: 30,
+      refract: 8, refractFrequency: 12, performance: 'balanced',
+      liveSpeed: 100, liveIntensity: 100, blur: 0, dim: 35,
+      tint: '', tintStrength: 0, fit: 'cover',
+    },
+    fontsMigrationV2: true,
+  });
+  harness.render();
+  const tree = harness.render().result;
+
+  const isControl = n => ['button', 'input', 'select'].includes(String(n.type))
+    || typeof n.props?.onClick === 'function';
+  const controls = harness.findAll(tree, isControl);
+  assert.ok(controls.length >= 40, `expected a full page, saw ${controls.length} controls`);
+
+  // Controls whose effect is local to the panel rather than persisted: the
+  // detail toggle expands a list, load copies the applied CSS into the draft,
+  // and copy writes to the clipboard. None of them may reach storage, but none
+  // of them may silently do nothing either, so they are held to "does not throw"
+  // and checked separately above.
+  const LOCAL_ONLY = new Set(['button:detail', 'button:load', 'button:copy-share']);
+
+  const dead = [];
+  const checked = new Set();
+  for (const node of controls) {
+    // Tiles and sliders repeat per preset/scene; check one of each kind.
+    const key = node.props?.['data-preset'] !== undefined
+      ? 'preset'
+      : `${String(node.type)}:${node.props?.['data-scene'] ?? node.props?.['data-role'] ?? node.props?.id ?? node.props?.className ?? ''}`;
+    if (checked.has(key)) continue;
+    checked.add(key);
+
+    const before = harness.writes();
+    try {
+      if (typeof node.props?.onClick === 'function') node.props.onClick();
+      else if (String(node.type) === 'input' && node.props?.type === 'checkbox') {
+        node.props.onChange?.({ target: { checked: !node.props.checked } });
+      } else if (String(node.type) === 'input' && node.props?.type === 'range') {
+        node.props.onChange?.({ target: { value: String(Number(node.props.value) + 5) } });
+      } else if (String(node.type) === 'select') {
+        const options = [];
+        harness.findAll(node, n => { if (n.type === 'option') options.push(n.props.value); });
+        const next = options.find(o => o !== node.props.value);
+        if (next !== undefined) node.props.onChange?.({ target: { value: next } });
+        else continue;
+      } else continue;
+    } catch (error) {
+      dead.push(`${key} threw ${error.message}`);
+      continue;
+    }
+    if (LOCAL_ONLY.has(key)) continue;
+    if (harness.writes() === before) dead.push(key);
+  }
+
+  assert.deepEqual(dead, [], `controls that changed nothing: ${dead.join(', ')}`);
+});
+
+test('the load-applied button tracks the draft honestly', async () => {
+  // It must be disabled only when there is nothing to load, and enabling it must
+  // not disturb the applied theme.
+  const source = await read('client.js');
+  const harness = makeSectionHarness(source, {
+    css: '', name: '', enabled: false, suspended: false, motion: false,
+    options: {}, backdrop: { enabled: false }, fontsMigrationV2: true,
+  });
+  const tree = () => harness.render().result;
+  const role = name => findAll(tree(), n => n.props?.['data-role'] === name)[0];
+  const box = () => findAll(tree(), n => n.type === 'textarea')[0];
+
+  harness.render();
+  assert.equal(role('load').props.disabled, true, 'disabled with nothing applied');
+
+  const custom = ':root{--primary:#123456;--background:#ffffff;--foreground:#111111}';
+  box().props.onChange({ target: { value: custom } });
+  assert.equal(role('apply').props.disabled, false, 'apply is available');
+  role('apply').props.onClick();
+
+  assert.equal(role('load').props.disabled, true, 'disabled once the box matches what is applied');
+
+  // Edit away from the applied value: now there is something to load back.
+  box().props.onChange({ target: { value: ':root{--primary:#999999}' } });
+  assert.equal(role('load').props.disabled, false, 'enabled when the box differs');
+
+  role('load').props.onClick();
+  assert.equal(box().props.value, custom, 'load restores the applied CSS into the box');
+  assert.equal(harness.read().css, custom, 'load never changes what is applied');
+});
+
+test('a share code is produced and the copy handler degrades gracefully', async () => {
+  const source = await read('client.js');
+  const harness = makeSectionHarness(source, {
+    css: ':root{--primary:#123456;--background:#ffffff;--foreground:#111111}',
+    name: '', enabled: true, suspended: false, motion: false,
+    options: {}, backdrop: { enabled: false }, fontsMigrationV2: true,
+  });
+  const tree = () => harness.render().result;
+  harness.render();
+
+  const code = findAll(tree(), n => String(n.props?.className ?? '').includes('cctShareCode'))[0];
+  assert.ok(code !== undefined, 'the share code is rendered');
+  const text = String(code.children?.[0] ?? '');
+  assert.ok(text.startsWith('dsct1:'), `expected a share code, got ${text.slice(0, 20)}`);
+
+  // The harness has no clipboard rejection, so this must simply not throw: the
+  // point is that every clipboard failure mode is caught rather than escaping.
+  const copy = findAll(tree(), n => n.props?.['data-role'] === 'copy-share')[0];
+  assert.ok(copy !== undefined, 'the copy button is present');
+  assert.doesNotThrow(() => copy.props.onClick());
+});
+
+test('a body-scale overlay never captures clicks', () => {
+  // The wallpaper is a full-window layer. If it accepted pointer events it would
+  // swallow every click in the app, which is the other way "nothing responds"
+  // can happen — so this is worth pinning next to the gallery regression.
+  for (const [kind, live] of [['live', 'mesh'], ['live', 'nebula'], ['image', ''], ['video', '']]) {
+    const { backdrop } = normalizeBackdrop({
+      enabled: true, kind, live,
+      source: kind === 'live' ? '' : 'https://example.test/a.png',
+    });
+    const css = buildBackdropCss(backdrop, null);
+
+    const at = css.indexOf('#dsh-custom-theme-backdrop {');
+    assert.ok(at >= 0, `${kind}: the layer rule exists`);
+    const block = css.slice(at, at + 400);
+    assert.match(block, /pointer-events:\s*none/, `${kind}: the backdrop layer is click-through`);
+    // Behind the content, so it cannot sit on top of the UI either.
+    assert.match(block, /z-index:\s*-1/, `${kind}: the layer sits behind the content`);
+
+    // Children inherit click-through and must not re-enable it.
+    for (const selector of ['.dsh-backdrop-scrim', '#dsh-custom-theme-backdrop-live']) {
+      const childAt = css.indexOf(selector + ' {');
+      if (childAt < 0) continue;
+      const childBlock = css.slice(childAt, childAt + 400);
+      assert.ok(!/pointer-events:\s*auto/.test(childBlock),
+        `${kind}: ${selector} must not re-enable pointer events`);
+    }
+  }
 });

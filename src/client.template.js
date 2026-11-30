@@ -1662,10 +1662,38 @@ window.__ModuleLoader__.load({
           });
         }, [controller, t]);
 
+        /**
+         * Apply a picked preset immediately.
+         *
+         * A gallery tile is an act, not a suggestion: the user clicked the thing
+         * they want to see. Only filling the textarea (the previous behaviour)
+         * left the theme untouched until a second click on Apply, which reads as
+         * a dead button — the tile even highlighted, because `activeId` already
+         * tracked the draft, making it look as though it had worked.
+         *
+         * The draft is set as well so the textarea and the detail panel stay in
+         * sync and the user can tweak from the preset rather than from nothing.
+         */
         const onPickPreset = useCallback((preset) => {
           setDraft(preset.css);
+          // Picking a preset is also a request to see it. If the master switch
+          // is off the CSS would be stored but nothing would paint, which looks
+          // exactly like the dead-button bug this handler was fixed for — so a
+          // preset pick re-arms the layer rather than silently saving into a
+          // suspended state.
+          const patch = { css: preset.css, name: '', enabled: true };
+          if (controller.get().suspended === true) patch.suspended = false;
+          const result = controller.update(patch);
+          if (result.rejected || result.count === 0) {
+            setStatus({ kind: 'err', text: t('status.nothing') });
+            return;
+          }
+          if (result.saveError !== null) {
+            setStatus({ kind: 'err', text: `${t('status.saveFailed')}: ${result.saveError}` });
+            return;
+          }
           setStatus({ kind: 'ok', text: format(t('status.preset'), { name: preset.label }) });
-        }, [t]);
+        }, [controller, t]);
 
         const onLoadCurrent = useCallback(() => {
           const current = controller.get();
@@ -2100,6 +2128,7 @@ window.__ModuleLoader__.load({
               }),
               h('button', {
                 key: 'clear', type: 'button', className: 'cctButton',
+                'data-role': 'clear-source',
                 onClick: () => { setUrlDraft(null); setBackdrop('source', ''); },
               }, t('bg.clear')),
             ]),
@@ -2183,6 +2212,7 @@ window.__ModuleLoader__.load({
                 key: 'apply',
                 type: 'button',
                 className: 'cctButton cctButtonPrimary',
+                'data-role': 'apply',
                 disabled: draft.trim() === '',
                 onClick: onApply,
               }, t('paste.apply')),
@@ -2190,6 +2220,7 @@ window.__ModuleLoader__.load({
                 key: 'reset',
                 type: 'button',
                 className: 'cctButton cctButtonDanger',
+                'data-role': 'reset',
                 disabled: applied === null,
                 onClick: onReset,
               }, t('paste.reset')),
@@ -2197,6 +2228,7 @@ window.__ModuleLoader__.load({
                 key: 'detail',
                 type: 'button',
                 className: 'cctButton',
+                'data-role': 'detail',
                 disabled: overrideRows.length === 0,
                 onClick: () => setShowDetail(value => !value),
               }, showDetail ? t('paste.hideDetail') : format(t('paste.showDetail'), { count: overrideRows.length })),
@@ -2205,6 +2237,7 @@ window.__ModuleLoader__.load({
                 key: 'load',
                 type: 'button',
                 className: 'cctButton',
+                'data-role': 'load',
                 disabled: (applied?.css ?? '') === '' || applied?.css === draft,
                 onClick: onLoadCurrent,
               }, t('paste.loadApplied')),
@@ -2226,6 +2259,7 @@ window.__ModuleLoader__.load({
                   `${shareCode.slice(0, 48)}…`),
                 h('button', {
                   key: 'copy', type: 'button', className: 'cctButton',
+                  'data-role': 'copy-share',
                   onClick: onCopyShare,
                 }, copied === 'ok' ? t('share.copiedShort') : t('share.copy')),
               ]),

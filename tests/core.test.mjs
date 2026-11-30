@@ -1482,7 +1482,7 @@ test('the settings page applies a themed paste end to end', async () => {
   assert.equal(JSON.parse(store.get('dsh-custom-theme/v1')).enabled, false);
 });
 
-test('a preset fills the paste box without applying on its own', async () => {
+test('a gallery tile fills the paste box and applies the theme', async () => {
   const source = await read('client.js');
   const store = new Map();
   const hooks = makeHooks();
@@ -1551,7 +1551,11 @@ test('a preset fills the paste box without applying on its own', async () => {
   claude.props.onClick();
   const after = findAll(hooks.render(Section).result, node => node.type === 'textarea')[0];
   assert.ok(after.props.value.includes('--primary'), 'preset CSS loaded into the box');
-  assert.deepEqual(layers, [], 'loading a preset does not apply it');
+  // A tile is an act, not a suggestion. Filling only the box left the theme
+  // untouched until a second click on Apply, which read as a dead button.
+  assert.ok(layers.length > 0, 'picking a tile applies the theme immediately');
+  assert.ok(Object.keys(layers[layers.length - 1].tokens).length > 0,
+    'the applied layer actually carries tokens');
 });
 
 test('the gallery tile paints the preset palette in both schemes', async () => {

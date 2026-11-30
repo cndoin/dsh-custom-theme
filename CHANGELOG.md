@@ -3,6 +3,40 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.5.1] - 2026-12-01
+
+### Fixed
+
+- **Gallery tiles did nothing.** Clicking a preset wrote the CSS into the textarea but never
+  applied it: the tile called `setDraft()` alone and left the user to find the Apply button.
+  Worse, the tile *did* highlight, because `activeId` was derived from the draft, so the
+  interface actively reassured you that the click had worked. A tile is an act, not a
+  suggestion — it now applies immediately.
+- **A preset picked while the master switch was off saved into a suspended layer**, which is
+  the same dead-button symptom from a different cause. Picking a preset now re-arms the layer.
+- `dispose()` skipped resource deletion once `markLost()` had run, leaking the shader program
+  and both GLSL shaders. Cleanup now always runs; only `loseContext` is guarded so it cannot
+  fire twice.
+
+### Added
+
+- `data-role` hooks on the apply, reset, detail, load, copy-share and clear-source buttons.
+  Before this, addressing a control in a test meant guessing at its class name, and a guessed
+  wrong name silently produced a "this button does nothing" false positive.
+- `tests/harness.mjs`: one React/DOM/Cordis stand-in shared by every end-to-end test, replacing
+  two hand-rolled copies (~4 KB of duplication).
+
+### Tests
+
+135 unit tests (84 core + 51 backdrop). Three of them exist specifically so this class of bug
+cannot return silently:
+
+- clicking a tile must write tokens **and** persist, and exactly one tile must end up active;
+- **every** interactive control in the settings page is clicked in turn, and any control whose
+  handler changes nothing fails the build;
+- the wallpaper layer is asserted to be `pointer-events: none` and `z-index: -1`, since a
+  full-window overlay that swallowed clicks would look identical to "nothing responds".
+
 ## [1.5.0] - 2026-12-01
 
 ### Added
