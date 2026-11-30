@@ -3,6 +3,65 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.0] - 2026-12-01
+
+Four changes, each one answering something measurable rather than a hunch.
+
+### Added
+
+- **Master switch.** The theme can be turned off without being deleted. Previously the only
+  way to compare against DSH's stock look was **Restore default**, which also erased the
+  pasted CSS — one misclick away from losing a tuned theme. A `suspended` flag now gates the
+  override layer: `restore()` and `suspended` are independent, the CSS stays in storage and in
+  the paste box, and switching back on re-stacks the identical mapping.
+- **14-preset gallery** (was 3). Each preset renders as a two-tone tile drawn from its own raw
+  variables — left half the light palette, right half the dark one — before any mapping runs,
+  so the preview cannot disagree with what applying it produces. Clicking loads into the paste
+  box; it still does not apply. New: Catppuccin, Notebook, Nature, Ocean Breeze, Midnight
+  Bloom, Solar Dusk, Cyberpunk, Starry Night, Neo Brutalism, Mono, Candyland.
+  Regenerate with `node scripts/build-presets.mjs`.
+- **WCAG 2.1 readability audit.** Eight text/plate pairs (body, secondary, card, input, primary
+  button, link, error, tiny caption) graded in the scheme the user is currently looking at —
+  resolved from `theme.getTheme().active.colorScheme`, with a `MutationObserver` on
+  `body[data-ds-dark-theme]` as the fallback — and measured on the tokens actually emitted.
+  `contrastRatio()` is real WCAG maths over linear-light sRGB, including `oklch()` decoded via
+  Ottosson's OKLab matrices; the unit tests pin 21:1 for black-on-white, 1:1 for a colour on
+  itself, and the `#767676`-on-white AA boundary. Grading uses the exact ratio, so 4.49 cannot
+  round up into a pass, and a pair the theme does not supply is `skipped` rather than approved.
+- **Share codes.** `encodeShareCode()` packs the CSS *and* the mapping options into one
+  URL-safe `dsct1:` string, and `parseThemeInput()` recognises a code pasted into the CSS box
+  — including one embedded in a chat message. Plain CSS could not do this: the same palette
+  maps differently depending on which switches were on.
+
+### Changed
+
+- **18 more tokens are mapped** (163 → 180): the sidebar glass and wash family
+  (`sidebar-glass-fill/-hover/-collapsed-fill/-collapsed-hover`, `sidebar-wash-top/-bottom`
+  and their `-clear` endpoints, `sidebar-tint`), `sidebar-right-flash`, `guide-hero`, the four
+  `onboarding-*` surfaces, and `label-deep-diving` / `-shimmer`. These matter specifically
+  because this plugin can put a wallpaper behind the window: leaving the sidebar plates at
+  DSH's stock white/black alpha made the sidebar read as an unrelated grey slab over a photo.
+  New `alphaOver()` supplies the theme's hue while preserving the alpha DSH shipped, and
+  passes an already-translucent colour through instead of diluting it twice.
+- **The run-status JSON now separates `theme.*` from `wallpaper.*`.** It used to report a flat
+  `enabled` that meant "wallpaper enabled", so a perfectly applied theme read as switched off.
+  `theme.active`, `theme.tokenCount` and `theme.suspended` answer the theme question directly.
+- The preset `<select>` is gone; the gallery replaces it.
+
+### Fixed
+
+- A theme gallery tile, the audit rows and the share code all recompute from the state that is
+  actually live, so toggling the master switch or the light/dark preference updates them
+  without a reload.
+
+### Notes
+
+- The bundled Claude preset scores **3.9:1** for white text on its orange primary button in
+  light mode — below AA. That is the theme's own choice, and the audit now says so instead of
+  showing a green tick. The plugin does not silently "fix" a preset's palette.
+- Success and warning states still keep DSH's colours unless *Tint success and warning states*
+  is enabled, and the hue gate still refuses a "success" candidate that is not green.
+
 ## [1.2.0] - 2026-11-23
 
 - Added opt-in reply text fade-in and composer button motion that follow the system reduced-motion preference.
