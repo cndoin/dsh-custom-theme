@@ -24,6 +24,8 @@ import {
   luminance, isLightColor, stepColor, mixWith, liftFrom, hue, hueMatches, fillFrom,
   isSingleScheme, deriveCompanion, ensureTwoSchemes, shiftScheme,
   tintOverlay, staticRamps, describeOverrides, sanitizePaste,
+  contrastRatio, relativeLuminance, toLinearRgb, auditContrast,
+  encodeShareCode, decodeShareCode, paletteOf,
 } from '../src/core.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1535,18 +1537,85 @@ test('a preset fills the paste box without applying on its own', async () => {
   };
 
   const tree = hooks.render(Section).result;
-  const select = findAll(tree, node => node.type === 'select'
-    && node.props?.['data-role'] === 'preset')[0];
-  assert.ok(select !== undefined, 'has a preset picker');
-  // Count only the options inside the preset picker; the wallpaper card has
-  // its own type/fit selects further down the tree.
-  const options = findAll(select, node => node.type === 'option');
-  assert.equal(options.length, 4, 'placeholder plus three presets');
+  // The dropdown was replaced by a visual gallery: one tile per preset, each
+  // tagged with `data-preset` so the test can address them by id.
+  const tiles = findAll(tree, node => node.type === 'button'
+    && typeof node.props?.['data-preset'] === 'string');
+  const presets = JSON.parse(await read('src/presets.json'));
+  assert.equal(tiles.length, presets.length, 'one gallery tile per preset');
 
-  select.props.onChange({ target: { value: 'claude' } });
+  const claude = tiles.find(node => node.props['data-preset'] === 'claude');
+  assert.ok(claude !== undefined, 'has a Claude tile');
+  claude.props.onClick();
   const after = findAll(hooks.render(Section).result, node => node.type === 'textarea')[0];
   assert.ok(after.props.value.includes('--primary'), 'preset CSS loaded into the box');
   assert.deepEqual(layers, [], 'loading a preset does not apply it');
+});
+
+test('the gallery tile paints the preset palette in both schemes', async () => {
+  const source = await read('client.js');
+  const store = new Map();
+  const hooks = makeHooks();
+  const document = {
+    createElement: () => ({ dataset: {}, remove() {} }),
+    head: { appendChild() {} },
+  };
+  const localStorage = {
+    getItem: () => null,
+    setItem: () => {},
+  };
+  let factory;
+  const sandbox = {
+    __ModuleLoader__: { load: (definition) => { factory = definition.factory; } },
+    document, localStorage,
+  };
+  const vm = await import('node:vm');
+  vm.runInNewContext(source, { window: sandbox, console, document, localStorage });
+
+  const themeService = { overrideTokens: () => () => {} };
+  let Section;
+  const provided = factory(() => hooks.React);
+  provided.apply({
+    effect: (callback) => callback(),
+    on: () => () => {},
+    get: () => themeService,
+    theme: themeService,
+    locale: { register: () => () => {}, bind: () => (key) => key },
+    slots: {
+      inject: (_slot, callback) => {
+        const effect = callback();
+        const disposers = typeof effect === 'function' ? [effect] : [...effect];
+        return () => disposers.forEach(fn => fn());
+      },
+      register: (options, component) => {
+        if (options.name === 'settings.section') Section = component;
+        return () => {};
+      },
+    },
+  });
+
+  const findAll = (node, predicate, out = []) => {
+    if (node === null || typeof node !== 'object') return out;
+    if (Array.isArray(node)) {
+      for (const child of node) findAll(child, predicate, out);
+      return out;
+    }
+    if (node.type !== undefined && predicate(node)) out.push(node);
+    for (const child of node.children ?? []) findAll(child, predicate, out);
+    return out;
+  };
+
+  const tree = hooks.render(Section).result;
+  const claude = findAll(tree, node => node.type === 'button'
+    && node.props?.['data-preset'] === 'claude')[0];
+  const bands = findAll(claude, node => node.type === 'span'
+    && typeof node.props?.style?.background === 'string'
+    && node.props.style.background !== 'transparent');
+  // Four roles per scheme: background, primary, accent, foreground.
+  assert.equal(bands.length, 8, 'light and dark halves both painted');
+  for (const band of bands) {
+    assert.match(band.props.style.background, /^(#|oklch|hsl|rgb)/, 'a real CSS colour');
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1865,4 +1934,257 @@ test('staticRamps emits all 38 shipped stops, each as a {light, dark} pair', asy
   }
   // Empty input yields no ramps rather than a half-built ladder.
   assert.deepEqual(staticRamps({ light: {}, dark: {} }), {});
+});
+
+// ---------------------------------------------------------------------------
+// Readability audit (WCAG 2.1)
+// ---------------------------------------------------------------------------
+
+test('contrast maths matches the WCAG reference values', () => {
+  // The two anchors every implementation must reproduce exactly.
+  assert.equal(contrastRatio('#000000', '#ffffff'), 21, 'black on white is 21:1');
+  assert.equal(contrastRatio('#ffffff', '#000000'), 21, 'order does not matter');
+  assert.equal(contrastRatio('#ffffff', '#ffffff'), 1, 'a colour on itself is 1:1');
+
+  // #767676 on white is the canonical "exactly AA" grey.
+  const aa = contrastRatio('#767676', '#ffffff');
+  assert.ok(aa >= 4.5 && aa < 4.6, `#767676/white should be ~4.54, got ${aa}`);
+
+  // Relative luminance is the de-gamma'd value, not the raw average.
+  assert.equal(relativeLuminance('#ffffff'), 1);
+  assert.equal(relativeLuminance('#000000'), 0);
+  const mid = relativeLuminance('#808080');
+  assert.ok(Math.abs(mid - 0.2159) < 0.001, `mid grey luminance ${mid}`);
+
+  // Unreadable input reports null rather than guessing.
+  assert.equal(contrastRatio('var(--nope)', '#fff'), null);
+  assert.equal(relativeLuminance('colour(display-p3 1 0 0)'), null);
+  assert.equal(toLinearRgb(''), null);
+});
+
+test('oklch, hsl and rgb convert to the same linear light as hex', () => {
+  // Pure white / black in every notation must agree exactly.
+  for (const white of ['oklch(1 0 0)', 'hsl(0 0% 100%)', 'rgb(255 255 255)', '#ffffff', 'white']) {
+    const lin = toLinearRgb(white);
+    assert.ok(lin !== null, `${white} should convert`);
+    assert.ok(Math.abs(lin.r - 1) < 0.01 && Math.abs(lin.g - 1) < 0.01, `${white} -> ${JSON.stringify(lin)}`);
+  }
+  for (const black of ['oklch(0 0 0)', 'hsl(0 0% 0%)', 'rgb(0 0 0)', '#000000', 'black']) {
+    const lin = toLinearRgb(black);
+    assert.ok(lin !== null, `${black} should convert`);
+    assert.ok(lin.r < 0.01 && lin.g < 0.01 && lin.b < 0.01, `${black} -> ${JSON.stringify(lin)}`);
+  }
+  // A mid grey expressed three ways lands on the same ratio against white.
+  const ratios = ['#808080', 'oklch(0.5999 0 0)', 'hsl(0 0% 50%)'].map(c => contrastRatio(c, '#ffffff'));
+  for (const ratio of ratios) assert.ok(ratio !== null && Math.abs(ratio - ratios[0]) < 0.35, `${ratios}`);
+
+  // Out-of-gamut oklch is clamped, never NaN.
+  const vivid = relativeLuminance('oklch(0.7 0.5 150)');
+  assert.ok(Number.isFinite(vivid) && vivid >= 0 && vivid <= 1, `vivid -> ${vivid}`);
+});
+
+test('the audit grades real themes and never fakes a pass', async () => {
+  const parsed = parseThemeCss(await fixture('claude.oklch.css'));
+  const { tokens } = buildOverrides(parsed, {});
+
+  const light = auditContrast(tokens, 'light');
+  assert.equal(light.checked, 8, 'every pair had both colours');
+  assert.equal(light.rows.length, 8);
+  assert.ok(light.worst !== null);
+  // Body text on the page must clear AA in a theme that ships a real palette.
+  const body = light.rows.find(row => row.id === 'body');
+  assert.ok(body.ratio > 7, `body contrast ${body.ratio}`);
+  assert.equal(body.verdict, 'aaa');
+
+  // A pair whose tokens are absent is `skipped`, not `pass`.
+  const empty = auditContrast({}, 'light');
+  assert.equal(empty.checked, 0);
+  assert.equal(empty.failing, 0);
+  assert.equal(empty.worst, null);
+  assert.ok(empty.rows.every(row => row.verdict === 'skipped'), 'nothing is silently approved');
+
+  // Grading uses the exact ratio, so 4.49 must not round up into a pass.
+  const rounded = auditContrast({
+    '--dsw-alias-label-primary': { light: '#767676', dark: '#767676' },
+    '--dsw-alias-bg-base': { light: '#ffffff', dark: '#ffffff' },
+  }, 'light');
+  const exact = contrastRatio('#767676', '#ffffff');
+  const graded = rounded.rows.find(row => row.id === 'body');
+  assert.equal(graded.verdict, exact >= 4.5 ? 'pass' : 'fail', `exact ${exact}`);
+});
+
+// ---------------------------------------------------------------------------
+// Share codes
+// ---------------------------------------------------------------------------
+
+test('a share code round-trips the CSS and the mapping options', () => {
+  const css = ':root{--primary:#36f;--background:#fff}\n.dark{--primary:#69f;--background:#111}';
+  const options = { borders: 'solid', fonts: true, radius: 'off', extras: false };
+  const code = encodeShareCode({ css, name: '我的主题', options });
+
+  assert.ok(code.startsWith('dsct1:'), 'has a recognisable marker');
+  assert.match(code.slice(7), /^[A-Za-z0-9_-]+$/, 'URL-safe alphabet, no padding');
+
+  const back = decodeShareCode(code);
+  assert.equal(back.ok, true);
+  assert.equal(back.css, css, 'CSS survives byte for byte');
+  assert.equal(back.name, '我的主题', 'non-ASCII names survive UTF-8');
+  assert.deepEqual(back.options, options);
+});
+
+test('a share code pasted into the CSS box is parsed as a theme', () => {
+  const css = ':root{--primary:#36f;--background:#fff}\n.dark{--primary:#69f;--background:#111}';
+  const code = encodeShareCode({ css, name: 'Shared', options: {} });
+  // Tolerate it being embedded in a chat message with surrounding prose.
+  const pasted = `here you go: ${code} enjoy`;
+  const parsed = parseThemeInput(pasted);
+  assert.equal(parsed.counts.light, 2, 'the embedded code was found and parsed');
+  assert.equal(parsed.shareName, 'Shared');
+
+  // And a plain code, with nothing around it.
+  assert.equal(parseThemeInput(code).counts.light, 2);
+});
+
+test('a broken share code fails with a reason instead of throwing', () => {
+  for (const [input, reason] of [
+    ['not a code at all', 'not-a-share-code'],
+    ['dsct1:', 'empty'],
+    ['dsct1:!!!!', 'empty'],
+  ]) {
+    const result = decodeShareCode(input);
+    assert.equal(result.ok, false, input);
+    assert.equal(result.reason, reason, input);
+  }
+  // A well-formed code whose payload is not our JSON.
+  const junk = `dsct1:${Buffer.from('{"v":99,"c":"x"}').toString('base64url')}`;
+  assert.equal(decodeShareCode(junk).reason, 'unsupported-version');
+
+  // Parsing it as a theme reports the failure, and applies nothing.
+  const parsed = parseThemeInput('dsct1:!!!bad!!!');
+  assert.equal(parsed.counts.light, 0);
+  assert.ok(parsed.warnings.some(w => w.includes('share code')), JSON.stringify(parsed.warnings));
+
+  // An empty payload encodes to nothing rather than an unusable code.
+  assert.equal(encodeShareCode({ css: '   ' }), '');
+});
+
+test('paletteOf reads the four roles each scheme actually declares', async () => {
+  const parsed = parseThemeCss(await fixture('t3-chat.oklch.css'));
+  const palette = paletteOf(parsed);
+  assert.equal(palette.light.length, 4, 'background, primary, accent, foreground');
+  assert.equal(palette.dark.length, 4);
+  for (const colour of [...palette.light, ...palette.dark]) {
+    assert.match(colour, /^(#|oklch|hsl|rgb)/, `a real colour, got ${colour}`);
+  }
+  // A theme with no colours yields empty arrays, never a fabricated palette.
+  assert.deepEqual(paletteOf({ light: {}, dark: {} }), { light: [], dark: [] });
+  assert.deepEqual(paletteOf(null), { light: [], dark: [] });
+});
+
+// ---------------------------------------------------------------------------
+// Master switch
+// ---------------------------------------------------------------------------
+
+test('the master switch suspends the layer without destroying the saved CSS', async () => {
+  const source = await read('client.js');
+  const store = new Map();
+  // Seed a theme that is already applied, so `suspend` has something to hide.
+  store.set('dsh-custom-theme/v1', JSON.stringify({
+    css: ':root{--primary:#36f;--background:#fff}\n.dark{--primary:#69f;--background:#111}',
+    name: '',
+    enabled: true,
+    suspended: false,
+    motion: false,
+    options: {},
+    backdrop: {},
+    fontsMigrationV2: true,
+  }));
+
+  const hooks = makeHooks();
+  const document = {
+    createElement: () => ({ dataset: {}, remove() {} }),
+    head: { appendChild() {} },
+    body: {
+      setAttribute() {}, removeAttribute() {}, getAttribute: () => null,
+      hasAttribute: () => false,
+    },
+  };
+  const localStorage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => { store.set(key, String(value)); },
+  };
+  let factory;
+  const sandbox = {
+    __ModuleLoader__: { load: (definition) => { factory = definition.factory; } },
+    document, localStorage,
+  };
+  const vm = await import('node:vm');
+  vm.runInNewContext(source, { window: sandbox, console, document, localStorage });
+
+  const layers = [];
+  const themeService = {
+    overrideTokens: (sourceId, tokens) => {
+      const layer = { sourceId, tokens, live: true };
+      layers.push(layer);
+      return () => { layer.live = false; };
+    },
+  };
+  let Section;
+  const provided = factory(() => hooks.React);
+  provided.apply({
+    effect: (callback) => callback(),
+    on: () => () => {},
+    get: () => themeService,
+    theme: themeService,
+    locale: { register: () => () => {}, bind: () => (key) => key },
+    slots: {
+      inject: (_slot, callback) => {
+        const effect = callback();
+        const disposers = typeof effect === 'function' ? [effect] : [...effect];
+        return () => disposers.forEach(fn => fn());
+      },
+      register: (options, component) => {
+        if (options.name === 'settings.section') Section = component;
+        return () => {};
+      },
+    },
+  });
+
+  const findAll = (node, predicate, out = []) => {
+    if (node === null || typeof node !== 'object') return out;
+    if (Array.isArray(node)) {
+      for (const child of node) findAll(child, predicate, out);
+      return out;
+    }
+    if (node.type !== undefined && predicate(node)) out.push(node);
+    for (const child of node.children ?? []) findAll(child, predicate, out);
+    return out;
+  };
+
+  // Restoring at startup stacks a layer, so the theme really is live.
+  const live = layers.filter(layer => layer.live);
+  assert.equal(live.length, 1, 'startup stacked the saved theme');
+  assert.ok(Object.keys(live[0].tokens).length > 20);
+
+  const switchNode = () => findAll(hooks.render(Section).result, node => node.type === 'button'
+    && node.props?.role === 'switch')[0];
+
+  const on = switchNode();
+  assert.ok(on !== undefined, 'the page has a master switch');
+  assert.equal(on.props['aria-checked'], true, 'reports on while the theme is live');
+
+  // Turn it off: the layer must go away, but the CSS must stay saved.
+  on.props.onClick();
+  assert.equal(layers.filter(layer => layer.live).length, 0, 'the layer was removed');
+  const saved = JSON.parse(store.get('dsh-custom-theme/v1'));
+  assert.equal(saved.suspended, true, 'suspension is persisted');
+  assert.ok(saved.css.includes('--primary'), 'the CSS survived being switched off');
+  assert.equal(switchNode().props['aria-checked'], false, 'reports off');
+
+  // Turn it back on: the same CSS comes back.
+  switchNode().props.onClick();
+  const back = layers.filter(layer => layer.live);
+  assert.equal(back.length, 1, 'the layer came back');
+  assert.ok(Object.keys(back[0].tokens).length > 20, 'and it is still the full mapping');
+  assert.equal(JSON.parse(store.get('dsh-custom-theme/v1')).suspended, false);
 });

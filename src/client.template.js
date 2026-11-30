@@ -102,6 +102,7 @@ window.__ModuleLoader__.load({
     function loadSaved() {
       const fallback = {
         css: '', name: '', enabled: false,
+        suspended: false,
         motion: false,
         options: { ...DEFAULT_OPTIONS },
         backdrop: { ...DEFAULT_BACKDROP },
@@ -134,6 +135,7 @@ window.__ModuleLoader__.load({
           css: typeof parsed.css === 'string' ? parsed.css : '',
           name: typeof parsed.name === 'string' ? parsed.name : '',
           enabled: parsed.enabled === true,
+          suspended: parsed.suspended === true,
           motion: parsed.motion === true,
           options,
           backdrop: normalizeBackdrop(parsed.backdrop).backdrop,
@@ -342,12 +344,168 @@ window.__ModuleLoader__.load({
   overflow: auto;
 }
 .cctDivider { height: 0.5px; background: var(--dsw-alias-border-l1); }
+/* --- master switch ---------------------------------------------------- */
+.cctMaster {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-card-fill);
+}
+.cctMasterText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cctMasterTitle { font-size: 14px; font-weight: 500; line-height: 22px; color: var(--dsw-alias-label-primary); }
+.cctMasterHint { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+/* A real switch, not a checkbox: it is the page's primary control. */
+.cctSwitch {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-bg-layer-2);
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.16s, border-color 0.16s;
+}
+.cctSwitch[data-on='true'] {
+  background: var(--dsw-alias-button-primary-fill);
+  border-color: transparent;
+}
+.cctSwitch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 0.16s;
+}
+.cctSwitch[data-on='true']::after { transform: translateX(18px); }
+.cctSwitch:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); outline-offset: 2px; }
+/* --- preset gallery --------------------------------------------------- */
+.cctGallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+}
+.cctTile {
+  appearance: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  transition: border-color 0.16s, transform 0.16s;
+}
+.cctTile:hover { border-color: var(--dsw-alias-border-l3); transform: translateY(-1px); }
+.cctTile[data-active='true'] {
+  border-color: var(--dsw-alias-brand-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-brand-primary) inset;
+}
+.cctTile:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); outline-offset: 2px; }
+/* The preview is drawn from the preset's own colours, so it must not inherit
+   any themed token: fixed white/black here would fight the light/dark switch. */
+.cctTileSwatch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: 46px;
+}
+.cctTileHalf { display: flex; flex-direction: column; }
+.cctTileBand { flex: 1 1 auto; }
+.cctTileLabel {
+  display: block;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* --- readability audit ------------------------------------------------ */
+.cctAuditRow {
+  display: grid;
+  grid-template-columns: 88px 1fr 56px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  line-height: 18px;
+}
+.cctAuditName { color: var(--dsw-alias-label-primary); }
+.cctAuditBar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  overflow: hidden;
+}
+.cctAuditFill { height: 100%; border-radius: 999px; }
+.cctAuditScore {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  text-align: right;
+  color: var(--dsw-alias-label-secondary);
+}
+.cctAuditRow[data-verdict='fail'] .cctAuditScore { color: var(--dsw-alias-state-error-primary); }
+.cctBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary);
+}
+.cctBadge[data-tone='good'] {
+  color: var(--dsw-alias-label-on-color);
+  background: var(--dsw-alias-state-success-primary);
+  border-color: transparent;
+}
+.cctBadge[data-tone='bad'] {
+  color: var(--dsw-alias-label-on-color);
+  background: var(--dsw-alias-state-error-primary);
+  border-color: transparent;
+}
+/* --- share code ------------------------------------------------------- */
+.cctShare {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.cctShareCode {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  padding: 6px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (max-width: 640px) {
   .cctSliderRow { grid-template-columns: minmax(0, 1fr) 85px; }
   .cctSliderValue { text-align: center; }
+  .cctAuditRow { grid-template-columns: 76px 1fr 48px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cctButton { transition: none; }
+  .cctTile { transition: none; }
+  .cctSwitch, .cctSwitch::after { transition: none; }
 }
 `;
 
@@ -956,7 +1114,10 @@ window.__ModuleLoader__.load({
 
         const tokens = {};
         let warnings = [];
-        if (state.enabled && state.css.trim() !== '') {
+        // `suspended` is the master switch: the saved CSS stays on disk and in
+        // the box, but no token is written, so the UI falls back to DSH's own
+        // theme. Distinct from `reset`, which destroys the CSS.
+        if (state.enabled && state.suspended !== true && state.css.trim() !== '') {
           const built = prepared ?? buildOverrides(parseThemeInput(state.css), state.options);
           Object.assign(tokens, built.tokens);
           warnings = built.warnings;
@@ -1013,28 +1174,60 @@ window.__ModuleLoader__.load({
         /** How many tokens the live layer overrides. */
         count() { return lastCount; },
         /**
+         * Which scheme the user is currently looking at.
+         *
+         * Read from the theme service's own snapshot first (authoritative, and
+         * already resolved from `preference` + the OS setting), then from the
+         * DOM marker DSH paints, so the readability audit grades the colours on
+         * screen instead of an assumed mode.
+         */
+        scheme() {
+          const theme = resolveTheme();
+          if (theme !== undefined && typeof theme.getTheme === 'function') {
+            const snapshot = theme.getTheme();
+            const declared = snapshot?.active?.colorScheme;
+            if (declared === 'dark' || declared === 'light') return declared;
+          }
+          if (typeof document !== 'undefined' && document.body !== null && document.body !== undefined
+            && typeof document.body.hasAttribute === 'function') {
+            return document.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light';
+          }
+          return 'light';
+        },
+        /**
          * Live runtime facts, shown in the settings page so a broken visual
          * result can be diagnosed without devtools.
+         *
+         * The theme block and the wallpaper block are reported separately and
+         * under distinct keys: an earlier version used one flat `enabled` for
+         * the wallpaper, which made a perfectly applied theme look switched off.
          */
         diagnose() {
           const bd = state.backdrop;
           const checked = bd.source === '' ? null : checkBackgroundUrl(bd.source, bd.kind);
           return {
-            enabled: bd.enabled,
-            glass: bd.glass,
-            sourceLength: bd.source.length,
-            sourceError: checked !== null && checked.ok === false ? checked.reason : null,
-            cssLength: buildBackdropCss(bd).length,
-            layerPresent: typeof document !== 'undefined'
-              && typeof document.getElementById === 'function'
-              && document.getElementById(BACKDROP_LAYER_ID) !== null,
-            bodyMarked: typeof document !== 'undefined' && document.body !== undefined
-              && document.body !== null && typeof document.body.getAttribute === 'function'
-              && document.body.getAttribute(BACKDROP_ATTR) === 'on',
-            glassMarked: typeof document !== 'undefined' && document.body !== undefined
-              && document.body !== null && typeof document.body.getAttribute === 'function'
-              && document.body.getAttribute(GLASS_ATTR) === 'on',
-            tokenCount: lastCount,
+            theme: {
+              cssLength: state.css.length,
+              active: lastCount > 0,
+              suspended: state.suspended === true,
+              tokenCount: lastCount,
+            },
+            wallpaper: {
+              enabled: bd.enabled,
+              glass: bd.glass,
+              sourceLength: bd.source.length,
+              sourceError: checked !== null && checked.ok === false ? checked.reason : null,
+              cssLength: buildBackdropCss(bd).length,
+              layerPresent: typeof document !== 'undefined'
+                && typeof document.getElementById === 'function'
+                && document.getElementById(BACKDROP_LAYER_ID) !== null,
+              bodyMarked: typeof document !== 'undefined' && document.body !== undefined
+                && document.body !== null && typeof document.body.getAttribute === 'function'
+                && document.body.getAttribute(BACKDROP_ATTR) === 'on',
+              glassMarked: typeof document !== 'undefined' && document.body !== undefined
+                && document.body !== null && typeof document.body.getAttribute === 'function'
+                && document.body.getAttribute(GLASS_ATTR) === 'on',
+            },
             motion: state.motion,
             streamingFadeSupported: typeof window.Highlight === 'function' && !!window.CSS?.highlights,
             backdropFilterSupported: typeof window.CSS?.supports === 'function'
@@ -1076,6 +1269,7 @@ window.__ModuleLoader__.load({
           // Shell transparency depends on the presence of active wallpaper.
           // Sliders and valid-to-valid source changes need no token writes.
           const tokensDirty = patch.css !== undefined || patch.enabled !== undefined
+            || patch.suspended !== undefined
             || patch.options !== undefined || hasWallpaper(prev.backdrop) !== hasWallpaper(backdrop);
           if (prev.motion !== next.motion) applyMotion();
           const result = refresh(tokensDirty, prepared);
@@ -1184,11 +1378,7 @@ window.__ModuleLoader__.load({
           });
         }, [controller, t]);
 
-        const onPreset = useCallback((event) => {
-          const id = event.target.value;
-          if (id === '') return;
-          const preset = PRESETS.find(entry => entry.id === id);
-          if (preset === undefined) return;
+        const onPickPreset = useCallback((preset) => {
           setDraft(preset.css);
           setStatus({ kind: 'ok', text: format(t('status.preset'), { name: preset.label }) });
         }, [t]);
@@ -1367,7 +1557,141 @@ window.__ModuleLoader__.load({
           return describeOverrides(detail.tokens);
         }, [detail]);
 
+        // --- readability audit --------------------------------------------
+        // Grade the scheme the user is actually looking at, resolved from the
+        // theme service rather than assumed. Re-runs on every state change so
+        // flipping light/dark in DSH re-scores without a reload.
+        const [scheme, setScheme] = useState(() => controller.scheme());
+        useEffect(() => {
+          const sync = () => setScheme(controller.scheme());
+          sync();
+          if (typeof MutationObserver !== 'function' || typeof document === 'undefined') return undefined;
+          const observer = new MutationObserver(sync);
+          observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] });
+          return () => observer.disconnect();
+        }, [controller]);
+
+        const audit = useMemo(() => {
+          if (detail === null) return null;
+          return { mode: scheme, ...auditContrast(detail.tokens, scheme) };
+        }, [detail, scheme, state]);
+
+        // --- preset gallery -----------------------------------------------
+        // Each tile paints itself with the preset's own colours, so the
+        // preview is honest without applying anything.
+        const tiles = useMemo(() => PRESETS.map((preset) => {
+          const parsed = parseThemeInput(preset.css);
+          const palette = paletteOf(parsed);
+          return { preset, palette };
+        }), []);
+
+        const activeId = useMemo(() => {
+          const current = (applied?.css ?? draft).trim();
+          if (current === '') return '';
+          const hit = PRESETS.find(entry => entry.css.trim() === current);
+          return hit === undefined ? '' : hit.id;
+        }, [applied, draft]);
+
+        // --- share code ---------------------------------------------------
+        const shareCode = useMemo(() => {
+          const css = (applied?.css ?? '').trim();
+          if (css === '') return '';
+          return encodeShareCode({
+            css,
+            name: applied?.name ?? '',
+            options: applied?.options ?? options,
+          });
+        }, [applied, options]);
+
+        const [copied, setCopied] = useState(null);
+        const onCopyShare = useCallback(() => {
+          if (shareCode === '') return;
+          const done = () => {
+            setCopied('ok');
+            setStatus({ kind: 'ok', text: t('share.copied') });
+          };
+          const failed = () => setStatus({ kind: 'err', text: t('share.copyFailed') });
+          const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+          if (clipboard !== undefined && clipboard !== null && typeof clipboard.writeText === 'function') {
+            try {
+              const pending = clipboard.writeText(shareCode);
+              if (pending !== undefined && typeof pending.then === 'function') pending.then(done, failed);
+              else done();
+              return;
+            } catch { /* fall through to the manual path */ }
+          }
+          // No clipboard permission: leave the code selectable instead.
+          failed();
+        }, [shareCode, t]);
+
+        /** Master switch: suspend the layer without touching the saved CSS. */
+        const onToggleTheme = useCallback(() => {
+          const result = controller.update({ suspended: !(controller.get().suspended === true) });
+          setStatus(result.saveError === null
+            ? { kind: 'ok', text: controller.get().suspended === true ? t('master.off') : t('master.on') }
+            : { kind: 'err', text: `${t('status.saveFailed')}: ${result.saveError}` });
+        }, [controller, t]);
+
         return h('div', { className: 'cctRoot' }, [
+          // ---- master switch --------------------------------------------
+          // Sits first because it is the answer to "turn this thing off for a
+          // moment", which previously required Reset and destroyed the CSS.
+          h('div', { className: 'cctMaster', key: 'master' }, [
+            h('div', { className: 'cctMasterText', key: 'text' }, [
+              h('div', { className: 'cctMasterTitle', key: 't' }, t('master.title')),
+              h('div', { className: 'cctMasterHint', key: 'h' }, applied === null
+                ? t('master.empty')
+                : (state.suspended === true ? t('master.suspended') : t('master.active'))),
+            ]),
+            h('button', {
+              key: 'switch',
+              type: 'button',
+              className: 'cctSwitch',
+              role: 'switch',
+              'aria-checked': applied !== null && state.suspended !== true,
+              'aria-label': t('master.title'),
+              'data-on': applied !== null && state.suspended !== true ? 'true' : 'false',
+              disabled: applied === null,
+              onClick: onToggleTheme,
+            }),
+          ]),
+
+          // ---- preset gallery -------------------------------------------
+          h('div', { className: 'cctCard', key: 'gallery' }, [
+            h('div', { className: 'cctTitle', key: 'title' }, t('gallery.title')),
+            h('div', { className: 'cctHint', key: 'hint' }, t('gallery.hint')),
+            h('div', { className: 'cctGallery', key: 'grid' }, tiles.map(({ preset, palette }) => h('button', {
+              key: preset.id,
+              type: 'button',
+              className: 'cctTile',
+              'data-preset': preset.id,
+              'data-active': activeId === preset.id ? 'true' : 'false',
+              'aria-label': preset.label,
+              title: preset.label,
+              onClick: () => onPickPreset(preset),
+            }, [
+              h('span', { key: 'sw', className: 'cctTileSwatch' }, [
+                // Light half, then dark half: the same four roles in each
+                // scheme, so the tile shows both palettes at once.
+                h('span', { key: 'l', className: 'cctTileHalf' }, (palette.light.length === 0
+                  ? ['transparent']
+                  : palette.light).map((colour, index) => h('span', {
+                  key: `l${index}`,
+                  className: 'cctTileBand',
+                  style: { background: colour },
+                }))),
+                h('span', { key: 'd', className: 'cctTileHalf' }, (palette.dark.length === 0
+                  ? ['transparent']
+                  : palette.dark).map((colour, index) => h('span', {
+                  key: `d${index}`,
+                  className: 'cctTileBand',
+                  style: { background: colour },
+                }))),
+              ]),
+              h('span', { key: 'label', className: 'cctTileLabel' }, preset.label),
+            ]))),
+          ]),
+
           h('div', { className: 'cctCard', key: 'intro' }, [
             h('div', { className: 'cctTitle', key: 'title' }, t('intro.title')),
             h('div', { className: 'cctHint', key: 'hint' }, [
@@ -1548,17 +1872,6 @@ window.__ModuleLoader__.load({
                 onClick: () => setShowDetail(value => !value),
               }, showDetail ? t('paste.hideDetail') : format(t('paste.showDetail'), { count: overrideRows.length })),
               h('span', { key: 'spacer', className: 'cctGrow' }),
-              h('select', {
-                key: 'preset',
-                className: 'cctSelect',
-                'data-role': 'preset',
-                value: '',
-                onChange: onPreset,
-                'aria-label': t('preset.label'),
-              }, [
-                h('option', { key: '', value: '' }, t('preset.placeholder')),
-                ...PRESETS.map(entry => h('option', { key: entry.id, value: entry.id }, entry.label)),
-              ]),
               h('button', {
                 key: 'load',
                 type: 'button',
@@ -1571,6 +1884,23 @@ window.__ModuleLoader__.load({
               key: 'status',
               className: `cctStatus ${status.kind === 'ok' ? 'cctStatusOk' : 'cctStatusErr'}`,
             }, status.text),
+
+            // ---- share code ------------------------------------------
+            // A share code carries the CSS *and* the mapping options, so a
+            // theme can be handed to someone else and look the same. The CSS
+            // box alone could not do that.
+            shareCode === '' ? null : h('div', { key: 'share' }, [
+              h('div', { className: 'cctDivider', key: 'd' }),
+              h('div', { className: 'cctHint', key: 'h' }, t('share.hint')),
+              h('div', { className: 'cctShare', key: 'row' }, [
+                h('code', { key: 'code', className: 'cctShareCode', title: shareCode },
+                  `${shareCode.slice(0, 48)}…`),
+                h('button', {
+                  key: 'copy', type: 'button', className: 'cctButton',
+                  onClick: onCopyShare,
+                }, copied === 'ok' ? t('share.copiedShort') : t('share.copy')),
+              ]),
+            ]),
           ]),
 
           h('div', { className: 'cctCard', key: 'mapping' }, [
@@ -1632,6 +1962,55 @@ window.__ModuleLoader__.load({
                 t('mapping.companion'),
               ]),
             ]),
+          ]),
+
+          // ---- readability audit ----------------------------------------
+          // Measures the tokens this plugin actually produced, in the scheme
+          // the user is looking at, against the WCAG 2.1 floor for each pair.
+          audit === null || audit.checked === 0 ? null : h('div', { className: 'cctCard', key: 'audit' }, [
+            h('div', { className: 'cctRow', key: 'head' }, [
+              h('div', { className: 'cctTitle cctGrow', key: 't' }, format(t('audit.title'), {
+                mode: audit.mode === 'dark' ? t('audit.dark') : t('audit.light'),
+              })),
+              h('span', {
+                key: 'badge',
+                className: 'cctBadge',
+                'data-tone': audit.failing === 0 ? 'good' : 'bad',
+              }, audit.failing === 0
+                ? t('audit.allPass')
+                : format(t('audit.failing'), { count: audit.failing })),
+            ]),
+            h('div', { className: 'cctHint', key: 'hint' }, t('audit.hint')),
+            ...audit.rows.map(row => h('div', {
+              key: row.id,
+              className: 'cctAuditRow',
+              'data-verdict': row.verdict,
+              title: row.ratio === null
+                ? t('audit.skipped')
+                : `${row.id}: ${row.ratio}:1 (WCAG AA needs ${row.min}:1)`,
+            }, [
+              h('span', { key: 'n', className: 'cctAuditName' }, t(`audit.pair.${row.id}`)),
+              h('span', { key: 'bar', className: 'cctAuditBar' }, [
+                h('span', {
+                  key: 'fill',
+                  className: 'cctAuditFill',
+                  style: {
+                    width: `${Math.min(100, row.ratio === null ? 0 : (row.ratio / 12) * 100)}%`,
+                    // Green past the floor, amber just under it, red when the
+                    // text is genuinely hard to read at that size.
+                    background: row.ratio === null
+                      ? 'transparent'
+                      : (row.verdict === 'fail'
+                        ? (row.ratio >= row.min - 0.8
+                          ? 'var(--dsw-alias-state-warn-primary)'
+                          : 'var(--dsw-alias-state-error-primary)')
+                        : 'var(--dsw-alias-state-success-primary)'),
+                  },
+                }),
+              ]),
+              h('span', { key: 'v', className: 'cctAuditScore' },
+                row.ratio === null ? '—' : `${row.ratio.toFixed(1)}:1`),
+            ])),
           ]),
 
           swatches.length === 0 ? null : h('div', { className: 'cctCard', key: 'preview' }, [

@@ -995,6 +995,22 @@ export function parseThemeInput(text) {
   if (trimmed === '') {
     return parseThemeCss('');
   }
+  // A share code is recognised before anything else: it is the one input that is
+  // neither CSS nor JSON, and failing it as "no theme variables found" would
+  // hide the real cause.
+  if (trimmed.includes(SHARE_PREFIX)) {
+    const shared = decodeShareCode(trimmed);
+    if (shared.ok === true) {
+      const result = parseThemeInput(shared.css);
+      return { ...result, shareName: shared.name, shareOptions: shared.options };
+    }
+    return {
+      light: {}, dark: {}, shared: {},
+      warnings: [`share code could not be read (${shared.reason})`],
+      counts: { light: 0, dark: 0 },
+      source: 'share',
+    };
+  }
   // A JSON payload starts with `{` (or `[` for a top-level array). A CSS paste
   // can start with `[` too (`[data-theme="dark"]{…}`), so the array case is
   // attempted as JSON first and falls back to CSS on a parse failure.
@@ -1022,6 +1038,211 @@ function parseJsonInput(text) {
       source: 'json',
     };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Share codes
+// ---------------------------------------------------------------------------
+
+/** Marker that makes a share code recognisable on sight and in a paste box. */
+const SHARE_PREFIX = 'dsct1:';
+
+/**
+ * Encode a theme into a self-contained, URL-safe share code.
+ *
+ * Why not just share the CSS: a theme is only reproducible together with the
+ * mapping options that were active when it was captured, and those switch
+ * ~100 tokens on or off. Shipping the code keeps the recipient at the same
+ * starting point, and the `dsct1:` marker lets `parseThemeInput` recognise a
+ * code pasted into the CSS box instead of failing on it.
+ *
+ * UTF-8 then base64url: `btoa` alone throws on any non-Latin-1 character, and
+ * themes do carry non-ASCII font names.
+ *
+ * @param payload - `{ css, name, options }`.
+ * @returns the share code, or '' when nothing can be encoded.
+ */
+export function encodeShareCode(payload) {
+  const css = typeof payload?.css === 'string' ? payload.css : '';
+  if (css.trim() === '') return '';
+  const body = JSON.stringify({
+    v: 1,
+    n: typeof payload?.name === 'string' ? payload.name : '',
+    o: payload?.options ?? {},
+    c: css,
+  });
+  return SHARE_PREFIX + base64UrlEncode(body);
+}
+
+/**
+ * Decode a share code produced by {@link encodeShareCode}.
+ *
+ * Never throws: a mangled code returns `{ ok: false, reason }` so the paste box
+ * can explain itself rather than blanking out.
+ *
+ * @param text - the code, with or without surrounding whitespace.
+ * @returns `{ ok: true, css, name, options }` or `{ ok: false, reason }`.
+ */
+export function decodeShareCode(text) {
+  const trimmed = typeof text === 'string' ? text.trim() : '';
+  const start = trimmed.indexOf(SHARE_PREFIX);
+  if (start < 0) return { ok: false, reason: 'not-a-share-code' };
+  // Tolerate a code embedded in a chat message: take the first token-shaped run
+  // after the marker rather than insisting the whole paste is the code.
+  const rest = trimmed.slice(start + SHARE_PREFIX.length);
+  const encoded = (rest.match(/[A-Za-z0-9_-]+/) ?? [''])[0];
+  if (encoded === '') return { ok: false, reason: 'empty' };
+  let json;
+  try {
+    json = base64UrlDecode(encoded);
+  } catch {
+    return { ok: false, reason: 'bad-base64' };
+  }
+  let payload;
+  try {
+    payload = JSON.parse(json);
+  } catch {
+    return { ok: false, reason: 'bad-json' };
+  }
+  if (payload === null || typeof payload !== 'object') return { ok: false, reason: 'bad-json' };
+  if (payload.v !== 1) return { ok: false, reason: 'unsupported-version' };
+  if (typeof payload.c !== 'string' || payload.c.trim() === '') return { ok: false, reason: 'empty' };
+  return {
+    ok: true,
+    css: payload.c,
+    name: typeof payload.n === 'string' ? payload.n : '',
+    options: payload.o ?? {},
+  };
+}
+
+/** base64url alphabet, no padding. */
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const B64_INVERSE = (() => {
+  const table = new Map();
+  for (let index = 0; index < B64.length; index += 1) table.set(B64[index], index);
+  return table;
+})();
+
+/**
+ * Base64url encode, implemented in plain JavaScript.
+ *
+ * Deliberately NOT `btoa` or `Buffer`: the browser half runs inside a closure
+ * factory with no Node globals, and test/CI sandboxes have no `btoa`. A local
+ * 20-line implementation is smaller than the branching and works everywhere.
+ *
+ * @param text - UTF-16 string.
+ * @returns URL-safe base64 without padding.
+ */
+function base64UrlEncode(text) {
+  const bytes = utf8Bytes(text);
+  let out = '';
+  let index = 0;
+  while (index + 2 < bytes.length) {
+    const chunk = (bytes[index] << 16) | (bytes[index + 1] << 8) | bytes[index + 2];
+    out += B64[(chunk >> 18) & 63] + B64[(chunk >> 12) & 63]
+      + B64[(chunk >> 6) & 63] + B64[chunk & 63];
+    index += 3;
+  }
+  const tail = bytes.length - index;
+  if (tail === 1) {
+    const chunk = bytes[index] << 16;
+    out += B64[(chunk >> 18) & 63] + B64[(chunk >> 12) & 63];
+  } else if (tail === 2) {
+    const chunk = (bytes[index] << 16) | (bytes[index + 1] << 8);
+    out += B64[(chunk >> 18) & 63] + B64[(chunk >> 12) & 63] + B64[(chunk >> 6) & 63];
+  }
+  return out;
+}
+
+/**
+ * Inverse of {@link base64UrlEncode}; throws on malformed input.
+ *
+ * @param encoded - URL-safe base64, padding optional.
+ * @returns the decoded string.
+ */
+function base64UrlDecode(encoded) {
+  const clean = encoded.replace(/=+$/, '');
+  const bytes = [];
+  let buffer = 0;
+  let bits = 0;
+  for (const character of clean) {
+    const value = B64_INVERSE.get(character);
+    if (value === undefined) throw new Error('malformed base64url');
+    buffer = (buffer << 6) | value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 0xff);
+    }
+  }
+  // Strict UTF-8 decode over the recovered bytes.
+  let out = '';
+  let index = 0;
+  while (index < bytes.length) {
+    const byte = bytes[index];
+    if (byte < 0x80) { out += String.fromCharCode(byte); index += 1; continue; }
+    if (byte >= 0xc0 && byte < 0xe0 && index + 1 < bytes.length) {
+      out += String.fromCharCode(((byte & 0x1f) << 6) | (bytes[index + 1] & 0x3f));
+      index += 2;
+      continue;
+    }
+    if (byte >= 0xe0 && byte < 0xf0 && index + 2 < bytes.length) {
+      out += String.fromCharCode(
+        ((byte & 0x0f) << 12) | ((bytes[index + 1] & 0x3f) << 6) | (bytes[index + 2] & 0x3f),
+      );
+      index += 3;
+      continue;
+    }
+    if (byte >= 0xf0 && index + 3 < bytes.length) {
+      const code = ((byte & 0x07) << 18) | ((bytes[index + 1] & 0x3f) << 12)
+        | ((bytes[index + 2] & 0x3f) << 6) | (bytes[index + 3] & 0x3f);
+      out += String.fromCodePoint(code);
+      index += 4;
+      continue;
+    }
+    throw new Error('malformed utf-8');
+  }
+  return out;
+}
+
+/** UTF-8 encode a string without depending on TextEncoder being present. */
+function utf8Bytes(text) {
+  const bytes = [];
+  for (const character of text) {
+    const code = character.codePointAt(0);
+    if (code < 0x80) bytes.push(code);
+    else if (code < 0x800) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code < 0x10000) {
+      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    } else {
+      bytes.push(
+        0xf0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3f),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f),
+      );
+    }
+  }
+  return bytes;
+}
+
+/**
+ * The palette a preset card shows: four representative colours per scheme.
+ *
+ * Reads the raw theme variables, so a card can be drawn before the mapping
+ * runs. Falls back to `null` for a scheme the theme does not declare, which
+ * lets the card render a placeholder instead of an invented colour.
+ *
+ * @param parsed - a `parseThemeInput()` result.
+ * @returns `{ light, dark }`, each an array of CSS colour strings.
+ */
+export function paletteOf(parsed) {
+  const roles = ['background', 'primary', 'accent', 'foreground'];
+  const pickScheme = (mode) => roles
+    .map(role => parsed?.[mode]?.[role])
+    .filter(value => typeof value === 'string' && value !== '');
+  return { light: pickScheme('light'), dark: pickScheme('dark') };
 }
 
 /** True when a colour already carries alpha and must not be mixed down again. */
@@ -1062,6 +1283,28 @@ export function softenBorder(value, percent) {
   if (typeof value !== 'string' || value === '') return null;
   if (hasAlpha(value)) return value;
   return `color-mix(in srgb, ${value} ${limitPercent(percent)}%, transparent)`;
+}
+
+/**
+ * Wrap a colour in an explicit `color-mix` alpha overlay.
+ *
+ * Distinct from {@link tintOverlay} on purpose: those tokens (`-hover`,
+ * `-overlay`) are consumed as washes where DSH already expects partial alpha,
+ * whereas the sidebar-glass and wash tokens ship as *fixed* `#ffffff26`-style
+ * alpha literals. Using a 0..1 fraction here keeps the call sites readable next
+ * to those shipped values, and a colour that already carries alpha is passed
+ * through untouched so an overlay is never double-diluted.
+ *
+ * @param value - the theme colour.
+ * @param alpha - 0..1 opacity of the colour.
+ * @returns a CSS value, or null when there is no input.
+ */
+export function alphaOver(value, alpha) {
+  if (typeof value !== 'string' || value === '') return null;
+  if (hasAlpha(value)) return value;
+  const share = Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 0;
+  // `color-mix` needs a percentage; 6 decimals is finer than 8-bit alpha.
+  return `color-mix(in srgb, ${value} ${Math.round(share * 1000000) / 10000}%, transparent)`;
 }
 
 /**
@@ -1743,6 +1986,50 @@ export function buildOverrides(parsedInput, options = {}) {
   put('--dsw-alias-label-error', pair(parsed, mode => pick(parsed, mode, 'destructive')));
 
   put('--dsw-alias-border-selected', pair(parsed, mode => pick(parsed, mode, 'ring', 'primary')));
+
+  // --- sidebar glass and wash -------------------------------------------
+  // `ui-sidebar` and `ui-layout` paint their own translucent sidebar plates
+  // from these. They matter specifically because this plugin can put a
+  // wallpaper behind the window: leaving them at DSH's stock white/black washes
+  // makes the sidebar read as an unrelated grey slab over a coloured photo.
+  // Each is an alpha overlay (the shipped values are `#ffffff26`-style), so the
+  // theme supplies the HUE and the shipped alpha is preserved.
+  const sidebarGlassInk = mode => pick(parsed, mode, 'sidebar-foreground', 'foreground');
+  put('--dsw-specific-sidebar-glass-fill', pair(parsed, mode => alphaOver(raised(mode), 0.15)));
+  put('--dsw-specific-sidebar-glass-hover', pair(parsed, mode => alphaOver(raised(mode), 0.27)));
+  put('--dsw-specific-sidebar-glass-collapsed-fill',
+    pair(parsed, mode => alphaOver(raised(mode), 0.19)));
+  put('--dsw-specific-sidebar-glass-collapsed-hover',
+    pair(parsed, mode => alphaOver(raised(mode), 0.3)));
+  // The wash is a faint gradient at the top and bottom of the sidebar, shipped
+  // as a blue-ish tint; the theme's accent takes that role.
+  const wash = mode => alphaOver(pick(parsed, mode, 'ring', 'primary', 'accent'), 0.09);
+  put('--dsw-specific-sidebar-wash-top', pair(parsed, wash));
+  put('--dsw-specific-sidebar-wash-bottom', pair(parsed, wash));
+  put('--dsw-specific-sidebar-wash-top-clear',
+    pair(parsed, mode => alphaOver(pick(parsed, mode, 'ring', 'primary', 'accent'), 0)));
+  put('--dsw-specific-sidebar-wash-bottom-clear',
+    pair(parsed, mode => alphaOver(pick(parsed, mode, 'ring', 'primary', 'accent'), 0)));
+  // Seeded from the sidebar ink so the tint tracks the sidebar's own text hue.
+  put('--dsw-specific-sidebar-tint',
+    pair(parsed, mode => alphaOver(sidebarGlassInk(mode), 0.03)));
+  put('--dsw-specific-sidebar-right-flash',
+    pair(parsed, mode => tintOverlay(pick(parsed, mode, 'ring', 'primary'), 14)));
+  put('--dsw-specific-guide-hero',
+    pair(parsed, mode => tintOverlay(pick(parsed, mode, 'primary'), 12)));
+
+  // Onboarding is a real surface in Settings → Account, not fixed brand art, so
+  // it follows the theme like everything else.
+  put('--dsw-alias-onboarding-accent', pair(parsed, mode => pick(parsed, mode, 'primary')));
+  put('--dsw-alias-onboarding-card-fill', pair(parsed, raised));
+  put('--dsw-alias-onboarding-secondary-fill', pair(parsed, sunken));
+  put('--dsw-alias-onboarding-checkbox-border',
+    pair(parsed, mode => pick(parsed, mode, 'border', 'input')));
+  // "Deep diving" is the reasoning state label; the theme's accent is its role.
+  put('--dsw-alias-label-deep-diving',
+    pair(parsed, mode => mixWith(pick(parsed, mode, 'primary', 'ring'), page(mode), 12)));
+  put('--dsw-alias-label-deep-diving-shimmer',
+    pair(parsed, mode => mixWith(pick(parsed, mode, 'primary', 'ring'), page(mode), 42)));
   put('--dsw-alias-chart-messages', pair(parsed, mode => pick(parsed, mode, 'chart-1', 'primary')));
   put('--dsw-alias-chart-system',
     pair(parsed, mode => pick(parsed, mode, 'chart-2', 'muted-foreground')));
@@ -1871,6 +2158,225 @@ export function buildOverrides(parsedInput, options = {}) {
 
   if (Object.keys(tokens).length === 0) warnings.push('nothing to apply');
   return { tokens, warnings, count: Object.keys(tokens).length };
+}
+
+// ---------------------------------------------------------------------------
+// Readability audit (WCAG 2.1 contrast)
+// ---------------------------------------------------------------------------
+
+/**
+ * Decode a CSS colour into linear-light sRGB channels.
+ *
+ * `luminance()` above is a *proxy* — good enough to decide which end of a
+ * scale a colour belongs to, but not to compute a contrast ratio with. WCAG
+ * needs real relative luminance, which means de-gamma'd channels, so that is
+ * computed here from actual sRGB values.
+ *
+ * @param value - a CSS colour.
+ * @returns `{ r, g, b }` in linear light (0..1 each), or null when unknown.
+ */
+export function toLinearRgb(value) {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (text === '') return null;
+  if (/^white$/i.test(text)) return { r: 1, g: 1, b: 1 };
+  if (/^black$/i.test(text)) return { r: 0, g: 0, b: 0 };
+  if (/^transparent$/i.test(text)) return null;
+
+  // A derived step is a `color-mix(...)`; interpolate its endpoints in linear
+  // light, which is the space the contrast ratio is defined in.
+  const mixFirst = text.match(/^color-mix\([^,]+,\s*(.+?)\s+(\d*\.?\d+)%\s*,\s*(.+)\)$/i);
+  const mixSecond = text.match(/^color-mix\([^,]+,\s*(.+?)\s*,\s*(.+?)\s+(\d*\.?\d+)%\s*\)$/i);
+  const mix = mixFirst ?? mixSecond;
+  if (mix !== null) {
+    const a = toLinearRgb(mix[1]);
+    const b = toLinearRgb(mixFirst !== null ? mix[3] : mix[2]);
+    const share = Number(mixFirst !== null ? mix[2] : mix[3]) / 100;
+    if (a !== null && b !== null && Number.isFinite(share)) {
+      const firstShare = mixFirst !== null ? share : 1 - share;
+      return {
+        r: a.r * firstShare + b.r * (1 - firstShare),
+        g: a.g * firstShare + b.g * (1 - firstShare),
+        b: a.b * firstShare + b.b * (1 - firstShare),
+      };
+    }
+    return null;
+  }
+
+  let srgb = null;
+
+  const oklch = text.match(/oklch\(\s*(-?\d*\.?\d+)(%?)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)/i);
+  if (oklch !== null) {
+    const rawL = Number(oklch[1]);
+    const chroma = Number(oklch[3]);
+    const angle = Number(oklch[4]);
+    if (![rawL, chroma, angle].every(Number.isFinite)) return null;
+    const L = oklch[2] === '%' ? rawL / 100 : (rawL > 1 ? rawL / 100 : rawL);
+    // OKLCH -> OKLab -> linear sRGB (Björn Ottosson's matrices).
+    const rad = (angle * Math.PI) / 180;
+    const A = chroma * Math.cos(rad);
+    const B = chroma * Math.sin(rad);
+    const l_ = L + 0.3963377774 * A + 0.2158037573 * B;
+    const m_ = L - 0.1055613458 * A - 0.0638541728 * B;
+    const s_ = L - 0.0894841775 * A - 1.2914855480 * B;
+    const l3 = l_ * l_ * l_;
+    const m3 = m_ * m_ * m_;
+    const s3 = s_ * s_ * s_;
+    const lin = {
+      r: 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+      g: -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+      b: -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3,
+    };
+    // Out-of-gamut results cannot be displayed; clamp exactly as the browser
+    // does when it paints an sRGB surface.
+    return {
+      r: unit(lin.r), g: unit(lin.g), b: unit(lin.b),
+    };
+  }
+
+  const hsl = text.match(/hsla?\(\s*(-?\d*\.?\d+)(?:deg)?[\s,]+(-?\d*\.?\d+)%[\s,]+(-?\d*\.?\d+)%/i);
+  if (hsl !== null) {
+    const h = ((Number(hsl[1]) % 360) + 360) % 360;
+    const sat = Number(hsl[2]) / 100;
+    const light = Number(hsl[3]) / 100;
+    if (![h, sat, light].every(Number.isFinite)) return null;
+    const c = (1 - Math.abs(2 * light - 1)) * sat;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = light - c / 2;
+    const table = [
+      [c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x],
+    ];
+    const [r, g, b] = table[Math.floor(h / 60) % 6];
+    srgb = { r: r + m, g: g + m, b: b + m };
+  }
+
+  if (srgb === null) {
+    const rgb = text.match(/rgba?\(\s*(-?\d*\.?\d+)\s*[, ]\s*(-?\d*\.?\d+)\s*[, ]\s*(-?\d*\.?\d+)/i);
+    if (rgb !== null) {
+      const [r, g, b] = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+      if (![r, g, b].every(Number.isFinite)) return null;
+      srgb = { r: unit(r / 255), g: unit(g / 255), b: unit(b / 255) };
+    }
+  }
+
+  if (srgb === null) {
+    const hex = text.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+    if (hex !== null) {
+      let digits = hex[1].slice(0, 6); // the alpha nibble(s) never change hue
+      if (digits.length === 3 || digits.length === 4) {
+        digits = digits.slice(0, 3).split('').map(ch => ch + ch).join('');
+      }
+      const n = Number.parseInt(digits, 16);
+      if (!Number.isFinite(n)) return null;
+      srgb = {
+        r: ((n >> 16) & 255) / 255,
+        g: ((n >> 8) & 255) / 255,
+        b: (n & 255) / 255,
+      };
+    }
+  }
+
+  if (srgb === null) return null;
+  // De-gamma: sRGB transfer function -> linear light.
+  const channel = (c) => {
+    const v = unit(c);
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return { r: channel(srgb.r), g: channel(srgb.g), b: channel(srgb.b) };
+}
+
+/**
+ * WCAG 2.1 relative luminance of a CSS colour.
+ *
+ * @param value - a CSS colour.
+ * @returns 0..1, or null when the format is not understood.
+ */
+export function relativeLuminance(value) {
+  const lin = toLinearRgb(value);
+  if (lin === null) return null;
+  return unit(0.2126 * lin.r + 0.7152 * lin.g + 0.0722 * lin.b);
+}
+
+/**
+ * WCAG 2.1 contrast ratio between two colours (1..21).
+ *
+ * @param foreground - text / icon colour.
+ * @param background - plate it sits on.
+ * @returns the ratio, or null when either colour is unreadable.
+ */
+export function contrastRatio(foreground, background) {
+  const a = relativeLuminance(foreground);
+  const b = relativeLuminance(background);
+  if (a === null || b === null) return null;
+  const lighter = Math.max(a, b);
+  const darker = Math.min(a, b);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * The pairs that decide whether a theme is actually readable.
+ *
+ * Each entry names the ink and the plate it is painted on, plus the WCAG floor
+ * that applies. `large: true` uses the 3:1 large-text floor (WCAG 1.4.3 counts
+ * 18.66px bold or 24px regular as large; the Harness UI has both 11px captions
+ * and 14px body, so the caption row is judged at the lower floor and labelled).
+ */
+const CONTRAST_PAIRS = [
+  { id: 'body', ink: '--dsw-alias-label-primary', plate: '--dsw-alias-bg-base', min: 4.5 },
+  { id: 'secondary', ink: '--dsw-alias-label-secondary', plate: '--dsw-alias-bg-base', min: 4.5 },
+  { id: 'card', ink: '--dsw-alias-label-primary', plate: '--dsw-alias-card-fill', min: 4.5 },
+  { id: 'input', ink: '--dsw-alias-label-primary', plate: '--dsw-specific-input-major', min: 4.5 },
+  { id: 'button', ink: '--dsw-alias-label-primary-foreground', plate: '--dsw-alias-button-primary-fill', min: 4.5 },
+  { id: 'link', ink: '--dsw-alias-link', plate: '--dsw-alias-bg-base', min: 4.5 },
+  { id: 'error', ink: '--dsw-alias-label-error', plate: '--dsw-alias-bg-base', min: 4.5 },
+  { id: 'caption', ink: '--dsw-alias-label-tertiary', plate: '--dsw-alias-bg-base', min: 3, large: true },
+];
+
+/**
+ * Grade a built override layer for readability.
+ *
+ * Deliberately measures the tokens the plugin produced rather than the theme's
+ * raw variables: the interesting number is the contrast the user will actually
+ * see after DSH's derivation ladder, not the contrast the author typed.
+ *
+ * A pair whose two tokens are not both present is reported as `skipped`, never
+ * as a pass — silence must not read as approval.
+ *
+ * @param tokens - the `buildOverrides()` output map.
+ * @param mode - `'light'` or `'dark'`.
+ * @returns `{ rows, worst, failing, checked }`.
+ */
+export function auditContrast(tokens, mode) {
+  const rows = [];
+  for (const pair of CONTRAST_PAIRS) {
+    const inkModes = tokens?.[pair.ink];
+    const plateModes = tokens?.[pair.plate];
+    const ink = inkModes === null || inkModes === undefined ? null : inkModes[mode];
+    const plate = plateModes === null || plateModes === undefined ? null : plateModes[mode];
+    if (typeof ink !== 'string' || typeof plate !== 'string') {
+      rows.push({ ...pair, ratio: null, verdict: 'skipped' });
+      continue;
+    }
+    const ratio = contrastRatio(ink, plate);
+    if (ratio === null) {
+      rows.push({ ...pair, ratio: null, verdict: 'skipped', ink, plate });
+      continue;
+    }
+    // Round to one decimal for display, but grade on the exact value: rounding
+    // 4.49 up to 4.5 would turn a fail into a pass.
+    const verdict = ratio >= pair.min ? (ratio >= pair.min + 3 ? 'aaa' : 'pass') : 'fail';
+    rows.push({ ...pair, ink, plate, ratio: Math.round(ratio * 100) / 100, verdict });
+  }
+  const checked = rows.filter(row => row.ratio !== null);
+  const failing = checked.filter(row => row.verdict === 'fail');
+  return {
+    rows,
+    checked: checked.length,
+    failing: failing.length,
+    worst: checked.length === 0
+      ? null
+      : checked.reduce((low, row) => (row.ratio < low.ratio ? row : low), checked[0]),
+  };
 }
 
 /**

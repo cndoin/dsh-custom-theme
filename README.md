@@ -18,7 +18,11 @@ Apple-style liquid-glass composer with a pointer-following specular highlight.
 | | |
 | --- | --- |
 | **Two palettes from one paste** | `:root { … }` → light, `:root.dark { … }` → dark. A single-palette theme gains a legible companion automatically. |
-| **Whole-UI coverage** | 155–171 design tokens per theme: alias layer, specific surfaces, focus rings, radii, fonts, and 38 static colour ramps. Light and dark are delivered separately. |
+| **Whole-UI coverage** | 156–180 design tokens per theme: alias layer, specific surfaces, sidebar glass and wash, onboarding, focus rings, radii, fonts, and 38 static colour ramps. Light and dark are delivered separately. |
+| **Master switch** | Turn the theme off without deleting it. Your CSS survives; the stock UI comes back; one click restores the look. |
+| **14-preset gallery** | Each preset drawn as a two-tone tile of its own light *and* dark palette. Click to load, Apply to commit. |
+| **WCAG 2.1 readability check** | Eight text/plate pairs graded in the scheme you are looking at, measured on the tokens actually emitted. Below-AA spots are named instead of hidden. |
+| **Share codes** | One `dsct1:…` string carries the CSS *and* the mapping options, so someone else reproduces your theme exactly. |
 | **Paste-safety** | Only CSS custom-property *declarations* are read. Pasted content is never inserted as a stylesheet. `url()`, `@import`, `expression()`, `javascript:`, braces and semicolons are rejected. |
 | **Custom wallpaper** | Image or video, `blur` / `dim` / `tint` sliders, optional local file (downscaled to 1920 px and re-encoded as JPEG before storage). |
 | **Liquid glass** | Frosted composer with a white specular highlight that follows the pointer. The element itself never scales or transforms. |
@@ -104,8 +108,48 @@ dsh plugin --profile web remove dsh-custom-theme
 2. Paste it into the box and click **Apply theme**.
 3. **Restore default** puts everything back.
 
-Three built-in presets (Claude / Amethyst Haze / T3 Chat) fill the paste box so you can
-see the format first; they are not applied until you click Apply.
+### Master switch
+
+The first card is an on/off switch. Turning it **off** removes every token the plugin
+writes and leaves DSH's own theme in place, while **keeping your saved CSS**. Turning it back
+on restores the exact same look.
+
+This exists because the only way to compare against the stock appearance used to be
+**Restore default**, which also deletes the CSS you pasted — one misclick away from losing a
+theme you had tuned. *Restore default* still exists and still destroys the CSS; the switch is
+the non-destructive one.
+
+### Theme gallery
+
+Fourteen built-in presets, each drawn as a two-tone tile: the left half is the preset's light
+palette (page / primary / accent / ink), the right half its dark palette. Clicking a tile loads
+that preset into the paste box — **it does not apply by itself**, so you can still adjust the
+mapping switches first. Claude / Amethyst Haze / T3 Chat / Catppuccin / Notebook / Nature /
+Ocean Breeze / Midnight Bloom / Solar Dusk / Cyberpunk / Starry Night / Neo Brutalism / Mono /
+Candyland.
+
+### Readability check
+
+Every applied theme is graded against **WCAG 2.1** contrast for the scheme you are currently
+looking at. Eight pairs are measured — body text, secondary text, card text, input text,
+primary button, link, error text and the tiny caption tier — each against the floor that
+applies to it (4.5:1 for body, 3:1 for the smallest captions).
+
+The numbers are computed from the tokens the plugin **actually produced**, not from the raw
+paste, so what you read is what reaches the screen. This is not theoretical: the bundled
+Claude preset scores **3.9:1** for white text on its orange primary button in light mode,
+which is below AA — the audit says so instead of showing a green tick.
+
+A pair whose two tokens are absent is reported as `—`, never as a pass.
+
+### Share codes
+
+**Copy share code** encodes the CSS *and* the active mapping options into one
+`dsct1:…` string. Pasting it into the same box reproduces the theme exactly, options included —
+plain CSS alone could not, because the same palette maps differently depending on which
+switches were on. Codes are UTF-8 and URL-safe, so non-ASCII theme names survive.
+
+### Wallpaper and glass
 
 The wallpaper and glass card is independent of the theme paste; changes are instant and do
 not require Apply. Both are **off by default** — enable them only if you want them.
@@ -124,8 +168,11 @@ existing saved `fonts:true` profile is migrated to `false` on load. Opt in expli
 *Mapping options* only if you really want a theme font.
 
 > **Nothing shows up?** The bottom of the card has a **Run status** JSON block. It reports
-> the switch states, URL validation result, CSS length, whether the DOM layer was created,
-> token count, and whether the browser supports `backdrop-filter`. Copy it into an issue.
+> the theme layer and the wallpaper layer under **separate keys** — `theme.active` /
+> `theme.tokenCount` / `theme.suspended` for the colours, `wallpaper.*` for the background —
+> so an enabled theme can no longer look disabled just because the wallpaper is off. It also
+> reports the URL validation result, whether the DOM layer was created, and whether the
+> browser supports `backdrop-filter`. Copy it into an issue.
 
 ---
 
@@ -143,8 +190,9 @@ The parser is exercised against a matrix of real generator outputs, not just the
 | shadcn registry item JSON, registry index JSON, bare `{ light, dark }` / `cssVars` | fenced JSON, BOM, prose-wrapped JSON, top-level arrays |
 | Markdown fences, surrounding prose, BOM, CRLF | stripped before parsing |
 | Single-palette community exports | companion dark/light scheme derived from luminance |
+| `dsct1:` share codes | decoded to CSS + mapping options, even inside a sentence |
 
-`npm test` runs 108 unit tests plus six compatibility scripts:
+`npm test` runs 117 unit tests plus six compatibility scripts:
 
 ```
 ALL FORMATS PASS                 0 case(s) need attention
@@ -154,6 +202,28 @@ AUDIT FINDINGS PASS             ALL 42 PRESETS PASS
 
 The method behind each claim — which shipped DSH bundles were read, which selectors are
 stable, what the headless checks actually prove — is in [docs/evidence.md](docs/evidence.md).
+
+### The readability audit
+
+`contrastRatio()` is real WCAG 2.1 maths, not the `luminance()` proxy used elsewhere in the
+mapping: colours are decoded to **linear-light sRGB** (de-gamma'd), including `oklch()` via
+Ottosson's OKLab matrices, then scored `(L₁ + 0.05) / (L₂ + 0.05)`. The unit tests pin the
+two anchors every implementation must reproduce — black on white is exactly **21:1**, a colour
+on itself exactly **1:1** — plus the canonical `#767676`-on-white AA boundary, and check that
+`oklch`, `hsl` and hex notations of the same grey agree.
+
+Grading uses the **exact** ratio, never the rounded display value: 4.49 must not round up
+into a pass. A pair the theme does not supply is `skipped`, so a missing token can never be
+mistaken for a passing one.
+
+### Sidebar glass and the wallpaper
+
+The sidebar paints its own translucent plates from `--dsw-specific-sidebar-glass-*` and
+`--dsw-specific-sidebar-wash-*`, which ship as fixed white/black alpha literals
+(`#ffffff26`-style). Leaving them stock made the sidebar read as an unrelated grey slab once a
+wallpaper was behind it. They are now derived from the theme's raised surface and ring, with
+the **shipped alpha preserved** and the theme contributing only the hue — via `alphaOver()`,
+which passes an already-translucent colour through untouched rather than diluting it twice.
 
 ---
 
@@ -238,16 +308,17 @@ behaviour. scoped to `[data-platform="darwin"]`; Windows and plain Web are untou
 ## Architecture
 
 ```
-src/core.js             Pure theme parsing / mapping. No DOM, no imports. Inlined.
+src/core.js             Pure theme parsing / mapping / contrast maths. No DOM, no imports. Inlined.
 src/backdrop.js         Pure wallpaper + glass CSS generation. Inlined.
-src/client.template.js  Settings page, controller, pointer tracking. Inlined.
+src/client.template.js  Settings page, gallery, controller, pointer tracking. Inlined.
 src/dictionaries.js     zh / en locale strings. Inlined.
-src/presets.json        Three built-in theme examples. Inlined.
+src/presets.json        Fourteen built-in theme examples. Inlined.
 scripts/build.mjs       Concatenates the above into client.js (no bundler, no deps).
+scripts/build-presets.mjs  Regenerates presets.json from the frozen tweakcn fixture.
 client.js               Generated browser half — committed, no build step at install time.
 index.js                Host half: a no-op entry (state lives in the browser).
 cordis.patch.yml        Inserts only this plugin's own entry.
-tests/                  108 unit tests, including a VM end-to-end DOM injection check.
+tests/                  117 unit tests, including a VM end-to-end DOM injection check.
 tests/fixtures/         Self-contained fact snapshots: 8 theme exports, the 42
                         tweakcn presets, the DSH token-name / declaration sheets.
 scripts/                Compatibility / adversarial / generator-parity probes.
@@ -268,19 +339,26 @@ The browser half is a `window.__ModuleLoader__.load({ id, factory })` closure fa
 React is injected by the factory parameter, and the theme service comes from Cordis
 dependency injection (`inject: ['slots', 'locale', 'theme']`).
 
+The gallery, audit and share features add **no dependencies and no network calls**: the
+base64url codec is ~40 lines of plain JavaScript (deliberately not `btoa`/`Buffer`, which are
+each missing in one of the two runtimes this file has to work in), and the contrast maths is
+the same code the tests import.
+
 ---
 
 ## Development
 
 ```bash
 node scripts/build.mjs     # regenerate client.js
-npm test                   # 108 unit tests + 6 compatibility scripts
+npm test                   # 117 unit tests + 6 compatibility scripts
 npm run check              # build + node --check + full test
 ```
 
 Adding a theme format? Add a case to `scripts/format-matrix.mjs` and a regression test in
 `tests/core.test.mjs`. Adding a token? Update `buildOverrides()` in `src/core.js` and re-run
-`scripts/dump-mapping.mjs` to inspect the generated light/dark values.
+`scripts/dump-mapping.mjs` to inspect the generated light/dark values. Adding a preset? Edit
+`CURATED` in `scripts/build-presets.mjs`, run it once, and commit the regenerated
+`src/presets.json`.
 
 ---
 
@@ -295,10 +373,19 @@ Adding a theme format? Add a case to `scripts/format-matrix.mjs` and a regressio
   happens, the fix is a more specific selector, not an `!important`.
 - The bundled `client.js` is verified by headless-Chrome CSS-rule checks and a VM DOM
   harness, not by a full visual pass over the live GUI.
+- Success and warning states keep DSH's own colours unless *Tint success and warning states*
+  is on, and even then a hue gate refuses a "success" candidate that is not actually green
+  (Claude's `chart-3` is beige). The audit will therefore show `state-*` pairs as untouched
+  rather than recoloured — that is the intended trade, not a gap.
+- The readability audit measures the **token values**, not the composited page. A surface
+  that ends up over a wallpaper photo has its contrast changed by the photo; the numbers
+  describe the theme as built, which is why they are labelled with the scheme only.
+- The share code carries CSS plus mapping options, **not** the wallpaper (a local image can
+  be megabytes, and a URL would leak to whoever receives the code). Wallpaper stays local.
 
 ---
 
 ## License
 
-[MIT](LICENSE). The three bundled presets come from tweakcn (Apache-2.0); raw CSS variable
+[MIT](LICENSE). The bundled presets come from tweakcn (Apache-2.0); raw CSS variable
 values are not a creative work and are included as format examples only.

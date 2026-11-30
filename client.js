@@ -1029,6 +1029,22 @@ function parseThemeInput(text) {
   if (trimmed === '') {
     return parseThemeCss('');
   }
+  // A share code is recognised before anything else: it is the one input that is
+  // neither CSS nor JSON, and failing it as "no theme variables found" would
+  // hide the real cause.
+  if (trimmed.includes(SHARE_PREFIX)) {
+    const shared = decodeShareCode(trimmed);
+    if (shared.ok === true) {
+      const result = parseThemeInput(shared.css);
+      return { ...result, shareName: shared.name, shareOptions: shared.options };
+    }
+    return {
+      light: {}, dark: {}, shared: {},
+      warnings: [`share code could not be read (${shared.reason})`],
+      counts: { light: 0, dark: 0 },
+      source: 'share',
+    };
+  }
   // A JSON payload starts with `{` (or `[` for a top-level array). A CSS paste
   // can start with `[` too (`[data-theme="dark"]{…}`), so the array case is
   // attempted as JSON first and falls back to CSS on a parse failure.
@@ -1056,6 +1072,211 @@ function parseJsonInput(text) {
       source: 'json',
     };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Share codes
+// ---------------------------------------------------------------------------
+
+/** Marker that makes a share code recognisable on sight and in a paste box. */
+const SHARE_PREFIX = 'dsct1:';
+
+/**
+ * Encode a theme into a self-contained, URL-safe share code.
+ *
+ * Why not just share the CSS: a theme is only reproducible together with the
+ * mapping options that were active when it was captured, and those switch
+ * ~100 tokens on or off. Shipping the code keeps the recipient at the same
+ * starting point, and the `dsct1:` marker lets `parseThemeInput` recognise a
+ * code pasted into the CSS box instead of failing on it.
+ *
+ * UTF-8 then base64url: `btoa` alone throws on any non-Latin-1 character, and
+ * themes do carry non-ASCII font names.
+ *
+ * @param payload - `{ css, name, options }`.
+ * @returns the share code, or '' when nothing can be encoded.
+ */
+function encodeShareCode(payload) {
+  const css = typeof payload?.css === 'string' ? payload.css : '';
+  if (css.trim() === '') return '';
+  const body = JSON.stringify({
+    v: 1,
+    n: typeof payload?.name === 'string' ? payload.name : '',
+    o: payload?.options ?? {},
+    c: css,
+  });
+  return SHARE_PREFIX + base64UrlEncode(body);
+}
+
+/**
+ * Decode a share code produced by {@link encodeShareCode}.
+ *
+ * Never throws: a mangled code returns `{ ok: false, reason }` so the paste box
+ * can explain itself rather than blanking out.
+ *
+ * @param text - the code, with or without surrounding whitespace.
+ * @returns `{ ok: true, css, name, options }` or `{ ok: false, reason }`.
+ */
+function decodeShareCode(text) {
+  const trimmed = typeof text === 'string' ? text.trim() : '';
+  const start = trimmed.indexOf(SHARE_PREFIX);
+  if (start < 0) return { ok: false, reason: 'not-a-share-code' };
+  // Tolerate a code embedded in a chat message: take the first token-shaped run
+  // after the marker rather than insisting the whole paste is the code.
+  const rest = trimmed.slice(start + SHARE_PREFIX.length);
+  const encoded = (rest.match(/[A-Za-z0-9_-]+/) ?? [''])[0];
+  if (encoded === '') return { ok: false, reason: 'empty' };
+  let json;
+  try {
+    json = base64UrlDecode(encoded);
+  } catch {
+    return { ok: false, reason: 'bad-base64' };
+  }
+  let payload;
+  try {
+    payload = JSON.parse(json);
+  } catch {
+    return { ok: false, reason: 'bad-json' };
+  }
+  if (payload === null || typeof payload !== 'object') return { ok: false, reason: 'bad-json' };
+  if (payload.v !== 1) return { ok: false, reason: 'unsupported-version' };
+  if (typeof payload.c !== 'string' || payload.c.trim() === '') return { ok: false, reason: 'empty' };
+  return {
+    ok: true,
+    css: payload.c,
+    name: typeof payload.n === 'string' ? payload.n : '',
+    options: payload.o ?? {},
+  };
+}
+
+/** base64url alphabet, no padding. */
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const B64_INVERSE = (() => {
+  const table = new Map();
+  for (let index = 0; index < B64.length; index += 1) table.set(B64[index], index);
+  return table;
+})();
+
+/**
+ * Base64url encode, implemented in plain JavaScript.
+ *
+ * Deliberately NOT `btoa` or `Buffer`: the browser half runs inside a closure
+ * factory with no Node globals, and test/CI sandboxes have no `btoa`. A local
+ * 20-line implementation is smaller than the branching and works everywhere.
+ *
+ * @param text - UTF-16 string.
+ * @returns URL-safe base64 without padding.
+ */
+function base64UrlEncode(text) {
+  const bytes = utf8Bytes(text);
+  let out = '';
+  let index = 0;
+  while (index + 2 < bytes.length) {
+    const chunk = (bytes[index] << 16) | (bytes[index + 1] << 8) | bytes[index + 2];
+    out += B64[(chunk >> 18) & 63] + B64[(chunk >> 12) & 63]
+      + B64[(chunk >> 6) & 63] + B64[chunk & 63];
+    index += 3;
+  }
+  const tail = bytes.length - index;
+  if (tail === 1) {
+    const chunk = bytes[index] << 16;
+    out += B64[(chunk >> 18) & 63] + B64[(chunk >> 12) & 63];
+  } else if (tail === 2) {
+    const chunk = (bytes[index] << 16) | (bytes[index + 1] << 8);
+    out += B64[(chunk >> 18) & 63] + B64[(chunk >> 12) & 63] + B64[(chunk >> 6) & 63];
+  }
+  return out;
+}
+
+/**
+ * Inverse of {@link base64UrlEncode}; throws on malformed input.
+ *
+ * @param encoded - URL-safe base64, padding optional.
+ * @returns the decoded string.
+ */
+function base64UrlDecode(encoded) {
+  const clean = encoded.replace(/=+$/, '');
+  const bytes = [];
+  let buffer = 0;
+  let bits = 0;
+  for (const character of clean) {
+    const value = B64_INVERSE.get(character);
+    if (value === undefined) throw new Error('malformed base64url');
+    buffer = (buffer << 6) | value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 0xff);
+    }
+  }
+  // Strict UTF-8 decode over the recovered bytes.
+  let out = '';
+  let index = 0;
+  while (index < bytes.length) {
+    const byte = bytes[index];
+    if (byte < 0x80) { out += String.fromCharCode(byte); index += 1; continue; }
+    if (byte >= 0xc0 && byte < 0xe0 && index + 1 < bytes.length) {
+      out += String.fromCharCode(((byte & 0x1f) << 6) | (bytes[index + 1] & 0x3f));
+      index += 2;
+      continue;
+    }
+    if (byte >= 0xe0 && byte < 0xf0 && index + 2 < bytes.length) {
+      out += String.fromCharCode(
+        ((byte & 0x0f) << 12) | ((bytes[index + 1] & 0x3f) << 6) | (bytes[index + 2] & 0x3f),
+      );
+      index += 3;
+      continue;
+    }
+    if (byte >= 0xf0 && index + 3 < bytes.length) {
+      const code = ((byte & 0x07) << 18) | ((bytes[index + 1] & 0x3f) << 12)
+        | ((bytes[index + 2] & 0x3f) << 6) | (bytes[index + 3] & 0x3f);
+      out += String.fromCodePoint(code);
+      index += 4;
+      continue;
+    }
+    throw new Error('malformed utf-8');
+  }
+  return out;
+}
+
+/** UTF-8 encode a string without depending on TextEncoder being present. */
+function utf8Bytes(text) {
+  const bytes = [];
+  for (const character of text) {
+    const code = character.codePointAt(0);
+    if (code < 0x80) bytes.push(code);
+    else if (code < 0x800) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code < 0x10000) {
+      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    } else {
+      bytes.push(
+        0xf0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3f),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f),
+      );
+    }
+  }
+  return bytes;
+}
+
+/**
+ * The palette a preset card shows: four representative colours per scheme.
+ *
+ * Reads the raw theme variables, so a card can be drawn before the mapping
+ * runs. Falls back to `null` for a scheme the theme does not declare, which
+ * lets the card render a placeholder instead of an invented colour.
+ *
+ * @param parsed - a `parseThemeInput()` result.
+ * @returns `{ light, dark }`, each an array of CSS colour strings.
+ */
+function paletteOf(parsed) {
+  const roles = ['background', 'primary', 'accent', 'foreground'];
+  const pickScheme = (mode) => roles
+    .map(role => parsed?.[mode]?.[role])
+    .filter(value => typeof value === 'string' && value !== '');
+  return { light: pickScheme('light'), dark: pickScheme('dark') };
 }
 
 /** True when a colour already carries alpha and must not be mixed down again. */
@@ -1096,6 +1317,28 @@ function softenBorder(value, percent) {
   if (typeof value !== 'string' || value === '') return null;
   if (hasAlpha(value)) return value;
   return `color-mix(in srgb, ${value} ${limitPercent(percent)}%, transparent)`;
+}
+
+/**
+ * Wrap a colour in an explicit `color-mix` alpha overlay.
+ *
+ * Distinct from {@link tintOverlay} on purpose: those tokens (`-hover`,
+ * `-overlay`) are consumed as washes where DSH already expects partial alpha,
+ * whereas the sidebar-glass and wash tokens ship as *fixed* `#ffffff26`-style
+ * alpha literals. Using a 0..1 fraction here keeps the call sites readable next
+ * to those shipped values, and a colour that already carries alpha is passed
+ * through untouched so an overlay is never double-diluted.
+ *
+ * @param value - the theme colour.
+ * @param alpha - 0..1 opacity of the colour.
+ * @returns a CSS value, or null when there is no input.
+ */
+function alphaOver(value, alpha) {
+  if (typeof value !== 'string' || value === '') return null;
+  if (hasAlpha(value)) return value;
+  const share = Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 0;
+  // `color-mix` needs a percentage; 6 decimals is finer than 8-bit alpha.
+  return `color-mix(in srgb, ${value} ${Math.round(share * 1000000) / 10000}%, transparent)`;
 }
 
 /**
@@ -1777,6 +2020,50 @@ function buildOverrides(parsedInput, options = {}) {
   put('--dsw-alias-label-error', pair(parsed, mode => pick(parsed, mode, 'destructive')));
 
   put('--dsw-alias-border-selected', pair(parsed, mode => pick(parsed, mode, 'ring', 'primary')));
+
+  // --- sidebar glass and wash -------------------------------------------
+  // `ui-sidebar` and `ui-layout` paint their own translucent sidebar plates
+  // from these. They matter specifically because this plugin can put a
+  // wallpaper behind the window: leaving them at DSH's stock white/black washes
+  // makes the sidebar read as an unrelated grey slab over a coloured photo.
+  // Each is an alpha overlay (the shipped values are `#ffffff26`-style), so the
+  // theme supplies the HUE and the shipped alpha is preserved.
+  const sidebarGlassInk = mode => pick(parsed, mode, 'sidebar-foreground', 'foreground');
+  put('--dsw-specific-sidebar-glass-fill', pair(parsed, mode => alphaOver(raised(mode), 0.15)));
+  put('--dsw-specific-sidebar-glass-hover', pair(parsed, mode => alphaOver(raised(mode), 0.27)));
+  put('--dsw-specific-sidebar-glass-collapsed-fill',
+    pair(parsed, mode => alphaOver(raised(mode), 0.19)));
+  put('--dsw-specific-sidebar-glass-collapsed-hover',
+    pair(parsed, mode => alphaOver(raised(mode), 0.3)));
+  // The wash is a faint gradient at the top and bottom of the sidebar, shipped
+  // as a blue-ish tint; the theme's accent takes that role.
+  const wash = mode => alphaOver(pick(parsed, mode, 'ring', 'primary', 'accent'), 0.09);
+  put('--dsw-specific-sidebar-wash-top', pair(parsed, wash));
+  put('--dsw-specific-sidebar-wash-bottom', pair(parsed, wash));
+  put('--dsw-specific-sidebar-wash-top-clear',
+    pair(parsed, mode => alphaOver(pick(parsed, mode, 'ring', 'primary', 'accent'), 0)));
+  put('--dsw-specific-sidebar-wash-bottom-clear',
+    pair(parsed, mode => alphaOver(pick(parsed, mode, 'ring', 'primary', 'accent'), 0)));
+  // Seeded from the sidebar ink so the tint tracks the sidebar's own text hue.
+  put('--dsw-specific-sidebar-tint',
+    pair(parsed, mode => alphaOver(sidebarGlassInk(mode), 0.03)));
+  put('--dsw-specific-sidebar-right-flash',
+    pair(parsed, mode => tintOverlay(pick(parsed, mode, 'ring', 'primary'), 14)));
+  put('--dsw-specific-guide-hero',
+    pair(parsed, mode => tintOverlay(pick(parsed, mode, 'primary'), 12)));
+
+  // Onboarding is a real surface in Settings → Account, not fixed brand art, so
+  // it follows the theme like everything else.
+  put('--dsw-alias-onboarding-accent', pair(parsed, mode => pick(parsed, mode, 'primary')));
+  put('--dsw-alias-onboarding-card-fill', pair(parsed, raised));
+  put('--dsw-alias-onboarding-secondary-fill', pair(parsed, sunken));
+  put('--dsw-alias-onboarding-checkbox-border',
+    pair(parsed, mode => pick(parsed, mode, 'border', 'input')));
+  // "Deep diving" is the reasoning state label; the theme's accent is its role.
+  put('--dsw-alias-label-deep-diving',
+    pair(parsed, mode => mixWith(pick(parsed, mode, 'primary', 'ring'), page(mode), 12)));
+  put('--dsw-alias-label-deep-diving-shimmer',
+    pair(parsed, mode => mixWith(pick(parsed, mode, 'primary', 'ring'), page(mode), 42)));
   put('--dsw-alias-chart-messages', pair(parsed, mode => pick(parsed, mode, 'chart-1', 'primary')));
   put('--dsw-alias-chart-system',
     pair(parsed, mode => pick(parsed, mode, 'chart-2', 'muted-foreground')));
@@ -1905,6 +2192,225 @@ function buildOverrides(parsedInput, options = {}) {
 
   if (Object.keys(tokens).length === 0) warnings.push('nothing to apply');
   return { tokens, warnings, count: Object.keys(tokens).length };
+}
+
+// ---------------------------------------------------------------------------
+// Readability audit (WCAG 2.1 contrast)
+// ---------------------------------------------------------------------------
+
+/**
+ * Decode a CSS colour into linear-light sRGB channels.
+ *
+ * `luminance()` above is a *proxy* — good enough to decide which end of a
+ * scale a colour belongs to, but not to compute a contrast ratio with. WCAG
+ * needs real relative luminance, which means de-gamma'd channels, so that is
+ * computed here from actual sRGB values.
+ *
+ * @param value - a CSS colour.
+ * @returns `{ r, g, b }` in linear light (0..1 each), or null when unknown.
+ */
+function toLinearRgb(value) {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (text === '') return null;
+  if (/^white$/i.test(text)) return { r: 1, g: 1, b: 1 };
+  if (/^black$/i.test(text)) return { r: 0, g: 0, b: 0 };
+  if (/^transparent$/i.test(text)) return null;
+
+  // A derived step is a `color-mix(...)`; interpolate its endpoints in linear
+  // light, which is the space the contrast ratio is defined in.
+  const mixFirst = text.match(/^color-mix\([^,]+,\s*(.+?)\s+(\d*\.?\d+)%\s*,\s*(.+)\)$/i);
+  const mixSecond = text.match(/^color-mix\([^,]+,\s*(.+?)\s*,\s*(.+?)\s+(\d*\.?\d+)%\s*\)$/i);
+  const mix = mixFirst ?? mixSecond;
+  if (mix !== null) {
+    const a = toLinearRgb(mix[1]);
+    const b = toLinearRgb(mixFirst !== null ? mix[3] : mix[2]);
+    const share = Number(mixFirst !== null ? mix[2] : mix[3]) / 100;
+    if (a !== null && b !== null && Number.isFinite(share)) {
+      const firstShare = mixFirst !== null ? share : 1 - share;
+      return {
+        r: a.r * firstShare + b.r * (1 - firstShare),
+        g: a.g * firstShare + b.g * (1 - firstShare),
+        b: a.b * firstShare + b.b * (1 - firstShare),
+      };
+    }
+    return null;
+  }
+
+  let srgb = null;
+
+  const oklch = text.match(/oklch\(\s*(-?\d*\.?\d+)(%?)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)/i);
+  if (oklch !== null) {
+    const rawL = Number(oklch[1]);
+    const chroma = Number(oklch[3]);
+    const angle = Number(oklch[4]);
+    if (![rawL, chroma, angle].every(Number.isFinite)) return null;
+    const L = oklch[2] === '%' ? rawL / 100 : (rawL > 1 ? rawL / 100 : rawL);
+    // OKLCH -> OKLab -> linear sRGB (Björn Ottosson's matrices).
+    const rad = (angle * Math.PI) / 180;
+    const A = chroma * Math.cos(rad);
+    const B = chroma * Math.sin(rad);
+    const l_ = L + 0.3963377774 * A + 0.2158037573 * B;
+    const m_ = L - 0.1055613458 * A - 0.0638541728 * B;
+    const s_ = L - 0.0894841775 * A - 1.2914855480 * B;
+    const l3 = l_ * l_ * l_;
+    const m3 = m_ * m_ * m_;
+    const s3 = s_ * s_ * s_;
+    const lin = {
+      r: 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+      g: -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+      b: -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3,
+    };
+    // Out-of-gamut results cannot be displayed; clamp exactly as the browser
+    // does when it paints an sRGB surface.
+    return {
+      r: unit(lin.r), g: unit(lin.g), b: unit(lin.b),
+    };
+  }
+
+  const hsl = text.match(/hsla?\(\s*(-?\d*\.?\d+)(?:deg)?[\s,]+(-?\d*\.?\d+)%[\s,]+(-?\d*\.?\d+)%/i);
+  if (hsl !== null) {
+    const h = ((Number(hsl[1]) % 360) + 360) % 360;
+    const sat = Number(hsl[2]) / 100;
+    const light = Number(hsl[3]) / 100;
+    if (![h, sat, light].every(Number.isFinite)) return null;
+    const c = (1 - Math.abs(2 * light - 1)) * sat;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = light - c / 2;
+    const table = [
+      [c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x],
+    ];
+    const [r, g, b] = table[Math.floor(h / 60) % 6];
+    srgb = { r: r + m, g: g + m, b: b + m };
+  }
+
+  if (srgb === null) {
+    const rgb = text.match(/rgba?\(\s*(-?\d*\.?\d+)\s*[, ]\s*(-?\d*\.?\d+)\s*[, ]\s*(-?\d*\.?\d+)/i);
+    if (rgb !== null) {
+      const [r, g, b] = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+      if (![r, g, b].every(Number.isFinite)) return null;
+      srgb = { r: unit(r / 255), g: unit(g / 255), b: unit(b / 255) };
+    }
+  }
+
+  if (srgb === null) {
+    const hex = text.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+    if (hex !== null) {
+      let digits = hex[1].slice(0, 6); // the alpha nibble(s) never change hue
+      if (digits.length === 3 || digits.length === 4) {
+        digits = digits.slice(0, 3).split('').map(ch => ch + ch).join('');
+      }
+      const n = Number.parseInt(digits, 16);
+      if (!Number.isFinite(n)) return null;
+      srgb = {
+        r: ((n >> 16) & 255) / 255,
+        g: ((n >> 8) & 255) / 255,
+        b: (n & 255) / 255,
+      };
+    }
+  }
+
+  if (srgb === null) return null;
+  // De-gamma: sRGB transfer function -> linear light.
+  const channel = (c) => {
+    const v = unit(c);
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return { r: channel(srgb.r), g: channel(srgb.g), b: channel(srgb.b) };
+}
+
+/**
+ * WCAG 2.1 relative luminance of a CSS colour.
+ *
+ * @param value - a CSS colour.
+ * @returns 0..1, or null when the format is not understood.
+ */
+function relativeLuminance(value) {
+  const lin = toLinearRgb(value);
+  if (lin === null) return null;
+  return unit(0.2126 * lin.r + 0.7152 * lin.g + 0.0722 * lin.b);
+}
+
+/**
+ * WCAG 2.1 contrast ratio between two colours (1..21).
+ *
+ * @param foreground - text / icon colour.
+ * @param background - plate it sits on.
+ * @returns the ratio, or null when either colour is unreadable.
+ */
+function contrastRatio(foreground, background) {
+  const a = relativeLuminance(foreground);
+  const b = relativeLuminance(background);
+  if (a === null || b === null) return null;
+  const lighter = Math.max(a, b);
+  const darker = Math.min(a, b);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * The pairs that decide whether a theme is actually readable.
+ *
+ * Each entry names the ink and the plate it is painted on, plus the WCAG floor
+ * that applies. `large: true` uses the 3:1 large-text floor (WCAG 1.4.3 counts
+ * 18.66px bold or 24px regular as large; the Harness UI has both 11px captions
+ * and 14px body, so the caption row is judged at the lower floor and labelled).
+ */
+const CONTRAST_PAIRS = [
+  { id: 'body', ink: '--dsw-alias-label-primary', plate: '--dsw-alias-bg-base', min: 4.5 },
+  { id: 'secondary', ink: '--dsw-alias-label-secondary', plate: '--dsw-alias-bg-base', min: 4.5 },
+  { id: 'card', ink: '--dsw-alias-label-primary', plate: '--dsw-alias-card-fill', min: 4.5 },
+  { id: 'input', ink: '--dsw-alias-label-primary', plate: '--dsw-specific-input-major', min: 4.5 },
+  { id: 'button', ink: '--dsw-alias-label-primary-foreground', plate: '--dsw-alias-button-primary-fill', min: 4.5 },
+  { id: 'link', ink: '--dsw-alias-link', plate: '--dsw-alias-bg-base', min: 4.5 },
+  { id: 'error', ink: '--dsw-alias-label-error', plate: '--dsw-alias-bg-base', min: 4.5 },
+  { id: 'caption', ink: '--dsw-alias-label-tertiary', plate: '--dsw-alias-bg-base', min: 3, large: true },
+];
+
+/**
+ * Grade a built override layer for readability.
+ *
+ * Deliberately measures the tokens the plugin produced rather than the theme's
+ * raw variables: the interesting number is the contrast the user will actually
+ * see after DSH's derivation ladder, not the contrast the author typed.
+ *
+ * A pair whose two tokens are not both present is reported as `skipped`, never
+ * as a pass — silence must not read as approval.
+ *
+ * @param tokens - the `buildOverrides()` output map.
+ * @param mode - `'light'` or `'dark'`.
+ * @returns `{ rows, worst, failing, checked }`.
+ */
+function auditContrast(tokens, mode) {
+  const rows = [];
+  for (const pair of CONTRAST_PAIRS) {
+    const inkModes = tokens?.[pair.ink];
+    const plateModes = tokens?.[pair.plate];
+    const ink = inkModes === null || inkModes === undefined ? null : inkModes[mode];
+    const plate = plateModes === null || plateModes === undefined ? null : plateModes[mode];
+    if (typeof ink !== 'string' || typeof plate !== 'string') {
+      rows.push({ ...pair, ratio: null, verdict: 'skipped' });
+      continue;
+    }
+    const ratio = contrastRatio(ink, plate);
+    if (ratio === null) {
+      rows.push({ ...pair, ratio: null, verdict: 'skipped', ink, plate });
+      continue;
+    }
+    // Round to one decimal for display, but grade on the exact value: rounding
+    // 4.49 up to 4.5 would turn a fail into a pass.
+    const verdict = ratio >= pair.min ? (ratio >= pair.min + 3 ? 'aaa' : 'pass') : 'fail';
+    rows.push({ ...pair, ink, plate, ratio: Math.round(ratio * 100) / 100, verdict });
+  }
+  const checked = rows.filter(row => row.ratio !== null);
+  const failing = checked.filter(row => row.verdict === 'fail');
+  return {
+    rows,
+    checked: checked.length,
+    failing: failing.length,
+    worst: checked.length === 0
+      ? null
+      : checked.reduce((low, row) => (row.ratio < low.ratio ? row : low), checked[0]),
+  };
 }
 
 /**
@@ -2634,17 +3140,72 @@ function shouldPauseVideo(backdrop, query, hidden) {
   {
     "id": "claude",
     "label": "Claude",
-    "css": "/* Claude — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\r\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\r\n\r\n:root {\r\n  --background: oklch(0.9818 0.0054 95.0986);\r\n  --foreground: oklch(0.3438 0.0269 95.7226);\r\n  --card: oklch(0.9818 0.0054 95.0986);\r\n  --card-foreground: oklch(0.1908 0.0020 106.5859);\r\n  --popover: oklch(1.0000 0 0);\r\n  --popover-foreground: oklch(0.2671 0.0196 98.9390);\r\n  --primary: oklch(0.6171 0.1375 39.0427);\r\n  --primary-foreground: oklch(1.0000 0 0);\r\n  --secondary: oklch(0.9245 0.0138 92.9892);\r\n  --secondary-foreground: oklch(0.4334 0.0177 98.6048);\r\n  --muted: oklch(0.9341 0.0153 90.2390);\r\n  --muted-foreground: oklch(0.6059 0.0075 97.4233);\r\n  --accent: oklch(0.9245 0.0138 92.9892);\r\n  --accent-foreground: oklch(0.2671 0.0196 98.9390);\r\n  --destructive: oklch(0.1908 0.0020 106.5859);\r\n  --destructive-foreground: oklch(1.0000 0 0);\r\n  --border: oklch(0.8847 0.0069 97.3627);\r\n  --input: oklch(0.7621 0.0156 98.3528);\r\n  --ring: oklch(0.6171 0.1375 39.0427);\r\n  --chart-1: oklch(0.5583 0.1276 42.9956);\r\n  --chart-2: oklch(0.6898 0.1581 290.4107);\r\n  --chart-3: oklch(0.8816 0.0276 93.1280);\r\n  --chart-4: oklch(0.8822 0.0403 298.1792);\r\n  --chart-5: oklch(0.5608 0.1348 42.0584);\r\n  --sidebar: oklch(0.9663 0.0080 98.8792);\r\n  --sidebar-foreground: oklch(0.3590 0.0051 106.6524);\r\n  --sidebar-primary: oklch(0.6171 0.1375 39.0427);\r\n  --sidebar-primary-foreground: oklch(0.9881 0 0);\r\n  --sidebar-accent: oklch(0.9245 0.0138 92.9892);\r\n  --sidebar-accent-foreground: oklch(0.3250 0 0);\r\n  --sidebar-border: oklch(0.9401 0 0);\r\n  --sidebar-ring: oklch(0.7731 0 0);\r\n  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';\r\n  --font-serif: ui-serif, Georgia, Cambria, \"Times New Roman\", Times, serif;\r\n  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace;\r\n  --radius: 0.5rem;\r\n  --shadow-color: oklch(0 0 0);\r\n  --shadow-opacity: 0.1;\r\n  --shadow-blur: 3px;\r\n  --shadow-spread: 0px;\r\n  --shadow-x: 0;\r\n  --shadow-y: 1px;\r\n  --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);\r\n  --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);\r\n  --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-md: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 2px 4px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 4px 6px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 8px 10px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);\r\n  --tracking-normal: 0em;\r\n  --spacing: 0.25rem;\r\n}\r\n\r\n.dark {\r\n  --background: oklch(0.2679 0.0036 106.6427);\r\n  --foreground: oklch(0.8074 0.0142 93.0137);\r\n  --card: oklch(0.2679 0.0036 106.6427);\r\n  --card-foreground: oklch(0.9818 0.0054 95.0986);\r\n  --popover: oklch(0.3085 0.0035 106.6039);\r\n  --popover-foreground: oklch(0.9211 0.0040 106.4781);\r\n  --primary: oklch(0.6724 0.1308 38.7559);\r\n  --primary-foreground: oklch(1.0000 0 0);\r\n  --secondary: oklch(0.9818 0.0054 95.0986);\r\n  --secondary-foreground: oklch(0.3085 0.0035 106.6039);\r\n  --muted: oklch(0.2213 0.0038 106.7070);\r\n  --muted-foreground: oklch(0.7713 0.0169 99.0657);\r\n  --accent: oklch(0.2130 0.0078 95.4245);\r\n  --accent-foreground: oklch(0.9663 0.0080 98.8792);\r\n  --destructive: oklch(0.6368 0.2078 25.3313);\r\n  --destructive-foreground: oklch(1.0000 0 0);\r\n  --border: oklch(0.3618 0.0101 106.8928);\r\n  --input: oklch(0.4336 0.0113 100.2195);\r\n  --ring: oklch(0.6724 0.1308 38.7559);\r\n  --chart-1: oklch(0.5583 0.1276 42.9956);\r\n  --chart-2: oklch(0.6898 0.1581 290.4107);\r\n  --chart-3: oklch(0.2130 0.0078 95.4245);\r\n  --chart-4: oklch(0.3074 0.0516 289.3230);\r\n  --chart-5: oklch(0.5608 0.1348 42.0584);\r\n  --sidebar: oklch(0.2357 0.0024 67.7077);\r\n  --sidebar-foreground: oklch(0.8074 0.0142 93.0137);\r\n  --sidebar-primary: oklch(0.3250 0 0);\r\n  --sidebar-primary-foreground: oklch(0.9881 0 0);\r\n  --sidebar-accent: oklch(0.1680 0.0020 106.6177);\r\n  --sidebar-accent-foreground: oklch(0.8074 0.0142 93.0137);\r\n  --sidebar-border: oklch(0.9401 0 0);\r\n  --sidebar-ring: oklch(0.7731 0 0);\r\n  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';\r\n  --font-serif: ui-serif, Georgia, Cambria, \"Times New Roman\", Times, serif;\r\n  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace;\r\n  --radius: 0.5rem;\r\n  --shadow-color: oklch(0 0 0);\r\n  --shadow-opacity: 0.1;\r\n  --shadow-blur: 3px;\r\n  --shadow-spread: 0px;\r\n  --shadow-x: 0;\r\n  --shadow-y: 1px;\r\n  --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);\r\n  --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);\r\n  --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-md: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 2px 4px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 4px 6px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 8px 10px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);\r\n}\r\n\r\n"
+    "css": "/* Claude — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #faf9f5;\n  --foreground: #3d3929;\n  --card: #faf9f5;\n  --card-foreground: #141413;\n  --popover: #ffffff;\n  --popover-foreground: #28261b;\n  --primary: #c96442;\n  --primary-foreground: #ffffff;\n  --secondary: #e9e6dc;\n  --secondary-foreground: #535146;\n  --muted: #ede9de;\n  --muted-foreground: #83827d;\n  --accent: #e9e6dc;\n  --accent-foreground: #28261b;\n  --destructive: #141413;\n  --destructive-foreground: #ffffff;\n  --border: #dad9d4;\n  --input: #b4b2a7;\n  --ring: #c96442;\n  --chart-1: #b05730;\n  --chart-2: #9c87f5;\n  --chart-3: #ded8c4;\n  --chart-4: #dbd3f0;\n  --chart-5: #b4552d;\n  --sidebar: #f5f4ee;\n  --sidebar-foreground: #3d3d3a;\n  --sidebar-primary: #c96442;\n  --sidebar-primary-foreground: #fbfbfb;\n  --sidebar-accent: #e9e6dc;\n  --sidebar-accent-foreground: #343434;\n  --sidebar-border: #ebebeb;\n  --sidebar-ring: #b5b5b5;\n  --radius: 0.5rem;\n}\n\n.dark {\n  --background: #262624;\n  --foreground: #c3c0b6;\n  --card: #262624;\n  --card-foreground: #faf9f5;\n  --popover: #30302e;\n  --popover-foreground: #e5e5e2;\n  --primary: #d97757;\n  --primary-foreground: #ffffff;\n  --secondary: #faf9f5;\n  --secondary-foreground: #30302e;\n  --muted: #1b1b19;\n  --muted-foreground: #b7b5a9;\n  --accent: #1a1915;\n  --accent-foreground: #f5f4ee;\n  --destructive: #ef4444;\n  --destructive-foreground: #ffffff;\n  --border: #3e3e38;\n  --input: #52514a;\n  --ring: #d97757;\n  --chart-1: #b05730;\n  --chart-2: #9c87f5;\n  --chart-3: #1a1915;\n  --chart-4: #2f2b48;\n  --chart-5: #b4552d;\n  --sidebar: #1f1e1d;\n  --sidebar-foreground: #c3c0b6;\n  --sidebar-primary: #343434;\n  --sidebar-primary-foreground: #fbfbfb;\n  --sidebar-accent: #0f0f0e;\n  --sidebar-accent-foreground: #c3c0b6;\n  --sidebar-border: #ebebeb;\n  --sidebar-ring: #b5b5b5;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
   },
   {
     "id": "amethyst-haze",
     "label": "Amethyst Haze",
-    "css": "/* Amethyst Haze — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\r\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\r\n\r\n:root {\r\n  --background: oklch(0.9777 0.0041 301.4256);\r\n  --foreground: oklch(0.3651 0.0325 287.0807);\r\n  --card: oklch(1.0000 0 0);\r\n  --card-foreground: oklch(0.3651 0.0325 287.0807);\r\n  --popover: oklch(1.0000 0 0);\r\n  --popover-foreground: oklch(0.3651 0.0325 287.0807);\r\n  --primary: oklch(0.6104 0.0767 299.7335);\r\n  --primary-foreground: oklch(0.9777 0.0041 301.4256);\r\n  --secondary: oklch(0.8957 0.0265 300.2416);\r\n  --secondary-foreground: oklch(0.3651 0.0325 287.0807);\r\n  --muted: oklch(0.8906 0.0139 299.7754);\r\n  --muted-foreground: oklch(0.5288 0.0375 290.7895);\r\n  --accent: oklch(0.7889 0.0802 359.9375);\r\n  --accent-foreground: oklch(0.3394 0.0441 1.7583);\r\n  --destructive: oklch(0.6332 0.1578 22.6734);\r\n  --destructive-foreground: oklch(0.9777 0.0041 301.4256);\r\n  --border: oklch(0.8447 0.0226 300.1421);\r\n  --input: oklch(0.9329 0.0124 301.2783);\r\n  --ring: oklch(0.6104 0.0767 299.7335);\r\n  --chart-1: oklch(0.6104 0.0767 299.7335);\r\n  --chart-2: oklch(0.7889 0.0802 359.9375);\r\n  --chart-3: oklch(0.7321 0.0749 169.8670);\r\n  --chart-4: oklch(0.8540 0.0882 76.8292);\r\n  --chart-5: oklch(0.7857 0.0645 258.0839);\r\n  --sidebar: oklch(0.9554 0.0082 301.3541);\r\n  --sidebar-foreground: oklch(0.3651 0.0325 287.0807);\r\n  --sidebar-primary: oklch(0.6104 0.0767 299.7335);\r\n  --sidebar-primary-foreground: oklch(0.9777 0.0041 301.4256);\r\n  --sidebar-accent: oklch(0.7889 0.0802 359.9375);\r\n  --sidebar-accent-foreground: oklch(0.3394 0.0441 1.7583);\r\n  --sidebar-border: oklch(0.8719 0.0198 302.1690);\r\n  --sidebar-ring: oklch(0.6104 0.0767 299.7335);\r\n  --font-sans: Geist, sans-serif;\r\n  --font-serif: \"Lora\", Georgia, serif;\r\n  --font-mono: \"Fira Code\", \"Courier New\", monospace;\r\n  --radius: 0.5rem;\r\n  --shadow-color: hsl(0 0% 0%);\r\n  --shadow-opacity: 0.06;\r\n  --shadow-blur: 5px;\r\n  --shadow-spread: 1px;\r\n  --shadow-x: 1px;\r\n  --shadow-y: 2px;\r\n  --shadow-2xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);\r\n  --shadow-xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);\r\n  --shadow-sm: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);\r\n  --shadow: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);\r\n  --shadow-md: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 2px 4px 0px hsl(0 0% 0% / 0.06);\r\n  --shadow-lg: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 4px 6px 0px hsl(0 0% 0% / 0.06);\r\n  --shadow-xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 8px 10px 0px hsl(0 0% 0% / 0.06);\r\n  --shadow-2xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.15);\r\n  --tracking-normal: 0em;\r\n  --spacing: 0.25rem;\r\n}\r\n\r\n.dark {\r\n  --background: oklch(0.2166 0.0215 292.8474);\r\n  --foreground: oklch(0.9053 0.0245 293.5570);\r\n  --card: oklch(0.2544 0.0301 292.7315);\r\n  --card-foreground: oklch(0.9053 0.0245 293.5570);\r\n  --popover: oklch(0.2544 0.0301 292.7315);\r\n  --popover-foreground: oklch(0.9053 0.0245 293.5570);\r\n  --primary: oklch(0.7058 0.0777 302.0489);\r\n  --primary-foreground: oklch(0.2166 0.0215 292.8474);\r\n  --secondary: oklch(0.4604 0.0472 295.5578);\r\n  --secondary-foreground: oklch(0.9053 0.0245 293.5570);\r\n  --muted: oklch(0.2560 0.0320 294.8380);\r\n  --muted-foreground: oklch(0.6974 0.0282 300.0614);\r\n  --accent: oklch(0.3181 0.0321 308.6149);\r\n  --accent-foreground: oklch(0.8391 0.0692 2.6681);\r\n  --destructive: oklch(0.6875 0.1420 21.4566);\r\n  --destructive-foreground: oklch(0.2166 0.0215 292.8474);\r\n  --border: oklch(0.3063 0.0359 293.3367);\r\n  --input: oklch(0.2847 0.0346 291.2726);\r\n  --ring: oklch(0.7058 0.0777 302.0489);\r\n  --chart-1: oklch(0.7058 0.0777 302.0489);\r\n  --chart-2: oklch(0.8391 0.0692 2.6681);\r\n  --chart-3: oklch(0.7321 0.0749 169.8670);\r\n  --chart-4: oklch(0.8540 0.0882 76.8292);\r\n  --chart-5: oklch(0.7857 0.0645 258.0839);\r\n  --sidebar: oklch(0.1985 0.0200 293.6639);\r\n  --sidebar-foreground: oklch(0.9053 0.0245 293.5570);\r\n  --sidebar-primary: oklch(0.7058 0.0777 302.0489);\r\n  --sidebar-primary-foreground: oklch(0.2166 0.0215 292.8474);\r\n  --sidebar-accent: oklch(0.3181 0.0321 308.6149);\r\n  --sidebar-accent-foreground: oklch(0.8391 0.0692 2.6681);\r\n  --sidebar-border: oklch(0.2847 0.0346 291.2726);\r\n  --sidebar-ring: oklch(0.7058 0.0777 302.0489);\r\n  --font-sans: Geist, sans-serif;\r\n  --font-serif: \"Lora\", Georgia, serif;\r\n  --font-mono: \"Fira Code\", \"Courier New\", monospace;\r\n  --radius: 0.5rem;\r\n  --shadow-color: hsl(0 0% 0%);\r\n  --shadow-opacity: 0.06;\r\n  --shadow-blur: 5px;\r\n  --shadow-spread: 1px;\r\n  --shadow-x: 1px;\r\n  --shadow-y: 2px;\r\n  --shadow-2xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);\r\n  --shadow-xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);\r\n  --shadow-sm: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);\r\n  --shadow: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);\r\n  --shadow-md: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 2px 4px 0px hsl(0 0% 0% / 0.06);\r\n  --shadow-lg: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 4px 6px 0px hsl(0 0% 0% / 0.06);\r\n  --shadow-xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 8px 10px 0px hsl(0 0% 0% / 0.06);\r\n  --shadow-2xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.15);\r\n}\r\n\r\n"
+    "css": "/* Amethyst Haze — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #f8f7fa;\n  --foreground: #3d3c4f;\n  --card: #ffffff;\n  --card-foreground: #3d3c4f;\n  --popover: #ffffff;\n  --popover-foreground: #3d3c4f;\n  --primary: #8a79ab;\n  --primary-foreground: #f8f7fa;\n  --secondary: #dfd9ec;\n  --secondary-foreground: #3d3c4f;\n  --muted: #dcd9e3;\n  --muted-foreground: #6b6880;\n  --accent: #e6a5b8;\n  --accent-foreground: #4b2e36;\n  --destructive: #d95c5c;\n  --destructive-foreground: #f8f7fa;\n  --border: #cec9d9;\n  --input: #eae7f0;\n  --ring: #8a79ab;\n  --chart-1: #8a79ab;\n  --chart-2: #e6a5b8;\n  --chart-3: #77b8a1;\n  --chart-4: #f0c88d;\n  --chart-5: #a0bbe3;\n  --sidebar: #f1eff5;\n  --sidebar-foreground: #3d3c4f;\n  --sidebar-primary: #8a79ab;\n  --sidebar-primary-foreground: #f8f7fa;\n  --sidebar-accent: #e6a5b8;\n  --sidebar-accent-foreground: #4b2e36;\n  --sidebar-border: #d7d2e0;\n  --sidebar-ring: #8a79ab;\n  --font-sans: Geist, sans-serif;\n  --radius: 0.5rem;\n  --shadow-color: hsl(0 0% 0%);\n  --shadow-opacity: 0.06;\n  --shadow-blur: 5px;\n  --shadow-spread: 1px;\n  --shadow-offset-x: 1px;\n  --shadow-offset-y: 2px;\n  --letter-spacing: 0em;\n  --spacing: 0.25rem;\n}\n\n.dark {\n  --background: #1a1823;\n  --foreground: #e0ddef;\n  --card: #232030;\n  --card-foreground: #e0ddef;\n  --popover: #232030;\n  --popover-foreground: #e0ddef;\n  --primary: #a995c9;\n  --primary-foreground: #1a1823;\n  --secondary: #5a5370;\n  --secondary-foreground: #e0ddef;\n  --muted: #242031;\n  --muted-foreground: #a09aad;\n  --accent: #372e3f;\n  --accent-foreground: #f2b8c6;\n  --destructive: #e57373;\n  --destructive-foreground: #1a1823;\n  --border: #302c40;\n  --input: #2a273a;\n  --ring: #a995c9;\n  --chart-1: #a995c9;\n  --chart-2: #f2b8c6;\n  --chart-3: #77b8a1;\n  --chart-4: #f0c88d;\n  --chart-5: #a0bbe3;\n  --sidebar: #16141e;\n  --sidebar-foreground: #e0ddef;\n  --sidebar-primary: #a995c9;\n  --sidebar-primary-foreground: #1a1823;\n  --sidebar-accent: #372e3f;\n  --sidebar-accent-foreground: #f2b8c6;\n  --sidebar-border: #2a273a;\n  --sidebar-ring: #a995c9;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --color-letter-spacing: var(--letter-spacing);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
   },
   {
     "id": "t3-chat",
     "label": "T3 Chat",
-    "css": "/* T3 Chat — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\r\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\r\n\r\n:root {\r\n  --background: oklch(0.9754 0.0084 325.6414);\r\n  --foreground: oklch(0.3257 0.1161 325.0372);\r\n  --card: oklch(0.9754 0.0084 325.6414);\r\n  --card-foreground: oklch(0.3257 0.1161 325.0372);\r\n  --popover: oklch(1.0000 0 0);\r\n  --popover-foreground: oklch(0.3257 0.1161 325.0372);\r\n  --primary: oklch(0.5316 0.1409 355.1999);\r\n  --primary-foreground: oklch(1.0000 0 0);\r\n  --secondary: oklch(0.8696 0.0675 334.8991);\r\n  --secondary-foreground: oklch(0.4448 0.1341 324.7991);\r\n  --muted: oklch(0.9395 0.0260 331.5454);\r\n  --muted-foreground: oklch(0.4924 0.1244 324.4523);\r\n  --accent: oklch(0.8696 0.0675 334.8991);\r\n  --accent-foreground: oklch(0.4448 0.1341 324.7991);\r\n  --destructive: oklch(0.5248 0.1368 20.8317);\r\n  --destructive-foreground: oklch(1.0000 0 0);\r\n  --border: oklch(0.8568 0.0829 328.9110);\r\n  --input: oklch(0.8517 0.0558 336.6002);\r\n  --ring: oklch(0.5916 0.2180 0.5844);\r\n  --chart-1: oklch(0.6038 0.2363 344.4657);\r\n  --chart-2: oklch(0.4445 0.2251 300.6246);\r\n  --chart-3: oklch(0.3790 0.0438 226.1538);\r\n  --chart-4: oklch(0.8330 0.1185 88.3461);\r\n  --chart-5: oklch(0.7843 0.1256 58.9964);\r\n  --sidebar: oklch(0.9360 0.0288 320.5788);\r\n  --sidebar-foreground: oklch(0.4948 0.1909 354.5435);\r\n  --sidebar-primary: oklch(0.3963 0.0251 285.1962);\r\n  --sidebar-primary-foreground: oklch(0.9668 0.0124 337.5228);\r\n  --sidebar-accent: oklch(0.9789 0.0013 106.4235);\r\n  --sidebar-accent-foreground: oklch(0.3963 0.0251 285.1962);\r\n  --sidebar-border: oklch(0.9383 0.0026 48.7178);\r\n  --sidebar-ring: oklch(0.5916 0.2180 0.5844);\r\n  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';\r\n  --font-serif: ui-serif, Georgia, Cambria, \"Times New Roman\", Times, serif;\r\n  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace;\r\n  --radius: 0.5rem;\r\n  --shadow-color: oklch(0 0 0);\r\n  --shadow-opacity: 0.1;\r\n  --shadow-blur: 3px;\r\n  --shadow-spread: 0px;\r\n  --shadow-x: 0;\r\n  --shadow-y: 1px;\r\n  --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);\r\n  --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);\r\n  --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-md: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 2px 4px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 4px 6px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 8px 10px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);\r\n  --tracking-normal: 0em;\r\n  --spacing: 0.25rem;\r\n}\r\n\r\n.dark {\r\n  --background: oklch(0.2409 0.0201 307.5346);\r\n  --foreground: oklch(0.8398 0.0387 309.5391);\r\n  --card: oklch(0.2803 0.0232 307.5413);\r\n  --card-foreground: oklch(0.8456 0.0302 341.4597);\r\n  --popover: oklch(0.1548 0.0132 338.9015);\r\n  --popover-foreground: oklch(0.9647 0.0091 341.8035);\r\n  --primary: oklch(0.4607 0.1853 4.0994);\r\n  --primary-foreground: oklch(0.8560 0.0618 346.3684);\r\n  --secondary: oklch(0.3137 0.0306 310.0610);\r\n  --secondary-foreground: oklch(0.8483 0.0382 307.9613);\r\n  --muted: oklch(0.2634 0.0219 309.4748);\r\n  --muted-foreground: oklch(0.7940 0.0372 307.1032);\r\n  --accent: oklch(0.3649 0.0508 308.4911);\r\n  --accent-foreground: oklch(0.9647 0.0091 341.8035);\r\n  --destructive: oklch(0.2258 0.0524 12.6119);\r\n  --destructive-foreground: oklch(1.0000 0 0);\r\n  --border: oklch(0.3286 0.0154 343.4461);\r\n  --input: oklch(0.3387 0.0195 332.8347);\r\n  --ring: oklch(0.5916 0.2180 0.5844);\r\n  --chart-1: oklch(0.5316 0.1409 355.1999);\r\n  --chart-2: oklch(0.5633 0.1912 306.8561);\r\n  --chart-3: oklch(0.7227 0.1502 60.5799);\r\n  --chart-4: oklch(0.6193 0.2029 312.7422);\r\n  --chart-5: oklch(0.6118 0.2093 6.1387);\r\n  --sidebar: oklch(0.1893 0.0163 331.0475);\r\n  --sidebar-foreground: oklch(0.8607 0.0293 343.6612);\r\n  --sidebar-primary: oklch(0.4882 0.2172 264.3763);\r\n  --sidebar-primary-foreground: oklch(1.0000 0 0);\r\n  --sidebar-accent: oklch(0.2337 0.0261 338.1961);\r\n  --sidebar-accent-foreground: oklch(0.9674 0.0013 286.3752);\r\n  --sidebar-border: oklch(0 0 0);\r\n  --sidebar-ring: oklch(0.5916 0.2180 0.5844);\r\n  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';\r\n  --font-serif: ui-serif, Georgia, Cambria, \"Times New Roman\", Times, serif;\r\n  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace;\r\n  --radius: 0.5rem;\r\n  --shadow-color: oklch(0 0 0);\r\n  --shadow-opacity: 0.1;\r\n  --shadow-blur: 3px;\r\n  --shadow-spread: 0px;\r\n  --shadow-x: 0;\r\n  --shadow-y: 1px;\r\n  --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);\r\n  --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);\r\n  --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-md: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 2px 4px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 4px 6px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 8px 10px -1px hsl(0 0% 0% / 0.10);\r\n  --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);\r\n}\r\n\r\n"
+    "css": "/* T3 Chat — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #faf5fa;\n  --foreground: #501854;\n  --card: #faf5fa;\n  --card-foreground: #501854;\n  --popover: #ffffff;\n  --popover-foreground: #501854;\n  --primary: #a84370;\n  --primary-foreground: #ffffff;\n  --secondary: #f1c4e6;\n  --secondary-foreground: #77347c;\n  --muted: #f6e5f3;\n  --muted-foreground: #834588;\n  --accent: #f1c4e6;\n  --accent-foreground: #77347c;\n  --destructive: #ab4347;\n  --destructive-foreground: #ffffff;\n  --border: #efbdeb;\n  --input: #e7c1dc;\n  --ring: #db2777;\n  --chart-1: #d926a2;\n  --chart-2: #6c12b9;\n  --chart-3: #274754;\n  --chart-4: #e8c468;\n  --chart-5: #f4a462;\n  --sidebar: #f3e4f6;\n  --sidebar-foreground: #ac1668;\n  --sidebar-primary: #454554;\n  --sidebar-primary-foreground: #faf1f7;\n  --sidebar-accent: #f8f8f7;\n  --sidebar-accent-foreground: #454554;\n  --sidebar-border: #eceae9;\n  --sidebar-ring: #db2777;\n  --radius: 0.5rem;\n}\n\n.dark {\n  --background: #221d27;\n  --foreground: #d2c4de;\n  --card: #2c2632;\n  --card-foreground: #dbc5d2;\n  --popover: #100a0e;\n  --popover-foreground: #f8f1f5;\n  --primary: #a3004c;\n  --primary-foreground: #efc0d8;\n  --secondary: #362d3d;\n  --secondary-foreground: #d4c7e1;\n  --muted: #28222d;\n  --muted-foreground: #c2b6cf;\n  --accent: #463753;\n  --accent-foreground: #f8f1f5;\n  --destructive: #301015;\n  --destructive-foreground: #ffffff;\n  --border: #3b3237;\n  --input: #3e343c;\n  --ring: #db2777;\n  --chart-1: #a84370;\n  --chart-2: #934dcb;\n  --chart-3: #e88c30;\n  --chart-4: #af57db;\n  --chart-5: #e23670;\n  --sidebar: #181117;\n  --sidebar-foreground: #e0cad6;\n  --sidebar-primary: #1d4ed8;\n  --sidebar-primary-foreground: #ffffff;\n  --sidebar-accent: #261922;\n  --sidebar-accent-foreground: #f4f4f5;\n  --sidebar-border: #000000;\n  --sidebar-ring: #db2777;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
+  },
+  {
+    "id": "catppuccin",
+    "label": "Catppuccin",
+    "css": "/* Catppuccin — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #eff1f5;\n  --foreground: #4c4f69;\n  --card: #ffffff;\n  --card-foreground: #4c4f69;\n  --popover: #ccd0da;\n  --popover-foreground: #4c4f69;\n  --primary: #8839ef;\n  --primary-foreground: #ffffff;\n  --secondary: #ccd0da;\n  --secondary-foreground: #4c4f69;\n  --muted: #dce0e8;\n  --muted-foreground: #6c6f85;\n  --accent: #04a5e5;\n  --accent-foreground: #ffffff;\n  --destructive: #d20f39;\n  --destructive-foreground: #ffffff;\n  --border: #bcc0cc;\n  --input: #ccd0da;\n  --ring: #8839ef;\n  --chart-1: #8839ef;\n  --chart-2: #04a5e5;\n  --chart-3: #40a02b;\n  --chart-4: #fe640b;\n  --chart-5: #dc8a78;\n  --sidebar: #e6e9ef;\n  --sidebar-foreground: #4c4f69;\n  --sidebar-primary: #8839ef;\n  --sidebar-primary-foreground: #ffffff;\n  --sidebar-accent: #04a5e5;\n  --sidebar-accent-foreground: #ffffff;\n  --sidebar-border: #bcc0cc;\n  --sidebar-ring: #8839ef;\n  --font-sans: Montserrat, sans-serif;\n  --font-serif: Georgia, serif;\n  --font-mono: Fira Code, monospace;\n  --radius: 0.35rem;\n  --shadow-color: hsl(240 30% 25%);\n  --shadow-opacity: 0.12;\n  --shadow-blur: 6px;\n  --shadow-spread: 0px;\n  --shadow-offset-x: 0px;\n  --shadow-offset-y: 4px;\n}\n\n.dark {\n  --background: #181825;\n  --foreground: #cdd6f4;\n  --card: #1e1e2e;\n  --card-foreground: #cdd6f4;\n  --popover: #45475a;\n  --popover-foreground: #cdd6f4;\n  --primary: #cba6f7;\n  --primary-foreground: #1e1e2e;\n  --secondary: #585b70;\n  --secondary-foreground: #cdd6f4;\n  --muted: #292c3c;\n  --muted-foreground: #a6adc8;\n  --accent: #89dceb;\n  --accent-foreground: #1e1e2e;\n  --destructive: #f38ba8;\n  --destructive-foreground: #1e1e2e;\n  --border: #313244;\n  --input: #313244;\n  --ring: #cba6f7;\n  --chart-1: #cba6f7;\n  --chart-2: #89dceb;\n  --chart-3: #a6e3a1;\n  --chart-4: #fab387;\n  --chart-5: #f5e0dc;\n  --sidebar: #11111b;\n  --sidebar-foreground: #cdd6f4;\n  --sidebar-primary: #cba6f7;\n  --sidebar-primary-foreground: #1e1e2e;\n  --sidebar-accent: #89dceb;\n  --sidebar-accent-foreground: #1e1e2e;\n  --sidebar-border: #45475a;\n  --sidebar-ring: #cba6f7;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
+  },
+  {
+    "id": "notebook",
+    "label": "Notebook",
+    "css": "/* Notebook — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #f9f9f9;\n  --foreground: #3a3a3a;\n  --card: #ffffff;\n  --card-foreground: #3a3a3a;\n  --popover: #ffffff;\n  --popover-foreground: #3a3a3a;\n  --primary: #606060;\n  --primary-foreground: #f0f0f0;\n  --secondary: #dedede;\n  --secondary-foreground: #3a3a3a;\n  --muted: #e3e3e3;\n  --muted-foreground: #505050;\n  --accent: #f3eac8;\n  --accent-foreground: #5d4037;\n  --destructive: #c87a7a;\n  --destructive-foreground: #ffffff;\n  --border: #747272;\n  --input: #ffffff;\n  --ring: #a0a0a0;\n  --chart-1: #333333;\n  --chart-2: #555555;\n  --chart-3: #777777;\n  --chart-4: #999999;\n  --chart-5: #bbbbbb;\n  --sidebar: #f0f0f0;\n  --sidebar-foreground: #3a3a3a;\n  --sidebar-primary: #606060;\n  --sidebar-primary-foreground: #f0f0f0;\n  --sidebar-accent: #f3eac8;\n  --sidebar-accent-foreground: #5d4037;\n  --sidebar-border: #c0c0c0;\n  --sidebar-ring: #a0a0a0;\n  --font-sans: Architects Daughter, sans-serif;\n  --radius: 0.625rem;\n  --shadow-color: #000000;\n  --shadow-opacity: 0.03;\n  --shadow-blur: 5px;\n  --shadow-spread: 0px;\n  --shadow-offset-x: 1px;\n  --shadow-offset-y: 4px;\n  --letter-spacing: 0.5px;\n  --spacing: 0.25rem;\n}\n\n.dark {\n  --background: #2b2b2b;\n  --foreground: #dcdcdc;\n  --card: #333333;\n  --card-foreground: #dcdcdc;\n  --popover: #333333;\n  --popover-foreground: #dcdcdc;\n  --primary: #b0b0b0;\n  --primary-foreground: #2b2b2b;\n  --secondary: #5a5a5a;\n  --secondary-foreground: #c0c0c0;\n  --muted: #454545;\n  --muted-foreground: #a0a0a0;\n  --accent: #e0e0e0;\n  --accent-foreground: #333333;\n  --destructive: #d9afaf;\n  --destructive-foreground: #2b2b2b;\n  --border: #4f4f4f;\n  --input: #333333;\n  --ring: #c0c0c0;\n  --chart-1: #efefef;\n  --chart-2: #d0d0d0;\n  --chart-3: #b0b0b0;\n  --chart-4: #909090;\n  --chart-5: #707070;\n  --sidebar: #212121;\n  --sidebar-foreground: #dcdcdc;\n  --sidebar-primary: #b0b0b0;\n  --sidebar-primary-foreground: #212121;\n  --sidebar-accent: #e0e0e0;\n  --sidebar-accent-foreground: #333333;\n  --sidebar-border: #4f4f4f;\n  --sidebar-ring: #c0c0c0;\n  --font-sans: Architects Daughter, sans-serif;\n  --font-serif: Georgia, serif;\n  --radius: 0.625rem;\n  --shadow-color: #000000;\n  --shadow-opacity: 0.03;\n  --shadow-blur: 5px;\n  --shadow-spread: 0px;\n  --shadow-offset-x: 1px;\n  --shadow-offset-y: 4px;\n  --letter-spacing: 0.5px;\n  --spacing: 0.25rem;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --color-letter-spacing: var(--letter-spacing);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
+  },
+  {
+    "id": "nature",
+    "label": "Nature",
+    "css": "/* Nature — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #f8f5f0;\n  --foreground: #3e2723;\n  --card: #f8f5f0;\n  --card-foreground: #3e2723;\n  --popover: #f8f5f0;\n  --popover-foreground: #3e2723;\n  --primary: #2e7d32;\n  --primary-foreground: #ffffff;\n  --secondary: #e8f5e9;\n  --secondary-foreground: #1b5e20;\n  --muted: #f0e9e0;\n  --muted-foreground: #6d4c41;\n  --accent: #c8e6c9;\n  --accent-foreground: #1b5e20;\n  --destructive: #c62828;\n  --destructive-foreground: #ffffff;\n  --border: #e0d6c9;\n  --input: #e0d6c9;\n  --ring: #2e7d32;\n  --chart-1: #4caf50;\n  --chart-2: #388e3c;\n  --chart-3: #2e7d32;\n  --chart-4: #1b5e20;\n  --chart-5: #0a1f0c;\n  --radius: 0.5rem;\n  --sidebar: #f0e9e0;\n  --sidebar-foreground: #3e2723;\n  --sidebar-primary: #2e7d32;\n  --sidebar-primary-foreground: #ffffff;\n  --sidebar-accent: #c8e6c9;\n  --sidebar-accent-foreground: #1b5e20;\n  --sidebar-border: #e0d6c9;\n  --sidebar-ring: #2e7d32;\n  --font-sans: Montserrat, sans-serif;\n  --font-serif: Merriweather, serif;\n  --font-mono: Source Code Pro, monospace;\n}\n\n.dark {\n  --background: #1c2a1f;\n  --foreground: #f0ebe5;\n  --card: #2d3a2e;\n  --card-foreground: #f0ebe5;\n  --popover: #2d3a2e;\n  --popover-foreground: #f0ebe5;\n  --primary: #4caf50;\n  --primary-foreground: #0a1f0c;\n  --secondary: #3e4a3d;\n  --secondary-foreground: #d7e0d6;\n  --muted: #252f26;\n  --muted-foreground: #d7cfc4;\n  --accent: #388e3c;\n  --accent-foreground: #f0ebe5;\n  --destructive: #c62828;\n  --destructive-foreground: #f0ebe5;\n  --border: #3e4a3d;\n  --input: #3e4a3d;\n  --ring: #4caf50;\n  --chart-1: #81c784;\n  --chart-2: #66bb6a;\n  --chart-3: #4caf50;\n  --chart-4: #43a047;\n  --chart-5: #388e3c;\n  --radius: 0.5rem;\n  --sidebar: #1c2a1f;\n  --sidebar-foreground: #f0ebe5;\n  --sidebar-primary: #4caf50;\n  --sidebar-primary-foreground: #0a1f0c;\n  --sidebar-accent: #388e3c;\n  --sidebar-accent-foreground: #f0ebe5;\n  --sidebar-border: #3e4a3d;\n  --sidebar-ring: #4caf50;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
+  },
+  {
+    "id": "ocean-breeze",
+    "label": "Ocean Breeze",
+    "css": "/* Ocean Breeze — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #f0f8ff;\n  --foreground: #374151;\n  --card: #ffffff;\n  --card-foreground: #374151;\n  --popover: #ffffff;\n  --popover-foreground: #374151;\n  --primary: #22c55e;\n  --primary-foreground: #ffffff;\n  --secondary: #e0f2fe;\n  --secondary-foreground: #4b5563;\n  --muted: #f3f4f6;\n  --muted-foreground: #6b7280;\n  --accent: #d1fae5;\n  --accent-foreground: #374151;\n  --destructive: #ef4444;\n  --destructive-foreground: #ffffff;\n  --border: #e5e7eb;\n  --input: #e5e7eb;\n  --ring: #22c55e;\n  --chart-1: #22c55e;\n  --chart-2: #10b981;\n  --chart-3: #059669;\n  --chart-4: #047857;\n  --chart-5: #065f46;\n  --radius: 0.5rem;\n  --sidebar: #e0f2fe;\n  --sidebar-foreground: #374151;\n  --sidebar-primary: #22c55e;\n  --sidebar-primary-foreground: #ffffff;\n  --sidebar-accent: #d1fae5;\n  --sidebar-accent-foreground: #374151;\n  --sidebar-border: #e5e7eb;\n  --sidebar-ring: #22c55e;\n  --font-sans: DM Sans, sans-serif;\n  --font-serif: Lora, serif;\n  --font-mono: IBM Plex Mono, monospace;\n  --shadow-color: hsl(0 0% 0%);\n  --shadow-opacity: 0.1;\n  --shadow-blur: 8px;\n  --shadow-spread: -1px;\n  --shadow-offset-x: 0px;\n  --shadow-offset-y: 4px;\n}\n\n.dark {\n  --background: #0f172a;\n  --foreground: #d1d5db;\n  --card: #1e293b;\n  --card-foreground: #d1d5db;\n  --popover: #1e293b;\n  --popover-foreground: #d1d5db;\n  --primary: #34d399;\n  --primary-foreground: #0f172a;\n  --secondary: #2d3748;\n  --secondary-foreground: #a1a1aa;\n  --muted: #19212e;\n  --muted-foreground: #6b7280;\n  --accent: #374151;\n  --accent-foreground: #a1a1aa;\n  --destructive: #ef4444;\n  --destructive-foreground: #0f172a;\n  --border: #4b5563;\n  --input: #4b5563;\n  --ring: #34d399;\n  --chart-1: #34d399;\n  --chart-2: #2dd4bf;\n  --chart-3: #22c55e;\n  --chart-4: #10b981;\n  --chart-5: #059669;\n  --radius: 0.5rem;\n  --sidebar: #1e293b;\n  --sidebar-foreground: #d1d5db;\n  --sidebar-primary: #34d399;\n  --sidebar-primary-foreground: #0f172a;\n  --sidebar-accent: #374151;\n  --sidebar-accent-foreground: #a1a1aa;\n  --sidebar-border: #4b5563;\n  --sidebar-ring: #34d399;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
+  },
+  {
+    "id": "midnight-bloom",
+    "label": "Midnight Bloom",
+    "css": "/* Midnight Bloom — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #f9f9f9;\n  --foreground: #333333;\n  --card: #ffffff;\n  --card-foreground: #333333;\n  --popover: #ffffff;\n  --popover-foreground: #333333;\n  --primary: #6c5ce7;\n  --primary-foreground: #ffffff;\n  --secondary: #a1c9f2;\n  --secondary-foreground: #333333;\n  --muted: #c9c4b5;\n  --muted-foreground: #6e6e6e;\n  --accent: #8b9467;\n  --accent-foreground: #ffffff;\n  --destructive: #ef4444;\n  --destructive-foreground: #ffffff;\n  --border: #d4d4d4;\n  --input: #d4d4d4;\n  --ring: #6c5ce7;\n  --chart-1: #6c5ce7;\n  --chart-2: #8e44ad;\n  --chart-3: #4b0082;\n  --chart-4: #6495ed;\n  --chart-5: #4682b4;\n  --radius: 0.5rem;\n  --sidebar: #f9f9f9;\n  --sidebar-foreground: #333333;\n  --sidebar-primary: #6c5ce7;\n  --sidebar-primary-foreground: #ffffff;\n  --sidebar-accent: #8b9467;\n  --sidebar-accent-foreground: #ffffff;\n  --sidebar-border: #d4d4d4;\n  --sidebar-ring: #6c5ce7;\n  --font-sans: Montserrat, sans-serif;\n  --font-serif: Playfair Display, serif;\n  --font-mono: Source Code Pro, monospace;\n  --shadow-color: hsl(0 0% 0%);\n  --shadow-opacity: 0.1;\n  --shadow-blur: 10px;\n  --shadow-spread: -2px;\n  --shadow-offset-x: 0px;\n  --shadow-offset-y: 5px;\n}\n\n.dark {\n  --background: #1a1d23;\n  --foreground: #e5e5e5;\n  --card: #2f3436;\n  --card-foreground: #e5e5e5;\n  --popover: #2f3436;\n  --popover-foreground: #e5e5e5;\n  --primary: #6c5ce7;\n  --primary-foreground: #ffffff;\n  --secondary: #4b0082;\n  --secondary-foreground: #e5e5e5;\n  --muted: #444444;\n  --muted-foreground: #a3a3a3;\n  --accent: #6495ed;\n  --accent-foreground: #e5e5e5;\n  --destructive: #ef4444;\n  --destructive-foreground: #ffffff;\n  --border: #444444;\n  --input: #444444;\n  --ring: #6c5ce7;\n  --chart-1: #6c5ce7;\n  --chart-2: #8e44ad;\n  --chart-3: #4b0082;\n  --chart-4: #6495ed;\n  --chart-5: #4682b4;\n  --radius: 0.5rem;\n  --sidebar: #1a1d23;\n  --sidebar-foreground: #e5e5e5;\n  --sidebar-primary: #6c5ce7;\n  --sidebar-primary-foreground: #ffffff;\n  --sidebar-accent: #6495ed;\n  --sidebar-accent-foreground: #e5e5e5;\n  --sidebar-border: #444444;\n  --sidebar-ring: #6c5ce7;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
+  },
+  {
+    "id": "solar-dusk",
+    "label": "Solar Dusk",
+    "css": "/* Solar Dusk — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #FDFBF7;\n  --foreground: #4A3B33;\n  --card: #F8F4EE;\n  --card-foreground: #4A3B33;\n  --popover: #F8F4EE;\n  --popover-foreground: #4A3B33;\n  --primary: #B45309;\n  --primary-foreground: #FFFFFF;\n  --secondary: #E4C090;\n  --secondary-foreground: #57534E;\n  --muted: #F1E9DA;\n  --muted-foreground: #78716C;\n  --accent: #f2daba;\n  --accent-foreground: #57534E;\n  --destructive: #991B1B;\n  --destructive-foreground: #FFFFFF;\n  --border: #E4D9BC;\n  --input: #E4D9BC;\n  --ring: #B45309;\n  --chart-1: #B45309;\n  --chart-2: #78716C;\n  --chart-3: #A16207;\n  --chart-4: #78716C;\n  --chart-5: #CA8A04;\n  --radius: 0.3rem;\n  --sidebar: #F1E9DA;\n  --sidebar-foreground: #4A3B33;\n  --sidebar-primary: #B45309;\n  --sidebar-primary-foreground: #FFFFFF;\n  --sidebar-accent: #A16207;\n  --sidebar-accent-foreground: #FFFFFF;\n  --sidebar-border: #E4D9BC;\n  --sidebar-ring: #B45309;\n  --font-sans: Oxanium, sans-serif;\n  --font-serif: Merriweather, serif;\n  --font-mono: Fira Code, monospace;\n  --shadow-color: hsl(28 18% 25%);\n  --shadow-opacity: 0.18;\n  --shadow-blur: 3px;\n  --shadow-spread: 0px;\n  --shadow-offset-x: 0px;\n  --shadow-offset-y: 2px;\n}\n\n.dark {\n  --background: #1C1917;\n  --foreground: #F5F5F4;\n  --card: #292524;\n  --card-foreground: #F5F5F4;\n  --popover: #292524;\n  --popover-foreground: #F5F5F4;\n  --primary: #F97316;\n  --primary-foreground: #FFFFFF;\n  --secondary: #57534E;\n  --secondary-foreground: #E7E5E4;\n  --muted: #201d1a;\n  --muted-foreground: #A8A29E;\n  --accent: #1e4252;\n  --accent-foreground: #E7E5E4;\n  --destructive: #DC2626;\n  --destructive-foreground: #FFFFFF;\n  --border: #44403C;\n  --input: #44403C;\n  --ring: #F97316;\n  --chart-1: #F97316;\n  --chart-2: #0EA5E9;\n  --chart-3: #EAB308;\n  --chart-4: #A8A29E;\n  --chart-5: #78716C;\n  --radius: 0.3rem;\n  --sidebar: #292524;\n  --sidebar-foreground: #F5F5F4;\n  --sidebar-primary: #F97316;\n  --sidebar-primary-foreground: #FFFFFF;\n  --sidebar-accent: #0EA5E9;\n  --sidebar-accent-foreground: #0C2A4D;\n  --sidebar-border: #44403C;\n  --sidebar-ring: #F97316;\n  --shadow-color: hsl(0 0% 5%);\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
+  },
+  {
+    "id": "cyberpunk",
+    "label": "Cyberpunk",
+    "css": "/* Cyberpunk — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #f8f9fa;\n  --foreground: #0c0c1d;\n  --card: #ffffff;\n  --card-foreground: #0c0c1d;\n  --popover: #ffffff;\n  --popover-foreground: #0c0c1d;\n  --primary: #ff00c8;\n  --primary-foreground: #ffffff;\n  --secondary: #f0f0ff;\n  --secondary-foreground: #0c0c1d;\n  --muted: #f0f0ff;\n  --muted-foreground: #0c0c1d;\n  --accent: #00ffcc;\n  --accent-foreground: #0c0c1d;\n  --destructive: #ff3d00;\n  --destructive-foreground: #ffffff;\n  --border: #dfe6e9;\n  --input: #dfe6e9;\n  --ring: #ff00c8;\n  --chart-1: #ff00c8;\n  --chart-2: #9000ff;\n  --chart-3: #00e5ff;\n  --chart-4: #00ffcc;\n  --chart-5: #ffe600;\n  --radius: 0.5rem;\n  --sidebar: #f0f0ff;\n  --sidebar-foreground: #0c0c1d;\n  --sidebar-primary: #ff00c8;\n  --sidebar-primary-foreground: #ffffff;\n  --sidebar-accent: #00ffcc;\n  --sidebar-accent-foreground: #0c0c1d;\n  --sidebar-border: #dfe6e9;\n  --sidebar-ring: #ff00c8;\n  --font-sans: Outfit, sans-serif;\n  --font-mono: Fira Code, monospace;\n  --shadow-color: hsl(0 0% 0%);\n  --shadow-opacity: 0.1;\n  --shadow-blur: 8px;\n  --shadow-spread: -2px;\n  --shadow-offset-x: 0px;\n  --shadow-offset-y: 4px;\n}\n\n.dark {\n  --background: #0c0c1d;\n  --foreground: #eceff4;\n  --card: #1e1e3f;\n  --card-foreground: #eceff4;\n  --popover: #1e1e3f;\n  --popover-foreground: #eceff4;\n  --primary: #ff00c8;\n  --primary-foreground: #ffffff;\n  --secondary: #1e1e3f;\n  --secondary-foreground: #eceff4;\n  --muted: #151530;\n  --muted-foreground: #8085a6;\n  --accent: #00ffcc;\n  --accent-foreground: #0c0c1d;\n  --destructive: #ff3d00;\n  --destructive-foreground: #ffffff;\n  --border: #2e2e5e;\n  --input: #2e2e5e;\n  --ring: #ff00c8;\n  --chart-1: #ff00c8;\n  --chart-2: #9000ff;\n  --chart-3: #00e5ff;\n  --chart-4: #00ffcc;\n  --chart-5: #ffe600;\n  --radius: 0.5rem;\n  --sidebar: #0c0c1d;\n  --sidebar-foreground: #eceff4;\n  --sidebar-primary: #ff00c8;\n  --sidebar-primary-foreground: #ffffff;\n  --sidebar-accent: #00ffcc;\n  --sidebar-accent-foreground: #0c0c1d;\n  --sidebar-border: #2e2e5e;\n  --sidebar-ring: #ff00c8;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
+  },
+  {
+    "id": "starry-night",
+    "label": "Starry Night",
+    "css": "/* Starry Night — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #f5f7fa;\n  --foreground: #1a2238;\n  --card: #e3eaf2;\n  --card-foreground: #1a2238;\n  --popover: #fffbe6;\n  --popover-foreground: #1a2238;\n  --primary: #3a5ba0;\n  --primary-foreground: #fffbe6;\n  --secondary: #f7c873;\n  --secondary-foreground: #1a2238;\n  --muted: #e5e5df;\n  --muted-foreground: #3a5ba0;\n  --accent: #6ea3c1;\n  --accent-foreground: #fffbe6;\n  --destructive: #2d1e2f;\n  --destructive-foreground: #fffbe6;\n  --border: #b0b8c1;\n  --input: #6ea3c1;\n  --ring: #f7c873;\n  --chart-1: #3a5ba0;\n  --chart-2: #f7c873;\n  --chart-3: #6ea3c1;\n  --chart-4: #b0b8c1;\n  --chart-5: #2d1e2f;\n  --sidebar: #e3eaf2;\n  --sidebar-foreground: #1a2238;\n  --sidebar-primary: #3a5ba0;\n  --sidebar-primary-foreground: #fffbe6;\n  --sidebar-accent: #f7c873;\n  --sidebar-accent-foreground: #1a2238;\n  --sidebar-border: #b0b8c1;\n  --sidebar-ring: #f7c873;\n  --font-sans: Libre Baskerville, serif;\n  --radius: 0.5rem;\n}\n\n.dark {\n  --background: #181a24;\n  --foreground: #e6eaf3;\n  --card: #23243a;\n  --card-foreground: #e6eaf3;\n  --popover: #23243a;\n  --popover-foreground: #ffe066;\n  --primary: #3a5ba0;\n  --primary-foreground: #ffe066;\n  --secondary: #ffe066;\n  --secondary-foreground: #23243a;\n  --muted: #1d1e2f;\n  --muted-foreground: #7a88a1;\n  --accent: #bccdf0;\n  --accent-foreground: #181a24;\n  --destructive: #a04a6c;\n  --destructive-foreground: #ffe066;\n  --border: #2d2e3e;\n  --input: #3a5ba0;\n  --ring: #ffe066;\n  --chart-1: #3a5ba0;\n  --chart-2: #ffe066;\n  --chart-3: #6ea3c1;\n  --chart-4: #7a88a1;\n  --chart-5: #a04a6c;\n  --sidebar: #23243a;\n  --sidebar-foreground: #e6eaf3;\n  --sidebar-primary: #3a5ba0;\n  --sidebar-primary-foreground: #ffe066;\n  --sidebar-accent: #ffe066;\n  --sidebar-accent-foreground: #23243a;\n  --sidebar-border: #2d2e3e;\n  --sidebar-ring: #ffe066;\n  --radius: 0.5rem;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
+  },
+  {
+    "id": "neo-brutalism",
+    "label": "Neo Brutalism",
+    "css": "/* Neo Brutalism — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #ffffff;\n  --foreground: #000000;\n  --card: #ffffff;\n  --card-foreground: #000000;\n  --popover: #ffffff;\n  --popover-foreground: #000000;\n  --primary: #ff3333;\n  --primary-foreground: #ffffff;\n  --secondary: #ffff00;\n  --secondary-foreground: #000000;\n  --muted: #f0f0f0;\n  --muted-foreground: #333333;\n  --accent: #0066ff;\n  --accent-foreground: #ffffff;\n  --destructive: #000000;\n  --destructive-foreground: #ffffff;\n  --border: #000000;\n  --input: #000000;\n  --ring: #ff3333;\n  --chart-1: #ff3333;\n  --chart-2: #ffff00;\n  --chart-3: #0066ff;\n  --chart-4: #00cc00;\n  --chart-5: #cc00cc;\n  --radius: 0px;\n  --sidebar: #f0f0f0;\n  --sidebar-foreground: #000000;\n  --sidebar-primary: #ff3333;\n  --sidebar-primary-foreground: #ffffff;\n  --sidebar-accent: #0066ff;\n  --sidebar-accent-foreground: #ffffff;\n  --sidebar-border: #000000;\n  --sidebar-ring: #ff3333;\n  --font-sans: DM Sans, sans-serif;\n  --font-mono: Space Mono, monospace;\n  --shadow-color: hsl(0 0% 0%);\n  --shadow-opacity: 1;\n  --shadow-blur: 0px;\n  --shadow-spread: 0px;\n  --shadow-offset-x: 4px;\n  --shadow-offset-y: 4px;\n}\n\n.dark {\n  --background: #000000;\n  --foreground: #ffffff;\n  --card: #333333;\n  --card-foreground: #ffffff;\n  --popover: #333333;\n  --popover-foreground: #ffffff;\n  --primary: #ff6666;\n  --primary-foreground: #000000;\n  --secondary: #ffff33;\n  --secondary-foreground: #000000;\n  --muted: #1a1a1a;\n  --muted-foreground: #cccccc;\n  --accent: #3399ff;\n  --accent-foreground: #000000;\n  --destructive: #ffffff;\n  --destructive-foreground: #000000;\n  --border: #ffffff;\n  --input: #ffffff;\n  --ring: #ff6666;\n  --chart-1: #ff6666;\n  --chart-2: #ffff33;\n  --chart-3: #3399ff;\n  --chart-4: #33cc33;\n  --chart-5: #cc33cc;\n  --radius: 0px;\n  --sidebar: #000000;\n  --sidebar-foreground: #ffffff;\n  --sidebar-primary: #ff6666;\n  --sidebar-primary-foreground: #000000;\n  --sidebar-accent: #3399ff;\n  --sidebar-accent-foreground: #000000;\n  --sidebar-border: #ffffff;\n  --sidebar-ring: #ff6666;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
+  },
+  {
+    "id": "mono",
+    "label": "Mono",
+    "css": "/* Mono — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #ffffff;\n  --foreground: #0a0a0a;\n  --card: #ffffff;\n  --card-foreground: #0a0a0a;\n  --popover: #ffffff;\n  --popover-foreground: #0a0a0a;\n  --primary: #737373;\n  --primary-foreground: #fafafa;\n  --secondary: #f5f5f5;\n  --secondary-foreground: #171717;\n  --muted: #f5f5f5;\n  --muted-foreground: #717171;\n  --accent: #f5f5f5;\n  --accent-foreground: #171717;\n  --destructive: #e7000b;\n  --destructive-foreground: #f5f5f5;\n  --border: #e5e5e5;\n  --input: #e5e5e5;\n  --ring: #a1a1a1;\n  --chart-1: #737373;\n  --chart-2: #737373;\n  --chart-3: #737373;\n  --chart-4: #737373;\n  --chart-5: #737373;\n  --sidebar: #fafafa;\n  --sidebar-foreground: #0a0a0a;\n  --sidebar-primary: #171717;\n  --sidebar-primary-foreground: #fafafa;\n  --sidebar-accent: #f5f5f5;\n  --sidebar-accent-foreground: #171717;\n  --sidebar-border: #e5e5e5;\n  --sidebar-ring: #a1a1a1;\n  --font-sans: Geist Mono, monospace;\n  --font-serif: Geist Mono, monospace;\n  --font-mono: Geist Mono, monospace;\n  --radius: 0rem;\n  --shadow-color: hsl(0 0% 0%);\n  --shadow-opacity: 0;\n  --shadow-blur: 0px;\n  --shadow-spread: 0px;\n  --shadow-offset-x: 0px;\n  --shadow-offset-y: 1px;\n}\n\n.dark {\n  --background: #0a0a0a;\n  --foreground: #fafafa;\n  --card: #191919;\n  --card-foreground: #fafafa;\n  --popover: #262626;\n  --popover-foreground: #fafafa;\n  --primary: #737373;\n  --primary-foreground: #fafafa;\n  --secondary: #262626;\n  --secondary-foreground: #fafafa;\n  --muted: #262626;\n  --muted-foreground: #a1a1a1;\n  --accent: #404040;\n  --accent-foreground: #fafafa;\n  --destructive: #ff6467;\n  --destructive-foreground: #262626;\n  --border: #383838;\n  --input: #525252;\n  --ring: #737373;\n  --chart-1: #737373;\n  --chart-2: #737373;\n  --chart-3: #737373;\n  --chart-4: #737373;\n  --chart-5: #737373;\n  --sidebar: #171717;\n  --sidebar-foreground: #fafafa;\n  --sidebar-primary: #fafafa;\n  --sidebar-primary-foreground: #171717;\n  --sidebar-accent: #262626;\n  --sidebar-accent-foreground: #fafafa;\n  --sidebar-border: #ffffff;\n  --sidebar-ring: #525252;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
+  },
+  {
+    "id": "candyland",
+    "label": "Candyland",
+    "css": "/* Candyland — copied from https://tweakcn.com (Tailwind v4 / oklch export shape). */\n/* Only CSS custom-property declarations matter; selectors are shown for realism. */\n\n@import \"tailwindcss\";\n\n@custom-variant dark (&:is(.dark *));\n\n:root {\n  --background: #f7f9fa;\n  --foreground: #333333;\n  --card: #ffffff;\n  --card-foreground: #333333;\n  --popover: #ffffff;\n  --popover-foreground: #333333;\n  --primary: #ffc0cb;\n  --primary-foreground: #000000;\n  --secondary: #87ceeb;\n  --secondary-foreground: #000000;\n  --muted: #ddd9c4;\n  --muted-foreground: #6e6e6e;\n  --accent: #ffff00;\n  --accent-foreground: #000000;\n  --destructive: #ef4444;\n  --destructive-foreground: #ffffff;\n  --border: #d4d4d4;\n  --input: #d4d4d4;\n  --ring: #ffc0cb;\n  --chart-1: #ffc0cb;\n  --chart-2: #87ceeb;\n  --chart-3: #ffff00;\n  --chart-4: #ff99cc;\n  --chart-5: #33cc33;\n  --radius: 0.5rem;\n  --sidebar: #f7f9fa;\n  --sidebar-foreground: #333333;\n  --sidebar-primary: #ffc0cb;\n  --sidebar-primary-foreground: #000000;\n  --sidebar-accent: #ffff00;\n  --sidebar-accent-foreground: #000000;\n  --sidebar-border: #d4d4d4;\n  --sidebar-ring: #ffc0cb;\n  --font-sans: Poppins, sans-serif;\n  --font-mono: Roboto Mono, monospace;\n}\n\n.dark {\n  --background: #1a1d23;\n  --foreground: #e5e5e5;\n  --card: #2f3436;\n  --card-foreground: #e5e5e5;\n  --popover: #2f3436;\n  --popover-foreground: #e5e5e5;\n  --primary: #ff99cc;\n  --primary-foreground: #000000;\n  --secondary: #33cc33;\n  --secondary-foreground: #000000;\n  --muted: #444444;\n  --muted-foreground: #a3a3a3;\n  --accent: #87ceeb;\n  --accent-foreground: #000000;\n  --destructive: #ef4444;\n  --destructive-foreground: #ffffff;\n  --border: #444444;\n  --input: #444444;\n  --ring: #ff99cc;\n  --chart-1: #ff99cc;\n  --chart-2: #33cc33;\n  --chart-3: #87ceeb;\n  --chart-4: #ffff00;\n  --chart-5: #ffcc00;\n  --radius: 0.5rem;\n  --sidebar: #1a1d23;\n  --sidebar-foreground: #e5e5e5;\n  --sidebar-primary: #ff99cc;\n  --sidebar-primary-foreground: #000000;\n  --sidebar-accent: #87ceeb;\n  --sidebar-accent-foreground: #000000;\n  --sidebar-border: #444444;\n  --sidebar-ring: #ff99cc;\n}\n\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n  --color-card: var(--card);\n  --color-card-foreground: var(--card-foreground);\n  --color-popover: var(--popover);\n  --color-popover-foreground: var(--popover-foreground);\n  --color-primary: var(--primary);\n  --color-primary-foreground: var(--primary-foreground);\n  --color-secondary: var(--secondary);\n  --color-secondary-foreground: var(--secondary-foreground);\n  --color-muted: var(--muted);\n  --color-muted-foreground: var(--muted-foreground);\n  --color-accent: var(--accent);\n  --color-accent-foreground: var(--accent-foreground);\n  --color-destructive: var(--destructive);\n  --color-destructive-foreground: var(--destructive-foreground);\n  --color-border: var(--border);\n  --color-input: var(--input);\n  --color-ring: var(--ring);\n  --color-chart-1: var(--chart-1);\n  --color-chart-2: var(--chart-2);\n  --color-chart-3: var(--chart-3);\n  --color-chart-4: var(--chart-4);\n  --color-chart-5: var(--chart-5);\n  --color-sidebar: var(--sidebar);\n  --color-sidebar-foreground: var(--sidebar-foreground);\n  --color-sidebar-primary: var(--sidebar-primary);\n  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);\n  --color-sidebar-accent: var(--sidebar-accent);\n  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);\n  --color-sidebar-border: var(--sidebar-border);\n  --color-sidebar-ring: var(--sidebar-ring);\n  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n}\n\n@layer base {\n  * {\n    @apply border-border outline-ring/50;\n  }\n  body {\n    @apply bg-background text-foreground;\n  }\n}\n"
   }
 ];
 
@@ -2676,6 +3237,34 @@ const DICTIONARIES = {
     'paste.loadApplied': '载入已应用',
     'preset.label': '内置预设',
     'preset.placeholder': '选一个预设…',
+    'gallery.title': '主题画廊',
+    'gallery.hint': '点一张卡片把它的 CSS 填进下面的输入框（不会直接生效）。左边是浅色配色，右边是深色。',
+    'master.title': '启用自定义主题',
+    'master.active': '正在使用你的主题配色。关掉可以临时看看原生外观。',
+    'master.suspended': '已暂时关闭，配色保留着。打开就恢复。',
+    'master.empty': '还没有可用的主题，先从下面的画廊挑一个或者粘贴一份。',
+    'master.on': '已重新启用主题。',
+    'master.off': '已暂时关闭主题（配色保留，随时可以打开）。',
+    'audit.title': '可读性检查（{mode}）',
+    'audit.light': '浅色',
+    'audit.dark': '深色',
+    'audit.hint': '按 WCAG 2.1 计算文字与底色的对比度：正文要 4.5:1，小字注释 3:1。数值偏低说明这套主题在某个位置看着会有点糊。',
+    'audit.allPass': '全部达标',
+    'audit.failing': '{count} 项偏低',
+    'audit.skipped': '这项主题没提供对应的颜色，沿用 Harness 默认值。',
+    'audit.pair.body': '正文',
+    'audit.pair.secondary': '次要文字',
+    'audit.pair.card': '卡片文字',
+    'audit.pair.input': '输入框',
+    'audit.pair.button': '主按钮',
+    'audit.pair.link': '链接',
+    'audit.pair.error': '错误提示',
+    'audit.pair.caption': '极小注释',
+    'share.hint': '把下面这段分享码发给别人，对方粘进上面的输入框就能得到一模一样的主题（配色 + 映射选项）。',
+    'share.copy': '复制分享码',
+    'share.copiedShort': '已复制',
+    'share.copied': '分享码已复制到剪贴板。',
+    'share.copyFailed': '浏览器不允许直接写剪贴板，请手动选中上面那段文字复制。',
     'mapping.title': '映射选项',
     'mapping.hint': '主题里的颜色会映射到 Harness 的界面令牌。这些开关控制额外接管哪些部分。',
     'mapping.borders': '接管边框颜色',
@@ -2759,6 +3348,34 @@ const DICTIONARIES = {
     'paste.loadApplied': 'Load applied',
     'preset.label': 'Built-in presets',
     'preset.placeholder': 'Choose a preset…',
+    'gallery.title': 'Theme gallery',
+    'gallery.hint': 'Click a card to load its CSS into the box below — it does not apply by itself. The left half is the light palette, the right half the dark one.',
+    'master.title': 'Use my custom theme',
+    'master.active': 'Your theme colours are live. Switch off to peek at the stock look.',
+    'master.suspended': 'Paused — your theme is kept. Switch back on to restore it.',
+    'master.empty': 'No theme yet. Pick one from the gallery below, or paste your own.',
+    'master.on': 'Theme re-enabled.',
+    'master.off': 'Theme paused (your colours are kept and one click away).',
+    'audit.title': 'Readability check ({mode})',
+    'audit.light': 'light',
+    'audit.dark': 'dark',
+    'audit.hint': 'WCAG 2.1 contrast between text and the plate behind it: 4.5:1 for body text, 3:1 for tiny captions. A low number means that spot looks washed out.',
+    'audit.allPass': 'All passing',
+    'audit.failing': '{count} below',
+    'audit.skipped': 'This theme supplies no colour for that pair, so the Harness default stays.',
+    'audit.pair.body': 'Body text',
+    'audit.pair.secondary': 'Secondary',
+    'audit.pair.card': 'Card text',
+    'audit.pair.input': 'Input',
+    'audit.pair.button': 'Primary button',
+    'audit.pair.link': 'Link',
+    'audit.pair.error': 'Error text',
+    'audit.pair.caption': 'Tiny caption',
+    'share.hint': 'Send the share code below to someone else; pasted into the box above it reproduces this exact theme — colours plus mapping options.',
+    'share.copy': 'Copy share code',
+    'share.copiedShort': 'Copied',
+    'share.copied': 'Share code copied to the clipboard.',
+    'share.copyFailed': 'The browser refused clipboard access; select the text above and copy it manually.',
     'mapping.title': 'Mapping options',
     'mapping.hint': 'Theme colours map onto Harness interface tokens. These switches decide what else the theme takes over.',
     'mapping.borders': 'Take over border colours',
@@ -2879,6 +3496,7 @@ const DICTIONARIES = {
     function loadSaved() {
       const fallback = {
         css: '', name: '', enabled: false,
+        suspended: false,
         motion: false,
         options: { ...DEFAULT_OPTIONS },
         backdrop: { ...DEFAULT_BACKDROP },
@@ -2911,6 +3529,7 @@ const DICTIONARIES = {
           css: typeof parsed.css === 'string' ? parsed.css : '',
           name: typeof parsed.name === 'string' ? parsed.name : '',
           enabled: parsed.enabled === true,
+          suspended: parsed.suspended === true,
           motion: parsed.motion === true,
           options,
           backdrop: normalizeBackdrop(parsed.backdrop).backdrop,
@@ -3119,12 +3738,168 @@ const DICTIONARIES = {
   overflow: auto;
 }
 .cctDivider { height: 0.5px; background: var(--dsw-alias-border-l1); }
+/* --- master switch ---------------------------------------------------- */
+.cctMaster {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-card-fill);
+}
+.cctMasterText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cctMasterTitle { font-size: 14px; font-weight: 500; line-height: 22px; color: var(--dsw-alias-label-primary); }
+.cctMasterHint { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+/* A real switch, not a checkbox: it is the page's primary control. */
+.cctSwitch {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-bg-layer-2);
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.16s, border-color 0.16s;
+}
+.cctSwitch[data-on='true'] {
+  background: var(--dsw-alias-button-primary-fill);
+  border-color: transparent;
+}
+.cctSwitch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 0.16s;
+}
+.cctSwitch[data-on='true']::after { transform: translateX(18px); }
+.cctSwitch:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); outline-offset: 2px; }
+/* --- preset gallery --------------------------------------------------- */
+.cctGallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+}
+.cctTile {
+  appearance: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  transition: border-color 0.16s, transform 0.16s;
+}
+.cctTile:hover { border-color: var(--dsw-alias-border-l3); transform: translateY(-1px); }
+.cctTile[data-active='true'] {
+  border-color: var(--dsw-alias-brand-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-brand-primary) inset;
+}
+.cctTile:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); outline-offset: 2px; }
+/* The preview is drawn from the preset's own colours, so it must not inherit
+   any themed token: fixed white/black here would fight the light/dark switch. */
+.cctTileSwatch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: 46px;
+}
+.cctTileHalf { display: flex; flex-direction: column; }
+.cctTileBand { flex: 1 1 auto; }
+.cctTileLabel {
+  display: block;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* --- readability audit ------------------------------------------------ */
+.cctAuditRow {
+  display: grid;
+  grid-template-columns: 88px 1fr 56px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  line-height: 18px;
+}
+.cctAuditName { color: var(--dsw-alias-label-primary); }
+.cctAuditBar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  overflow: hidden;
+}
+.cctAuditFill { height: 100%; border-radius: 999px; }
+.cctAuditScore {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  text-align: right;
+  color: var(--dsw-alias-label-secondary);
+}
+.cctAuditRow[data-verdict='fail'] .cctAuditScore { color: var(--dsw-alias-state-error-primary); }
+.cctBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary);
+}
+.cctBadge[data-tone='good'] {
+  color: var(--dsw-alias-label-on-color);
+  background: var(--dsw-alias-state-success-primary);
+  border-color: transparent;
+}
+.cctBadge[data-tone='bad'] {
+  color: var(--dsw-alias-label-on-color);
+  background: var(--dsw-alias-state-error-primary);
+  border-color: transparent;
+}
+/* --- share code ------------------------------------------------------- */
+.cctShare {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.cctShareCode {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  padding: 6px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (max-width: 640px) {
   .cctSliderRow { grid-template-columns: minmax(0, 1fr) 85px; }
   .cctSliderValue { text-align: center; }
+  .cctAuditRow { grid-template-columns: 76px 1fr 48px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cctButton { transition: none; }
+  .cctTile { transition: none; }
+  .cctSwitch, .cctSwitch::after { transition: none; }
 }
 `;
 
@@ -3733,7 +4508,10 @@ const DICTIONARIES = {
 
         const tokens = {};
         let warnings = [];
-        if (state.enabled && state.css.trim() !== '') {
+        // `suspended` is the master switch: the saved CSS stays on disk and in
+        // the box, but no token is written, so the UI falls back to DSH's own
+        // theme. Distinct from `reset`, which destroys the CSS.
+        if (state.enabled && state.suspended !== true && state.css.trim() !== '') {
           const built = prepared ?? buildOverrides(parseThemeInput(state.css), state.options);
           Object.assign(tokens, built.tokens);
           warnings = built.warnings;
@@ -3790,28 +4568,60 @@ const DICTIONARIES = {
         /** How many tokens the live layer overrides. */
         count() { return lastCount; },
         /**
+         * Which scheme the user is currently looking at.
+         *
+         * Read from the theme service's own snapshot first (authoritative, and
+         * already resolved from `preference` + the OS setting), then from the
+         * DOM marker DSH paints, so the readability audit grades the colours on
+         * screen instead of an assumed mode.
+         */
+        scheme() {
+          const theme = resolveTheme();
+          if (theme !== undefined && typeof theme.getTheme === 'function') {
+            const snapshot = theme.getTheme();
+            const declared = snapshot?.active?.colorScheme;
+            if (declared === 'dark' || declared === 'light') return declared;
+          }
+          if (typeof document !== 'undefined' && document.body !== null && document.body !== undefined
+            && typeof document.body.hasAttribute === 'function') {
+            return document.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light';
+          }
+          return 'light';
+        },
+        /**
          * Live runtime facts, shown in the settings page so a broken visual
          * result can be diagnosed without devtools.
+         *
+         * The theme block and the wallpaper block are reported separately and
+         * under distinct keys: an earlier version used one flat `enabled` for
+         * the wallpaper, which made a perfectly applied theme look switched off.
          */
         diagnose() {
           const bd = state.backdrop;
           const checked = bd.source === '' ? null : checkBackgroundUrl(bd.source, bd.kind);
           return {
-            enabled: bd.enabled,
-            glass: bd.glass,
-            sourceLength: bd.source.length,
-            sourceError: checked !== null && checked.ok === false ? checked.reason : null,
-            cssLength: buildBackdropCss(bd).length,
-            layerPresent: typeof document !== 'undefined'
-              && typeof document.getElementById === 'function'
-              && document.getElementById(BACKDROP_LAYER_ID) !== null,
-            bodyMarked: typeof document !== 'undefined' && document.body !== undefined
-              && document.body !== null && typeof document.body.getAttribute === 'function'
-              && document.body.getAttribute(BACKDROP_ATTR) === 'on',
-            glassMarked: typeof document !== 'undefined' && document.body !== undefined
-              && document.body !== null && typeof document.body.getAttribute === 'function'
-              && document.body.getAttribute(GLASS_ATTR) === 'on',
-            tokenCount: lastCount,
+            theme: {
+              cssLength: state.css.length,
+              active: lastCount > 0,
+              suspended: state.suspended === true,
+              tokenCount: lastCount,
+            },
+            wallpaper: {
+              enabled: bd.enabled,
+              glass: bd.glass,
+              sourceLength: bd.source.length,
+              sourceError: checked !== null && checked.ok === false ? checked.reason : null,
+              cssLength: buildBackdropCss(bd).length,
+              layerPresent: typeof document !== 'undefined'
+                && typeof document.getElementById === 'function'
+                && document.getElementById(BACKDROP_LAYER_ID) !== null,
+              bodyMarked: typeof document !== 'undefined' && document.body !== undefined
+                && document.body !== null && typeof document.body.getAttribute === 'function'
+                && document.body.getAttribute(BACKDROP_ATTR) === 'on',
+              glassMarked: typeof document !== 'undefined' && document.body !== undefined
+                && document.body !== null && typeof document.body.getAttribute === 'function'
+                && document.body.getAttribute(GLASS_ATTR) === 'on',
+            },
             motion: state.motion,
             streamingFadeSupported: typeof window.Highlight === 'function' && !!window.CSS?.highlights,
             backdropFilterSupported: typeof window.CSS?.supports === 'function'
@@ -3853,6 +4663,7 @@ const DICTIONARIES = {
           // Shell transparency depends on the presence of active wallpaper.
           // Sliders and valid-to-valid source changes need no token writes.
           const tokensDirty = patch.css !== undefined || patch.enabled !== undefined
+            || patch.suspended !== undefined
             || patch.options !== undefined || hasWallpaper(prev.backdrop) !== hasWallpaper(backdrop);
           if (prev.motion !== next.motion) applyMotion();
           const result = refresh(tokensDirty, prepared);
@@ -3961,11 +4772,7 @@ const DICTIONARIES = {
           });
         }, [controller, t]);
 
-        const onPreset = useCallback((event) => {
-          const id = event.target.value;
-          if (id === '') return;
-          const preset = PRESETS.find(entry => entry.id === id);
-          if (preset === undefined) return;
+        const onPickPreset = useCallback((preset) => {
           setDraft(preset.css);
           setStatus({ kind: 'ok', text: format(t('status.preset'), { name: preset.label }) });
         }, [t]);
@@ -4144,7 +4951,141 @@ const DICTIONARIES = {
           return describeOverrides(detail.tokens);
         }, [detail]);
 
+        // --- readability audit --------------------------------------------
+        // Grade the scheme the user is actually looking at, resolved from the
+        // theme service rather than assumed. Re-runs on every state change so
+        // flipping light/dark in DSH re-scores without a reload.
+        const [scheme, setScheme] = useState(() => controller.scheme());
+        useEffect(() => {
+          const sync = () => setScheme(controller.scheme());
+          sync();
+          if (typeof MutationObserver !== 'function' || typeof document === 'undefined') return undefined;
+          const observer = new MutationObserver(sync);
+          observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] });
+          return () => observer.disconnect();
+        }, [controller]);
+
+        const audit = useMemo(() => {
+          if (detail === null) return null;
+          return { mode: scheme, ...auditContrast(detail.tokens, scheme) };
+        }, [detail, scheme, state]);
+
+        // --- preset gallery -----------------------------------------------
+        // Each tile paints itself with the preset's own colours, so the
+        // preview is honest without applying anything.
+        const tiles = useMemo(() => PRESETS.map((preset) => {
+          const parsed = parseThemeInput(preset.css);
+          const palette = paletteOf(parsed);
+          return { preset, palette };
+        }), []);
+
+        const activeId = useMemo(() => {
+          const current = (applied?.css ?? draft).trim();
+          if (current === '') return '';
+          const hit = PRESETS.find(entry => entry.css.trim() === current);
+          return hit === undefined ? '' : hit.id;
+        }, [applied, draft]);
+
+        // --- share code ---------------------------------------------------
+        const shareCode = useMemo(() => {
+          const css = (applied?.css ?? '').trim();
+          if (css === '') return '';
+          return encodeShareCode({
+            css,
+            name: applied?.name ?? '',
+            options: applied?.options ?? options,
+          });
+        }, [applied, options]);
+
+        const [copied, setCopied] = useState(null);
+        const onCopyShare = useCallback(() => {
+          if (shareCode === '') return;
+          const done = () => {
+            setCopied('ok');
+            setStatus({ kind: 'ok', text: t('share.copied') });
+          };
+          const failed = () => setStatus({ kind: 'err', text: t('share.copyFailed') });
+          const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+          if (clipboard !== undefined && clipboard !== null && typeof clipboard.writeText === 'function') {
+            try {
+              const pending = clipboard.writeText(shareCode);
+              if (pending !== undefined && typeof pending.then === 'function') pending.then(done, failed);
+              else done();
+              return;
+            } catch { /* fall through to the manual path */ }
+          }
+          // No clipboard permission: leave the code selectable instead.
+          failed();
+        }, [shareCode, t]);
+
+        /** Master switch: suspend the layer without touching the saved CSS. */
+        const onToggleTheme = useCallback(() => {
+          const result = controller.update({ suspended: !(controller.get().suspended === true) });
+          setStatus(result.saveError === null
+            ? { kind: 'ok', text: controller.get().suspended === true ? t('master.off') : t('master.on') }
+            : { kind: 'err', text: `${t('status.saveFailed')}: ${result.saveError}` });
+        }, [controller, t]);
+
         return h('div', { className: 'cctRoot' }, [
+          // ---- master switch --------------------------------------------
+          // Sits first because it is the answer to "turn this thing off for a
+          // moment", which previously required Reset and destroyed the CSS.
+          h('div', { className: 'cctMaster', key: 'master' }, [
+            h('div', { className: 'cctMasterText', key: 'text' }, [
+              h('div', { className: 'cctMasterTitle', key: 't' }, t('master.title')),
+              h('div', { className: 'cctMasterHint', key: 'h' }, applied === null
+                ? t('master.empty')
+                : (state.suspended === true ? t('master.suspended') : t('master.active'))),
+            ]),
+            h('button', {
+              key: 'switch',
+              type: 'button',
+              className: 'cctSwitch',
+              role: 'switch',
+              'aria-checked': applied !== null && state.suspended !== true,
+              'aria-label': t('master.title'),
+              'data-on': applied !== null && state.suspended !== true ? 'true' : 'false',
+              disabled: applied === null,
+              onClick: onToggleTheme,
+            }),
+          ]),
+
+          // ---- preset gallery -------------------------------------------
+          h('div', { className: 'cctCard', key: 'gallery' }, [
+            h('div', { className: 'cctTitle', key: 'title' }, t('gallery.title')),
+            h('div', { className: 'cctHint', key: 'hint' }, t('gallery.hint')),
+            h('div', { className: 'cctGallery', key: 'grid' }, tiles.map(({ preset, palette }) => h('button', {
+              key: preset.id,
+              type: 'button',
+              className: 'cctTile',
+              'data-preset': preset.id,
+              'data-active': activeId === preset.id ? 'true' : 'false',
+              'aria-label': preset.label,
+              title: preset.label,
+              onClick: () => onPickPreset(preset),
+            }, [
+              h('span', { key: 'sw', className: 'cctTileSwatch' }, [
+                // Light half, then dark half: the same four roles in each
+                // scheme, so the tile shows both palettes at once.
+                h('span', { key: 'l', className: 'cctTileHalf' }, (palette.light.length === 0
+                  ? ['transparent']
+                  : palette.light).map((colour, index) => h('span', {
+                  key: `l${index}`,
+                  className: 'cctTileBand',
+                  style: { background: colour },
+                }))),
+                h('span', { key: 'd', className: 'cctTileHalf' }, (palette.dark.length === 0
+                  ? ['transparent']
+                  : palette.dark).map((colour, index) => h('span', {
+                  key: `d${index}`,
+                  className: 'cctTileBand',
+                  style: { background: colour },
+                }))),
+              ]),
+              h('span', { key: 'label', className: 'cctTileLabel' }, preset.label),
+            ]))),
+          ]),
+
           h('div', { className: 'cctCard', key: 'intro' }, [
             h('div', { className: 'cctTitle', key: 'title' }, t('intro.title')),
             h('div', { className: 'cctHint', key: 'hint' }, [
@@ -4325,17 +5266,6 @@ const DICTIONARIES = {
                 onClick: () => setShowDetail(value => !value),
               }, showDetail ? t('paste.hideDetail') : format(t('paste.showDetail'), { count: overrideRows.length })),
               h('span', { key: 'spacer', className: 'cctGrow' }),
-              h('select', {
-                key: 'preset',
-                className: 'cctSelect',
-                'data-role': 'preset',
-                value: '',
-                onChange: onPreset,
-                'aria-label': t('preset.label'),
-              }, [
-                h('option', { key: '', value: '' }, t('preset.placeholder')),
-                ...PRESETS.map(entry => h('option', { key: entry.id, value: entry.id }, entry.label)),
-              ]),
               h('button', {
                 key: 'load',
                 type: 'button',
@@ -4348,6 +5278,23 @@ const DICTIONARIES = {
               key: 'status',
               className: `cctStatus ${status.kind === 'ok' ? 'cctStatusOk' : 'cctStatusErr'}`,
             }, status.text),
+
+            // ---- share code ------------------------------------------
+            // A share code carries the CSS *and* the mapping options, so a
+            // theme can be handed to someone else and look the same. The CSS
+            // box alone could not do that.
+            shareCode === '' ? null : h('div', { key: 'share' }, [
+              h('div', { className: 'cctDivider', key: 'd' }),
+              h('div', { className: 'cctHint', key: 'h' }, t('share.hint')),
+              h('div', { className: 'cctShare', key: 'row' }, [
+                h('code', { key: 'code', className: 'cctShareCode', title: shareCode },
+                  `${shareCode.slice(0, 48)}…`),
+                h('button', {
+                  key: 'copy', type: 'button', className: 'cctButton',
+                  onClick: onCopyShare,
+                }, copied === 'ok' ? t('share.copiedShort') : t('share.copy')),
+              ]),
+            ]),
           ]),
 
           h('div', { className: 'cctCard', key: 'mapping' }, [
@@ -4409,6 +5356,55 @@ const DICTIONARIES = {
                 t('mapping.companion'),
               ]),
             ]),
+          ]),
+
+          // ---- readability audit ----------------------------------------
+          // Measures the tokens this plugin actually produced, in the scheme
+          // the user is looking at, against the WCAG 2.1 floor for each pair.
+          audit === null || audit.checked === 0 ? null : h('div', { className: 'cctCard', key: 'audit' }, [
+            h('div', { className: 'cctRow', key: 'head' }, [
+              h('div', { className: 'cctTitle cctGrow', key: 't' }, format(t('audit.title'), {
+                mode: audit.mode === 'dark' ? t('audit.dark') : t('audit.light'),
+              })),
+              h('span', {
+                key: 'badge',
+                className: 'cctBadge',
+                'data-tone': audit.failing === 0 ? 'good' : 'bad',
+              }, audit.failing === 0
+                ? t('audit.allPass')
+                : format(t('audit.failing'), { count: audit.failing })),
+            ]),
+            h('div', { className: 'cctHint', key: 'hint' }, t('audit.hint')),
+            ...audit.rows.map(row => h('div', {
+              key: row.id,
+              className: 'cctAuditRow',
+              'data-verdict': row.verdict,
+              title: row.ratio === null
+                ? t('audit.skipped')
+                : `${row.id}: ${row.ratio}:1 (WCAG AA needs ${row.min}:1)`,
+            }, [
+              h('span', { key: 'n', className: 'cctAuditName' }, t(`audit.pair.${row.id}`)),
+              h('span', { key: 'bar', className: 'cctAuditBar' }, [
+                h('span', {
+                  key: 'fill',
+                  className: 'cctAuditFill',
+                  style: {
+                    width: `${Math.min(100, row.ratio === null ? 0 : (row.ratio / 12) * 100)}%`,
+                    // Green past the floor, amber just under it, red when the
+                    // text is genuinely hard to read at that size.
+                    background: row.ratio === null
+                      ? 'transparent'
+                      : (row.verdict === 'fail'
+                        ? (row.ratio >= row.min - 0.8
+                          ? 'var(--dsw-alias-state-warn-primary)'
+                          : 'var(--dsw-alias-state-error-primary)')
+                        : 'var(--dsw-alias-state-success-primary)'),
+                  },
+                }),
+              ]),
+              h('span', { key: 'v', className: 'cctAuditScore' },
+                row.ratio === null ? '—' : `${row.ratio.toFixed(1)}:1`),
+            ])),
           ]),
 
           swatches.length === 0 ? null : h('div', { className: 'cctCard', key: 'preview' }, [
