@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.7.1] - 2026-12-06
+
+### Fixed
+
+- Delete and restore imported conversations whose session IDs are bare UUIDs.
+
 ## [1.7.0] - 2026-12-06
 
 ### Added

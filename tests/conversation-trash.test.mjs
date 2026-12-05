@@ -8,13 +8,13 @@ import { conversationTrashRoute, createConversationTrash } from '../conversation
 const id = 'session-example';
 const createdAt = '2026-06-01T10:00:00.000Z';
 
-async function makeFixture(t) {
+async function makeFixture(t, sessionId = id) {
   const home = await mkdtemp(join(tmpdir(), 'custom-theme-trash-test-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   const root = join(home, 'sessions');
-  const source = join(root, 'one-project', id);
+  const source = join(root, 'one-project', sessionId);
   const artifact = join(source, 'current.jsonl');
-  const moved = join(home, 'sessions.custom-theme-trash', id, 'session', 'current.jsonl');
+  const moved = join(home, 'sessions.custom-theme-trash', sessionId, 'session', 'current.jsonl');
   const projectFile = join(home, 'project-notes.txt');
   await mkdir(source, { recursive: true });
   await writeFile(artifact, 'saved conversation');
@@ -29,10 +29,10 @@ async function makeFixture(t) {
       return { header: { createdAt }, location: { path: artifact, kind: 'jsonl' }, revision: 'original' };
     },
     async list() {
-      return state.dependent ? [{ header: { isSeeded: true, parentSession: id } }] : [];
+      return state.dependent ? [{ header: { isSeeded: true, parentSession: sessionId } }] : [];
     },
     async open(target, access) {
-      assert.equal(target, id);
+      assert.equal(target, sessionId);
       assert.equal(access, 'write');
       assert.equal(state.lease, false);
       state.lease = true;
@@ -81,6 +81,17 @@ test('defers an attached session, with a retry after the session is released', a
   state.live = false;
   assert.equal((await makeService().list())[0].moved, true);
   assert.equal(await readFile(moved, 'utf8'), 'saved conversation');
+});
+
+test('accepts older imported sessions stored with a bare UUID and rejects path segments', async t => {
+  const imported = '9c3af882-3c8b-4e30-a013-18c77f2b68a4';
+  const { service, artifact, moved } = await makeFixture(t, imported);
+  assert.throws(() => service.queue('../one-project', 'Invalid'), { code: 'invalid' });
+  assert.deepEqual(await service.queue(imported, 'Imported'), { moved: true });
+  assert.equal((await service.list())[0].id, imported);
+  assert.equal(await readFile(moved, 'utf8'), 'saved conversation');
+  await service.restore(imported);
+  assert.equal(await readFile(artifact, 'utf8'), 'saved conversation');
 });
 
 test('refuses active work and refuses to strand a fork that depends on the source', async t => {

@@ -2,7 +2,7 @@ import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rmdir, unlink }
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const CONVERSATION_TRASH_PATH = '/api/custom-theme/conversation-trash';
-const SESSION_ID = /^session-[a-z0-9][a-z0-9_-]{0,105}$/i;
+const SESSION_ID = /^(?:session-[a-z0-9][a-z0-9_-]{0,105}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 const PROJECT_DIR = /^[^<>:"/\\|?*\x00-\x1f]+$/;
 
 class TrashError extends Error {
