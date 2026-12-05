@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { reasoningAppearance, reasoningView } from '../src/reasoning.js';
 
 import {
   parseThemeCss, parseThemeJson, parseThemeInput, buildOverrides,
@@ -34,6 +35,60 @@ const read = (path) => readFile(join(root, path), 'utf8');
 
 /** Read one of the shipped test fixtures. */
 const fixture = async (name) => read(join('tests', 'fixtures', name));
+
+test('reasoning stops use the exact provider and model catalog, including model-specific defaults', () => {
+  const selection = { provider: 'primary', model: 'chat' };
+  const levels = [{ id: 'brief', name: '简略' }, { id: 'research', name: '深入' }];
+  const groups = [
+    { id: 'primary', models: [
+      { id: 'chat', reasoning: { efforts: levels } },
+      { id: 'plain' },
+      { id: 'always', reasoning: { efforts: [levels[1]], defaultEffort: 'research' } },
+    ] },
+    { id: 'other', models: [
+      { id: 'chat', reasoning: { efforts: [{ id: 'off', name: '关闭' }, ...levels], defaultEffort: 'brief' } },
+    ] },
+  ];
+  const snapshot = { current: selection, groups, routable: true, pending: null };
+  const t = () => '随供应商';
+  const primary = reasoningView(snapshot, t);
+  assert.deepEqual(primary.choices.map(({ id, label }) => [id, label]), [
+    [undefined, '随供应商'], ['brief', '简略'], ['research', '深入'],
+  ]);
+  assert.equal(primary.selected, 0);
+  const other = reasoningView({ ...snapshot, current: { ...selection, provider: 'other' } }, t);
+  assert.deepEqual(other.choices.map(choice => choice.id), ['off', 'brief', 'research']);
+  assert.equal(other.selected, 1);
+  assert.notEqual(primary.key, other.key);
+  for (const model of ['plain', 'always', 'missing']) {
+    assert.equal(reasoningView({ ...snapshot, current: { ...selection, model } }, t), null);
+  }
+  assert.equal(reasoningView({ ...snapshot, routable: false }, t), null);
+});
+
+test('reasoning color follows the model order and sparkles only at the confirmed top level', () => {
+  const levels = ['off', 'brief', 'research'].map(id => ({ id, name: id }));
+  const selection = { provider: 'p', model: 'm' };
+  const snapshot = {
+    groups: [{ id: 'p', models: [{ id: 'm', reasoning: { efforts: levels } }] }],
+    routable: true,
+    pending: null,
+  };
+  const getView = (effort, pending = null) => reasoningView({
+    ...snapshot, current: { ...selection, reasoningEffort: effort }, pending,
+  }, key => key);
+  assert.deepEqual([undefined, 'off', 'brief', 'research'].map(effort => {
+    const { depth, animate } = reasoningAppearance(getView(effort), null, false);
+    return [depth, animate];
+  }), [[0, false], [0, false], [0.5, false], [1, true]]);
+  assert.deepEqual(reasoningAppearance(getView('brief'), 0.94, false), {
+    position: 0.94, index: 3, hasPosition: true, depth: 1, animate: false,
+  });
+  const pending = { ...selection, reasoningEffort: 'research' };
+  assert.equal(reasoningAppearance(getView('brief', pending), null, true).animate, false);
+  assert.equal(reasoningAppearance(getView('research'), 1, false).animate, false);
+  assert.equal(reasoningAppearance(getView('removed'), null, false).hasPosition, false);
+});
 
 // ---------------------------------------------------------------------------
 // Parsing
@@ -1059,11 +1114,12 @@ test('client.js is up to date with src/ (read-only in-memory rebuild)', async ()
   // the assertion trivially true under `npm run check`. Everything below is
   // read-only: read the sources, replay the inlining/placeholder logic in
   // memory, then compare with the shipped artifact byte for byte.
-  const [template, core, backdrop, shader, presets, dictionaries, shipped] = await Promise.all([
+  const [template, core, backdrop, shader, reasoning, presets, dictionaries, shipped] = await Promise.all([
     read('src/client.template.js'),
     read('src/core.js'),
     read('src/backdrop.js'),
     read('src/shader.js'),
+    read('src/reasoning.js'),
     read('src/presets.json'),
     read('src/dictionaries.js'),
     read('client.js'),
@@ -1084,6 +1140,7 @@ test('client.js is up to date with src/ (read-only in-memory rebuild)', async ()
     '/*__CORE__*/': () => inlineCore(core),
     '/*__BACKDROP__*/': () => inlineCore(backdrop),
     '/*__SHADER__*/': () => inlineCore(shader),
+    '/*__REASONING__*/': () => inlineCore(reasoning),
     '/*__PRESETS__*/': () => `const PRESETS = ${presets.trim()};`,
     '/*__DICTIONARIES__*/': () => inlineDictionaries(dictionaries),
   };

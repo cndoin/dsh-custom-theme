@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.6.0-preview.1]
+
+### Added
+
+- A square-handle reasoning slider in the composer's model menu. Its choices
+  come from the active provider and model, and dragging applies a level to the
+  current session on release.
+- Theme-aware colors strengthen with higher effort. A looping light sweep and
+  square-handle pulse run at the confirmed top level and respect reduced motion.
+
 ## [1.5.3] - 2026-12-01
 
 ### Fixed

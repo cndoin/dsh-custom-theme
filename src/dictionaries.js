@@ -8,6 +8,9 @@
 const DICTIONARIES = {
   zh: {
     nav: '自定义主题',
+    'reasoning.label': '思考程度',
+    'reasoning.default': '随供应商',
+    'reasoning.error': '思考程度未能应用，请再试一次。',
     'intro.title': '从 tweakcn 导入主题',
     'intro.hint1': '在',
     'intro.hint2': '挑选或调好一套主题，点「复制主题 / Copy theme」把 CSS 粘贴到下面即可。',
@@ -134,6 +137,9 @@ const DICTIONARIES = {
   },
   en: {
     nav: 'Custom theme',
+    'reasoning.label': 'Reasoning effort',
+    'reasoning.default': 'Provider default',
+    'reasoning.error': 'Could not apply the reasoning effort. Try again.',
     'intro.title': 'Import a theme from tweakcn',
     'intro.hint1': 'Pick or tune a theme on',
     'intro.hint2': 'then click “Copy theme” and paste the CSS below.',

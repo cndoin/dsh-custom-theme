@@ -27,6 +27,7 @@ Apple-style liquid-glass composer with a pointer-following specular highlight.
 | **Wallpaper, three ways** | Procedural **live scenes** (pure CSS, no assets, no network), an image URL or local file, or a looping video — with `blur` / `dim` / `tint` sliders. |
 | **Liquid glass** | Frosted composer with a white specular highlight that follows the pointer. The element itself never scales or transforms. |
 | **Interaction effects** | Optional fade-in for new reply text, button feedback and glass that stays visible while typing. |
+| **Reasoning effort** | Drag the slider in the composer's model menu and release to apply a level to the current session. Levels and labels come from the active model. The color gets stronger with higher levels, and only the highest level sparkles. The slider is hidden when there is no choice. To use the keyboard, focus Reasoning effort, press Enter, then use the arrow keys. |
 | **Offline, no telemetry** | Everything runs in the renderer. No network requests, no analytics, no account. |
 
 ### Streaming and interaction effects
