@@ -45,6 +45,7 @@ window.__ModuleLoader__.load({
     /*__SHADER__*/
 
     /*__REASONING__*/
+    /*__CONVERSATIONS__*/
 
     // ---------------------------------------------------------------------
     // Built-in presets (copied from tweakcn, oklch export shape).
@@ -2472,7 +2473,7 @@ window.__ModuleLoader__.load({
         const tag = document.createElement('style');
         tag.dataset.plugin = PLUGIN_ID;
         tag.dataset.pluginCss = `${PLUGIN_ID}/section`;
-        tag.textContent = CSS + REASONING_CSS;
+        tag.textContent = CSS + REASONING_CSS + CONVERSATION_MANAGEMENT_CSS;
         document.head.appendChild(tag);
         return () => tag.remove();
       }, 'custom-theme: section stylesheet');
@@ -2512,7 +2513,10 @@ window.__ModuleLoader__.load({
 
 
       const Section = makeSection(t, controller);
-      if (typeof ctx.inject === 'function') registerReasoningSlider(ctx, t, controller);
+      if (typeof ctx.inject === 'function') {
+        registerReasoningSlider(ctx, t, controller);
+        registerConversationManagement(ctx, t, require);
+      }
       // `inject` runs per render, so the page follows a language switch without
       // re-registering the slot.
       ctx.slots.inject('settings.section', function* registerSection() {

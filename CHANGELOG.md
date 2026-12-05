@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.7.0] - 2026-12-06
+
+### Added
+
+- Delete chats from the sidebar menu. Closed chat records move to recoverable
+  trash. Attached chats are archived and can be moved after they are released.
+  Running work and dependent forks block deletion.
+- Restore chats and remove workspace registrations in **Chats and workspaces**.
+  Workspace removal keeps project files and conversations.
+
 ## [1.6.0] - 2026-12-05
 
 ### Added

@@ -35,6 +35,14 @@ It starts on. The built-in effort menu stays available.
 The blue-to-violet track and starfield are adapted from
 [Bai-2008/dsh-better-panel](https://github.com/Bai-2008/dsh-better-panel) (MIT).
 
+### Delete chats and remove workspaces
+
+- In a sidebar chat's **⋯** menu, choose **Delete chat…** to move a closed chat
+  to recoverable trash. Attached chats are hidden while they wait to be moved.
+  Chats with running work or a dependent fork are kept.
+- Open **Settings → Chats and workspaces** to restore chats or remove a
+  workspace registration. The workspace's files and chats are kept.
+
 ### Streaming and interaction effects
 
 Enable **Streaming and interaction effects** in the plugin settings. Newly committed
