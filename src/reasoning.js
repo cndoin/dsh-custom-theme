@@ -1,144 +1,137 @@
+// Slider visuals adapted from Bai-2008/dsh-better-panel (MIT).
+// See LICENSE for the upstream copyright notices.
+const EFFORT_TRACK_INSET = 10;
 const REASONING_CSS = `
 .cctEffort {
-  --effort-accent: var(--dsw-alias-brand-primary, Highlight);
+  --effort-blue: #4d93f8;
+  --effort-violet: #9333ea;
   --effort-ink: var(--dsw-alias-label-primary, CanvasText);
-  margin: 6px 4px 2px;
-  padding: 7px 6px 0;
-  border-top: 1px solid var(--dsw-alias-border-l2, GrayText);
+  --effort-text-blue: #235daa;
+  --effort-text-violet: #6633a8;
+  margin: 6px 4px 4px;
+  padding: 9px 10px 3px;
+  border: 1px solid color-mix(in srgb, var(--effort-violet) 27%, transparent);
+  border-radius: 12px;
   color: var(--effort-ink);
+  background: color-mix(in srgb, var(--effort-ink) 6%, transparent);
+}
+body[data-ds-dark-theme] .cctEffort {
+  --effort-text-blue: #78b2ff;
+  --effort-text-violet: #bd9bff;
 }
 .cctEffortHeader {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  width: 100%; padding: 2px 0; border: 0; background: transparent;
-  text-align: start; color: inherit; font: inherit; font-size: 12px;
+  width: 100%; padding: 0 1px; border: 0; background: transparent;
+  text-align: start; color: inherit; font: inherit; font-size: 13px;
   cursor: pointer;
 }
 .cctEffortHeader:focus-visible,
 .cctEffortRail:has(.cctEffortRange:focus-visible):not(:has(.cctEffortThumb)) {
-  outline: 2px solid var(--effort-accent); outline-offset: 1px; border-radius: 5px;
+  outline: 2px solid var(--effort-text-blue); outline-offset: 2px; border-radius: 5px;
 }
 .cctEffort:not([data-dragging="true"]) .cctEffortRail:has(.cctEffortRange:focus-visible) .cctEffortThumb {
-  outline: 1px solid var(--effort-accent); outline-offset: 3px;
+  outline: 2px solid var(--effort-text-blue); outline-offset: 2px;
 }
 .cctEffortValue {
   min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--dsw-alias-label-secondary, var(--effort-ink)); font-weight: 600;
 }
-.cctEffort[data-max="true"] .cctEffortValue {
-  color: color-mix(in srgb, var(--effort-accent) 61%, var(--effort-ink));
+.cctEffort[data-colored="true"] .cctEffortValue {
+  color: color-mix(in srgb, var(--effort-text-blue), var(--effort-text-violet) var(--effort-depth));
 }
-.cctEffortRail { position: relative; height: 34px; }
+.cctEffortRail { position: relative; height: 40px; }
 .cctEffortVisual {
-  --effort-neutral: color-mix(in srgb, var(--effort-ink) 32%, transparent);
-  --effort-tone: color-mix(in srgb, var(--effort-neutral), var(--effort-accent) var(--effort-depth));
-  position: absolute; inset: 0 8px;
+  --effort-offset: calc(${EFFORT_TRACK_INSET}px + (100% - ${2 * EFFORT_TRACK_INSET}px) * var(--effort-position));
+  --effort-tone: color-mix(in srgb, var(--effort-blue), var(--effort-violet) var(--effort-depth));
+  position: absolute; inset: 0 4px;
   pointer-events: none;
 }
 .cctEffortTrack {
-  position: absolute; inset: 50% 0 auto; height: 12px;
+  position: absolute; inset: 50% 0 auto; height: 20px;
   overflow: hidden; transform: translateY(-50%);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--effort-ink) 12%, transparent);
-  box-shadow: inset 0 1px color-mix(in srgb, var(--effort-ink) 12%, transparent);
+  border-radius: 999px; corner-shape: round;
+  background: color-mix(in srgb, var(--effort-ink) 11%, transparent);
 }
 .cctEffortFill {
-  position: absolute; inset: 0;
-  clip-path: inset(0 calc(100% - var(--effort-position)) 0 0);
-  background-color: var(--effort-tone);
-  background-image: linear-gradient(180deg, #fff2, transparent 48%, #0003);
+  position: absolute; inset: 0 auto 0 0; width: var(--effort-offset);
+  background: linear-gradient(90deg, var(--effort-blue), var(--effort-tone));
 }
+.cctEffort[data-max="true"] .cctEffortFill {
+  width: 100%;
+  background: linear-gradient(90deg, #3789f5, #6964fb 48%, #ad49ea);
+}
+.cctEffort[data-colored="false"] .cctEffortFill { display: none; }
+.cctEffortStars, .cctEffortSweep { position: absolute; inset: 0; }
 .cctEffortSweep {
-  position: absolute; inset: 0 auto 0 0; width: 42%;
-  background: linear-gradient(96deg, transparent 3%, #fff4 42%, #fff 86%, #fff0);
-  mix-blend-mode: screen;
+  background: linear-gradient(100deg, transparent 24%, #fff5 54%, transparent 83%);
   opacity: 0;
 }
-.cctEffortSpark {
-  position: absolute; top: 0; left: 0; width: var(--effort-spark-size);
-  height: var(--effort-spark-size);
-  opacity: 0; background: white;
+.cctEffortSpark { position: absolute; inset-inline: 0; height: 3px; opacity: 0; }
+.cctEffortSpark::after {
+  content: ""; position: absolute; left: 100%; top: 0; width: 3px; height: 3px;
+  transform: translateX(-50%) scale(var(--effort-brightness));
+  border-radius: 50%; corner-shape: round;
+  background: #fff; box-shadow: 0 0 4px #ede0ffdc;
+  opacity: var(--effort-brightness);
 }
 .cctEffortStop {
-  position: absolute; top: calc(50% + 10px);
-  width: 1px; height: 4px; border-radius: 1px; transform: translateX(-50%);
-  background: color-mix(in srgb, var(--effort-ink) 35%, transparent);
+  position: absolute; top: 50%; width: 3px; height: 3px;
+  transform: translate(-50%, -50%); border-radius: 50%; corner-shape: round;
+  background: color-mix(in srgb, var(--effort-ink) 38%, transparent);
 }
-.cctEffortStop[data-active="true"] {
-  width: 4px; background: var(--effort-tone);
-}
+.cctEffortStop[data-filled="true"] { background: #ffffff94; }
+.cctEffort[data-max="true"] .cctEffortStop { visibility: hidden; }
 .cctEffortThumb {
-  position: absolute; top: 50%; left: var(--effort-position);
-  width: 16px; height: 16px; box-sizing: border-box;
-  transform: translate(-50%, -50%);
-  border: 2px solid color-mix(in srgb, white 90%, var(--effort-tone));
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--effort-tone) 59%, var(--dsw-specific-input-major, Canvas));
-  box-shadow: inset 0 0 0 1px #fff3,
-    0 0 0 1px color-mix(in srgb, var(--effort-tone) 75%, var(--effort-ink)), 0 1px 4px #0004;
+  position: absolute; top: 50%; left: var(--effort-offset);
+  width: 26px; height: 26px; box-sizing: border-box;
+  transform: translate(-50%, -50%); border-radius: 50%; corner-shape: round;
+  background: #fff;
+  box-shadow: 0 1px 4px #0003, 0 0 0 1px #0001;
 }
 .cctEffortRange {
   position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box;
   margin: 0; appearance: none; background: transparent; outline: none;
   cursor: grab; touch-action: none;
 }
-.cctEffortRange::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; }
-.cctEffortRange::-moz-range-thumb { width: 16px; height: 16px; border: 0; background: transparent; }
+.cctEffortRange::-webkit-slider-thumb { appearance: none; width: 26px; height: 26px; }
+.cctEffortRange::-moz-range-thumb { width: 26px; height: 26px; border: 0; background: transparent; }
 .cctEffort[data-dragging="true"] .cctEffortRange { cursor: grabbing; }
 .cctEffortRange[aria-disabled="true"], .cctEffortHeader:disabled { cursor: default; }
 @media (prefers-reduced-motion: no-preference) {
-  .cctEffortSweep {
-    animation: cctEffortFlow 2200ms cubic-bezier(.35, .05, .45, 1) infinite;
+  .cctEffortSweep { animation: cctEffortNebula 2400ms linear infinite; opacity: 1; }
+  .cctEffortSpark { animation: cctEffortStarDrift linear infinite; }
+  @keyframes cctEffortNebula {
+    from { transform: translateX(100%); }
+    to { transform: translateX(-100%); }
   }
-  .cctEffortSpark {
-    animation: cctEffortShimmer 2200ms ease-out infinite;
-    animation-delay: var(--effort-spark-delay);
-  }
-  .cctEffort[data-max="true"] .cctEffortThumb::before,
-  .cctEffort[data-max="true"] .cctEffortThumb::after {
-    content: ""; position: absolute; border-radius: 2px; opacity: 0;
-  }
-  .cctEffort[data-max="true"] .cctEffortThumb::before {
-    inset: 1px; background: white;
-    animation: cctEffortCharge 2200ms ease-out infinite;
-  }
-  .cctEffort[data-max="true"] .cctEffortThumb::after {
-    inset: -3px; border: 1px solid var(--effort-tone);
-    box-shadow: 0 0 7px var(--effort-tone);
-    animation: cctEffortRadiate 2200ms ease-out infinite;
-  }
-  @keyframes cctEffortFlow {
-    0% { opacity: 0; transform: translateX(-105%); }
-    12% { opacity: .95; }
-    58% { opacity: .85; }
-    76%, 100% { opacity: 0; transform: translateX(255%); }
-  }
-  @keyframes cctEffortShimmer {
-    0%, 12% { opacity: 0; transform: translateX(0) scale(.4); }
-    22% { opacity: .95; transform: translateX(3px) scale(1); }
-    40%, 100% { opacity: 0; transform: translate(12px, var(--effort-spark-drift)) scale(.6); }
-  }
-  @keyframes cctEffortCharge {
-    0%, 49%, 88%, 100% { opacity: 0; }
-    64% { opacity: .86; }
-  }
-  @keyframes cctEffortRadiate {
-    0%, 54% { opacity: 0; transform: scale(.82); }
-    63% { opacity: .8; transform: scale(1.08); }
-    90%, 100% { opacity: 0; transform: scale(1.68); }
+  @keyframes cctEffortStarDrift {
+    0% { transform: translate3d(0,0,0); opacity: 0; }
+    6%, 94% { opacity: 1; }
+    100% { transform: translate3d(-100%,0,0); opacity: 0; }
   }
 }
 @media (forced-colors: active) {
   .cctEffortTrack, .cctEffortStop { forced-color-adjust: none; background: GrayText; }
-  .cctEffortFill, .cctEffortThumb, .cctEffortStop[data-active="true"] {
+  .cctEffortFill, .cctEffortThumb, .cctEffortStop[data-filled="true"] {
     forced-color-adjust: none; background: Highlight;
   }
-  .cctEffortThumb { border-color: Canvas; outline: 1px solid CanvasText; }
-  .cctEffortSweep, .cctEffortSpark, .cctEffortThumb::before, .cctEffortThumb::after { display: none; }
+  .cctEffortThumb { outline: 1px solid CanvasText; }
+  .cctEffortStars, .cctEffortSweep { display: none; }
 }
 `;
 
-const EFFORT_SPARKS = [[7, 54], [13, 26], [21, 68], [27, 38], [35, 16], [41, 62],
-  [48, 36], [54, 71], [60, 20], [66, 52], [73, 34], [80, 65], [88, 25], [95, 57]];
+// Distribute the upstream starfield over different heights, phases and speeds.
+const EFFORT_STARS = Array.from({ length: 22 }, (_, index) => {
+  const step = index + 1;
+  const phase = (step * 0.6180339887498949) % 1;
+  const height = 14 + ((step * 13) % 23) / 22 * 62;
+  const duration = 1.5 * (0.92 + ((step * 17) % 23) / 22 * 0.16);
+  const brightness = 0.5 + ((step * 7) % 23) / 44;
+  return {
+    top: `${height}%`, animationDuration: `${duration}s`,
+    animationDelay: `${-phase * duration}s`, '--effort-brightness': brightness,
+  };
+});
 
 export function reasoningView(state, t) {
   const { current } = state;
@@ -192,6 +185,8 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
   const max = choices.length - 1;
   const { position, index, hasPosition, depth, animate } = reasoningAppearance(view, preview, locked);
   const label = hasPosition ? choices[index].label : view.current.reasoningEffort;
+  const effortId = choices[index].id;
+  const colored = hasPosition && effortId !== undefined && !/^(?:off|none)$/i.test(effortId);
 
   async function commit(nextIndex, startedAt = selected) {
     const latest = directory.store.getSnapshot();
@@ -216,7 +211,8 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
 
   function pointerPosition(event) {
     const rect = event.currentTarget.getBoundingClientRect();
-    return Math.min(1, Math.max(0, (event.clientX - rect.left - 8) / Math.max(1, rect.width - 16)));
+    const inset = EFFORT_TRACK_INSET + 4;
+    return Math.min(1, Math.max(0, (event.clientX - rect.left - inset) / Math.max(1, rect.width - 2 * inset)));
   }
 
   function cancelGesture() {
@@ -224,7 +220,10 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
     setPreview(null);
   }
 
-  return h('div', { className: 'cctEffort', 'data-dragging': preview !== null, 'data-max': animate },
+  return h('div', {
+    className: 'cctEffort', 'data-dragging': preview !== null, 'data-max': animate,
+    'data-colored': colored, style: { '--effort-depth': `${depth * 100}%` },
+  },
     h('button', {
       type: 'button', role: 'menuitem', className: 'cctEffortHeader', disabled: locked,
       onClick: () => range.current?.focus(),
@@ -234,24 +233,22 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
     h('div', { className: 'cctEffortRail', dir: 'ltr' },
       h('div', {
         className: 'cctEffortVisual', 'aria-hidden': true,
-        style: { '--effort-position': `${position * 100}%`, '--effort-depth': `${depth * 100}%` },
+        style: { '--effort-position': position },
       },
       h('div', { className: 'cctEffortTrack' },
         h('div', { className: 'cctEffortFill' },
           animate && h('span', { className: 'cctEffortSweep' }),
-          animate && EFFORT_SPARKS.map(([x, y], spark) => h('span', {
-            key: x, className: 'cctEffortSpark',
-            style: {
-              left: `${x}%`, top: `${y}%`,
-              '--effort-spark-delay': `${x * 10 + (spark % 3) * 30 - 250}ms`,
-              '--effort-spark-size': spark % 4 === 0 ? '3px' : '2px',
-              '--effort-spark-drift': spark % 2 === 0 ? '-3px' : '3px',
-            },
-          })))),
-      choices.map((_, step) => h('span', {
-        key: step, className: 'cctEffortStop', 'data-active': hasPosition && index === step,
-        style: { left: `${step / max * 100}%` },
-      })),
+          animate && h('div', { className: 'cctEffortStars' }, EFFORT_STARS.map((style, star) => h('span', {
+            key: star, className: 'cctEffortSpark', style,
+          }))))),
+      choices.map((choice, step) => {
+        const stop = step / max;
+        return h('span', {
+          key: choice.id ?? 'provider-default', className: 'cctEffortStop',
+          'data-filled': colored && stop <= position,
+          style: { left: `calc(${stop * 100}% + ${(1 - 2 * stop) * EFFORT_TRACK_INSET}px)` },
+        });
+      }),
       hasPosition && h('span', { className: 'cctEffortThumb' })),
       h('input', {
         ref: range, className: 'cctEffortRange', type: 'range', min: 0, max, step: 1, value: index,

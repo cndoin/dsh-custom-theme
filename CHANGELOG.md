@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.6.0-preview.2]
+
+### Changed
+
+- Replaced the original slider design with the blue-to-violet track, white knob,
+  and drifting starfield from Bai-2008's MIT-licensed dsh-better-panel. The slider
+  uses Harness's native model menu and animates only at the confirmed top level.
+
 ## [1.6.0-preview.1]
 
 ### Added
