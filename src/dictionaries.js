@@ -9,6 +9,8 @@ const DICTIONARIES = {
   zh: {
     nav: '自定义主题',
     'reasoning.label': '思考程度',
+    'reasoning.enable': '启用思考程度滑条',
+    'reasoning.hint': '在模型菜单中显示星云滑条。关闭后可继续用原生推理等级菜单调档。',
     'reasoning.default': '随供应商',
     'reasoning.error': '思考程度未能应用，请再试一次。',
     'intro.title': '从 tweakcn 导入主题',
@@ -138,6 +140,8 @@ const DICTIONARIES = {
   en: {
     nav: 'Custom theme',
     'reasoning.label': 'Reasoning effort',
+    'reasoning.enable': 'Enable reasoning effort slider',
+    'reasoning.hint': 'Show the starfield slider in the model menu. Turn it off to use the built-in effort menu.',
     'reasoning.default': 'Provider default',
     'reasoning.error': 'Could not apply the reasoning effort. Try again.',
     'intro.title': 'Import a theme from tweakcn',

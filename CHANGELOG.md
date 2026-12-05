@@ -3,23 +3,17 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.6.0-preview.2]
-
-### Changed
-
-- Replaced the original slider design with the blue-to-violet track, white knob,
-  and drifting starfield from Bai-2008's MIT-licensed dsh-better-panel. The slider
-  uses Harness's native model menu and animates only at the confirmed top level.
-
-## [1.6.0-preview.1]
+## [1.6.0] - 2026-12-05
 
 ### Added
 
-- A square-handle reasoning slider in the composer's model menu. Its choices
-  come from the active provider and model, and dragging applies a level to the
-  current session on release.
-- Theme-aware colors strengthen with higher effort. A looping light sweep and
-  square-handle pulse run at the confirmed top level and respect reduced motion.
+- A reasoning slider in the native model menu with the blue-to-violet track,
+  white knob and drifting starfield adapted from Bai-2008's MIT-licensed
+  dsh-better-panel. The slider reads the active model's levels and applies the
+  selected level on release. Theme accents tint the highest level's nebula and
+  knob glow. The starfield honors reduced motion.
+- A saved slider switch in Custom theme settings. Turning it off hides the
+  slider immediately and leaves the built-in effort menu available.
 
 ## [1.5.3] - 2026-12-01
 

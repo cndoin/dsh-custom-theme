@@ -1013,6 +1013,26 @@ test('switching wallpaper kind releases the shader context', async () => {
   assert.ok(made.loseContext >= 1, 'the GL context was released on switch');
 });
 
+test('the reasoning slider switch persists independently of the theme', async () => {
+  const source = await read('client.js');
+  const getSwitch = harness => findAll(harness.render().result, node =>
+    node.props?.role === 'switch' && node.props['aria-label'] === 'reasoning.enable')[0];
+  const harness = makeSectionHarness(source, { enabled: false, suspended: true, fontsMigrationV2: true });
+  assert.equal(getSwitch(harness).props['aria-checked'], true, 'older settings keep the slider enabled');
+  getSwitch(harness).props.onClick();
+  assert.equal(getSwitch(harness).props['aria-checked'], false);
+  const saved = harness.read();
+  assert.equal(saved.reasoningSlider, false);
+  assert.equal(saved.suspended, true);
+  assert.equal(harness.overrides.length, 0);
+
+  const reloaded = makeSectionHarness(source, saved);
+  assert.equal(getSwitch(reloaded).props['aria-checked'], false);
+  getSwitch(reloaded).props.onClick();
+  assert.equal(reloaded.read().reasoningSlider, true);
+  assert.equal(reloaded.read().suspended, true);
+});
+
 test('clicking a gallery tile applies the theme immediately', async () => {
   // Regression: the tile used to call only `setDraft()`, so the textarea filled
   // in and `activeId` highlighted, but no tokens were ever written until the

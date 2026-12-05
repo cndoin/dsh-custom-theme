@@ -3937,6 +3937,8 @@ const REASONING_CSS = `
 .cctEffort {
   --effort-blue: #4d93f8;
   --effort-violet: #9333ea;
+  --effort-highlight: var(--dsw-alias-brand-primary, #a881ff);
+  --effort-nebula: color-mix(in srgb, #ad49ea 78%, var(--effort-highlight));
   --effort-ink: var(--dsw-alias-label-primary, CanvasText);
   --effort-text-blue: #235daa;
   --effort-text-violet: #6633a8;
@@ -3990,7 +3992,9 @@ body[data-ds-dark-theme] .cctEffort {
 }
 .cctEffort[data-max="true"] .cctEffortFill {
   width: 100%;
-  background: linear-gradient(90deg, #3789f5, #6964fb 48%, #ad49ea);
+  background:
+    radial-gradient(ellipse at 69% 56%, #e1b9ff63, transparent 52%),
+    linear-gradient(90deg, #3789f5, #6964fb 48%, var(--effort-nebula));
 }
 .cctEffort[data-colored="false"] .cctEffortFill { display: none; }
 .cctEffortStars, .cctEffortSweep { position: absolute; inset: 0; }
@@ -4003,7 +4007,8 @@ body[data-ds-dark-theme] .cctEffort {
   content: ""; position: absolute; left: 100%; top: 0; width: 3px; height: 3px;
   transform: translateX(-50%) scale(var(--effort-brightness));
   border-radius: 50%; corner-shape: round;
-  background: #fff; box-shadow: 0 0 4px #ede0ffdc;
+  background: #fff;
+  box-shadow: 0 0 5px color-mix(in srgb, #ede0ff 65%, var(--effort-highlight));
   opacity: var(--effort-brightness);
 }
 .cctEffortStop {
@@ -4017,8 +4022,12 @@ body[data-ds-dark-theme] .cctEffort {
   position: absolute; top: 50%; left: var(--effort-offset);
   width: 26px; height: 26px; box-sizing: border-box;
   transform: translate(-50%, -50%); border-radius: 50%; corner-shape: round;
-  background: #fff;
-  box-shadow: 0 1px 4px #0003, 0 0 0 1px #0001;
+  background: linear-gradient(150deg, #fff 62%, #eff3fa);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 4px #0003, 0 0 0 1px #0001;
+}
+.cctEffort[data-max="true"] .cctEffortThumb {
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px #0001,
+    0 0 10px color-mix(in srgb, var(--effort-nebula) 62%, transparent), 0 2px 4px #0002;
 }
 .cctEffortRange {
   position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box;
@@ -4223,20 +4232,20 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
   );
 }
 
-function registerReasoningSlider(ctx, t) {
+function registerReasoningSlider(ctx, t, controller) {
+  const getEnabled = () => controller.get().reasoningSlider;
   ctx.inject(['modelDirectories', 'sessions'], scope => {
     scope.slots.inject('conversation.input.model.options', function* () {
       yield scope.slots.register({
         name: 'conversation.input.model.options',
         id: 'custom-theme-reasoning',
-        inject: sessionId => ({
-          t,
-          directory: sessionId === undefined || scope.sessions.subagentAddress(sessionId) !== undefined
-            ? null : scope.modelDirectories.directoryFor(sessionId),
-          sessionId,
-        }),
-      }, function ReasoningSlot({ sessionId, directory, ...props }) {
-        return directory === null ? null : h(ReasoningControl, { ...props, key: sessionId, directory });
+        inject: sessionId => ({ sessionId }),
+      }, function ReasoningSlot({ sessionId, ...props }) {
+        const enabled = React.useSyncExternalStore(controller.subscribe, getEnabled);
+        if (!enabled || sessionId === undefined || scope.sessions.subagentAddress(sessionId) !== undefined) return null;
+        return h(ReasoningControl, {
+          ...props, key: sessionId, t, directory: scope.modelDirectories.directoryFor(sessionId),
+        });
       });
     });
   });
@@ -4332,6 +4341,8 @@ const DICTIONARIES = {
   zh: {
     nav: '自定义主题',
     'reasoning.label': '思考程度',
+    'reasoning.enable': '启用思考程度滑条',
+    'reasoning.hint': '在模型菜单中显示星云滑条。关闭后可继续用原生推理等级菜单调档。',
     'reasoning.default': '随供应商',
     'reasoning.error': '思考程度未能应用，请再试一次。',
     'intro.title': '从 tweakcn 导入主题',
@@ -4461,6 +4472,8 @@ const DICTIONARIES = {
   en: {
     nav: 'Custom theme',
     'reasoning.label': 'Reasoning effort',
+    'reasoning.enable': 'Enable reasoning effort slider',
+    'reasoning.hint': 'Show the starfield slider in the model menu. Turn it off to use the built-in effort menu.',
     'reasoning.default': 'Provider default',
     'reasoning.error': 'Could not apply the reasoning effort. Try again.',
     'intro.title': 'Import a theme from tweakcn',
@@ -4643,6 +4656,7 @@ const DICTIONARIES = {
         css: '', name: '', enabled: false,
         suspended: false,
         motion: false,
+        reasoningSlider: true,
         options: { ...DEFAULT_OPTIONS },
         backdrop: { ...DEFAULT_BACKDROP },
       };
@@ -4676,6 +4690,7 @@ const DICTIONARIES = {
           enabled: parsed.enabled === true,
           suspended: parsed.suspended === true,
           motion: parsed.motion === true,
+          reasoningSlider: parsed.reasoningSlider !== false,
           options,
           backdrop: normalizeBackdrop(parsed.backdrop).backdrop,
         };
@@ -6502,6 +6517,27 @@ const DICTIONARIES = {
             }),
           ]),
 
+          h('div', { className: 'cctMaster', key: 'reasoning-slider' }, [
+            h('div', { className: 'cctMasterText', key: 'text' }, [
+              h('div', { className: 'cctMasterTitle', key: 'title' }, t('reasoning.enable')),
+              h('div', { className: 'cctMasterHint', key: 'hint' }, t('reasoning.hint')),
+            ]),
+            h('button', {
+              key: 'switch',
+              type: 'button',
+              className: 'cctSwitch',
+              role: 'switch',
+              'aria-checked': state.reasoningSlider,
+              'aria-label': t('reasoning.enable'),
+              'data-on': String(state.reasoningSlider),
+              onClick: () => {
+                const { saveError } = controller.update({ reasoningSlider: !controller.get().reasoningSlider });
+                setStatus(saveError === null ? null
+                  : { kind: 'err', text: `${t('status.saveFailed')}: ${saveError}` });
+              },
+            }),
+          ]),
+
           // ---- preset gallery -------------------------------------------
           h('div', { className: 'cctCard', key: 'gallery' }, [
             h('div', { className: 'cctTitle', key: 'title' }, t('gallery.title')),
@@ -7022,7 +7058,7 @@ const DICTIONARIES = {
 
 
       const Section = makeSection(t, controller);
-      if (typeof ctx.inject === 'function') registerReasoningSlider(ctx, t);
+      if (typeof ctx.inject === 'function') registerReasoningSlider(ctx, t, controller);
       // `inject` runs per render, so the page follows a language switch without
       // re-registering the slot.
       ctx.slots.inject('settings.section', function* registerSection() {

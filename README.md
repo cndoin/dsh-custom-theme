@@ -30,6 +30,8 @@ Apple-style liquid-glass composer with a pointer-following specular highlight.
 | **Reasoning effort** | Drag the slider in the composer's model menu and release to apply a level to the current session. Levels and labels come from the active model. The color gets stronger with higher levels, and only the highest level sparkles. The slider is hidden when there is no choice. To use the keyboard, focus Reasoning effort, press Enter, then use the arrow keys. |
 | **Offline, no telemetry** | Everything runs in the renderer. No network requests, no analytics, no account. |
 
+Turn the slider on or off under **Settings → Custom theme → Enable reasoning effort slider**.
+It starts on. The built-in effort menu stays available.
 The blue-to-violet track and starfield are adapted from
 [Bai-2008/dsh-better-panel](https://github.com/Bai-2008/dsh-better-panel) (MIT).
 

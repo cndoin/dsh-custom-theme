@@ -5,6 +5,8 @@ const REASONING_CSS = `
 .cctEffort {
   --effort-blue: #4d93f8;
   --effort-violet: #9333ea;
+  --effort-highlight: var(--dsw-alias-brand-primary, #a881ff);
+  --effort-nebula: color-mix(in srgb, #ad49ea 78%, var(--effort-highlight));
   --effort-ink: var(--dsw-alias-label-primary, CanvasText);
   --effort-text-blue: #235daa;
   --effort-text-violet: #6633a8;
@@ -58,7 +60,9 @@ body[data-ds-dark-theme] .cctEffort {
 }
 .cctEffort[data-max="true"] .cctEffortFill {
   width: 100%;
-  background: linear-gradient(90deg, #3789f5, #6964fb 48%, #ad49ea);
+  background:
+    radial-gradient(ellipse at 69% 56%, #e1b9ff63, transparent 52%),
+    linear-gradient(90deg, #3789f5, #6964fb 48%, var(--effort-nebula));
 }
 .cctEffort[data-colored="false"] .cctEffortFill { display: none; }
 .cctEffortStars, .cctEffortSweep { position: absolute; inset: 0; }
@@ -71,7 +75,8 @@ body[data-ds-dark-theme] .cctEffort {
   content: ""; position: absolute; left: 100%; top: 0; width: 3px; height: 3px;
   transform: translateX(-50%) scale(var(--effort-brightness));
   border-radius: 50%; corner-shape: round;
-  background: #fff; box-shadow: 0 0 4px #ede0ffdc;
+  background: #fff;
+  box-shadow: 0 0 5px color-mix(in srgb, #ede0ff 65%, var(--effort-highlight));
   opacity: var(--effort-brightness);
 }
 .cctEffortStop {
@@ -85,8 +90,12 @@ body[data-ds-dark-theme] .cctEffort {
   position: absolute; top: 50%; left: var(--effort-offset);
   width: 26px; height: 26px; box-sizing: border-box;
   transform: translate(-50%, -50%); border-radius: 50%; corner-shape: round;
-  background: #fff;
-  box-shadow: 0 1px 4px #0003, 0 0 0 1px #0001;
+  background: linear-gradient(150deg, #fff 62%, #eff3fa);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 4px #0003, 0 0 0 1px #0001;
+}
+.cctEffort[data-max="true"] .cctEffortThumb {
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px #0001,
+    0 0 10px color-mix(in srgb, var(--effort-nebula) 62%, transparent), 0 2px 4px #0002;
 }
 .cctEffortRange {
   position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box;
@@ -291,20 +300,20 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
   );
 }
 
-function registerReasoningSlider(ctx, t) {
+function registerReasoningSlider(ctx, t, controller) {
+  const getEnabled = () => controller.get().reasoningSlider;
   ctx.inject(['modelDirectories', 'sessions'], scope => {
     scope.slots.inject('conversation.input.model.options', function* () {
       yield scope.slots.register({
         name: 'conversation.input.model.options',
         id: 'custom-theme-reasoning',
-        inject: sessionId => ({
-          t,
-          directory: sessionId === undefined || scope.sessions.subagentAddress(sessionId) !== undefined
-            ? null : scope.modelDirectories.directoryFor(sessionId),
-          sessionId,
-        }),
-      }, function ReasoningSlot({ sessionId, directory, ...props }) {
-        return directory === null ? null : h(ReasoningControl, { ...props, key: sessionId, directory });
+        inject: sessionId => ({ sessionId }),
+      }, function ReasoningSlot({ sessionId, ...props }) {
+        const enabled = React.useSyncExternalStore(controller.subscribe, getEnabled);
+        if (!enabled || sessionId === undefined || scope.sessions.subagentAddress(sessionId) !== undefined) return null;
+        return h(ReasoningControl, {
+          ...props, key: sessionId, t, directory: scope.modelDirectories.directoryFor(sessionId),
+        });
       });
     });
   });

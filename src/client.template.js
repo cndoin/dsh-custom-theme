@@ -110,6 +110,7 @@ window.__ModuleLoader__.load({
         css: '', name: '', enabled: false,
         suspended: false,
         motion: false,
+        reasoningSlider: true,
         options: { ...DEFAULT_OPTIONS },
         backdrop: { ...DEFAULT_BACKDROP },
       };
@@ -143,6 +144,7 @@ window.__ModuleLoader__.load({
           enabled: parsed.enabled === true,
           suspended: parsed.suspended === true,
           motion: parsed.motion === true,
+          reasoningSlider: parsed.reasoningSlider !== false,
           options,
           backdrop: normalizeBackdrop(parsed.backdrop).backdrop,
         };
@@ -1969,6 +1971,27 @@ window.__ModuleLoader__.load({
             }),
           ]),
 
+          h('div', { className: 'cctMaster', key: 'reasoning-slider' }, [
+            h('div', { className: 'cctMasterText', key: 'text' }, [
+              h('div', { className: 'cctMasterTitle', key: 'title' }, t('reasoning.enable')),
+              h('div', { className: 'cctMasterHint', key: 'hint' }, t('reasoning.hint')),
+            ]),
+            h('button', {
+              key: 'switch',
+              type: 'button',
+              className: 'cctSwitch',
+              role: 'switch',
+              'aria-checked': state.reasoningSlider,
+              'aria-label': t('reasoning.enable'),
+              'data-on': String(state.reasoningSlider),
+              onClick: () => {
+                const { saveError } = controller.update({ reasoningSlider: !controller.get().reasoningSlider });
+                setStatus(saveError === null ? null
+                  : { kind: 'err', text: `${t('status.saveFailed')}: ${saveError}` });
+              },
+            }),
+          ]),
+
           // ---- preset gallery -------------------------------------------
           h('div', { className: 'cctCard', key: 'gallery' }, [
             h('div', { className: 'cctTitle', key: 'title' }, t('gallery.title')),
@@ -2489,7 +2512,7 @@ window.__ModuleLoader__.load({
 
 
       const Section = makeSection(t, controller);
-      if (typeof ctx.inject === 'function') registerReasoningSlider(ctx, t);
+      if (typeof ctx.inject === 'function') registerReasoningSlider(ctx, t, controller);
       // `inject` runs per render, so the page follows a language switch without
       // re-registering the slot.
       ctx.slots.inject('settings.section', function* registerSection() {
