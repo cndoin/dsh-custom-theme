@@ -3,6 +3,30 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.9.1] - 2026-12-14
+
+### Fixed
+
+- **1.9.0 mistook DSH's own Archive for a failed deletion.** DSH ships an
+  **Archive chat** action that writes the same `archivedSessionIds` set this
+  plugin uses to gate trash moves. 1.9.0 swept every archived session with no
+  trash record and adopted it — so a chat the user archived on purpose would
+  have been pulled into the trash and its files moved on the next pass. The sweep
+  is gone: a half-finished deletion is recognised by its own debris (`entry.json`
+  is written before the archive call, so a record without a moved `session/`
+  directory is ours to finish), and that path was already handled.
+- **A chat deleted while open stayed "waiting to move" forever.** A session that
+  is still mounted cannot be moved, and the settings page loaded the trash list
+  exactly once — so after the chat closed nothing retried and the delete looked
+  like it had silently failed. The page now polls while any row is still pending,
+  which is what makes "close it and it finishes" actually true.
+
+### Tests
+
+- 160 assertions (90 core + 70 backdrop/trash). Two new cases pin the boundary
+  from both sides: a plain DSH archive is left completely alone, and a record
+  whose move never completed is finished by the next list call.
+
 ## [1.9.0] - 2026-12-14
 
 ### Fixed

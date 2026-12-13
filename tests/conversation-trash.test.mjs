@@ -228,21 +228,42 @@ test('a failed move rolls the archive back instead of leaving an invisible orpha
   assert.deepEqual(await service.list(), [], 'no half-written record is left behind');
 });
 
-test('an archived session with no trash record is reported and can be adopted', async t => {
-  // A profile that already contains such orphans (left by an older build) must be
-  // able to recover them: they are archived, still on disk, and invisible.
+test('a session the user archived with DSH itself is left alone', async t => {
+  // DSH's own Archive action writes the same `archivedSessionIds` set this plugin
+  // gates moves on. An archived session with no trash record is therefore the
+  // ordinary state of every deliberately archived chat — sweeping those would
+  // adopt them into the trash and then move their files on the next pass, while
+  // the user only ever asked to archive.
   const { service, makeService, archived, artifact, moved } = await makeFixture(t);
-  archived.add(id); // archived, but no record written
+  archived.add(id); // archived by DSH, never touched by this plugin
 
   const listed = await makeService().list();
-  assert.equal(listed.length, 1, 'the orphan is surfaced');
-  assert.equal(listed[0].id, id);
-  assert.equal(listed[0].moved, false);
+  assert.deepEqual(listed, [], 'nothing is invented for a plain archive');
+  assert.equal(await readFile(artifact, 'utf8'), 'saved conversation', 'files untouched');
+  assert.equal(await readFile(moved, 'utf8').catch(() => null), null, 'nothing was moved');
+  assert.equal(archived.has(id), true, 'the archive flag belongs to DSH');
+});
 
-  // list() adopts it, so a second pass can finish the move and restore works.
-  assert.equal(await readFile(artifact, 'utf8'), 'saved conversation');
+test('a deletion that archived but never moved is finished by the next list', async t => {
+  // The real half-finished case has its own debris: `queue()` writes `entry.json`
+  // before calling `archiveSession`, so a record whose `session/` is still missing
+  // is unambiguously ours — the file move simply never completed.
+  const { service, makeService, archived, artifact, moved, root } = await makeFixture(t);
+  const record = join(`${root}.custom-theme-trash`, id);
+  await mkdir(record, { recursive: true });
+  await writeFile(join(record, 'entry.json'), JSON.stringify({
+    id, project: 'one-project', createdAt: Date.parse(createdAt),
+    title: 'Half finished', queuedAt: '2026-06-01T10:00:00.000Z',
+  }));
+  archived.add(id); // archive ran, the move did not
+
+  const listed = await makeService().list();
+  assert.equal(listed.length, 1, 'the pending record is listed');
+  assert.equal(listed[0].moved, true, 'and the move was completed');
+  assert.equal(await readFile(moved, 'utf8'), 'saved conversation');
+  await assert.rejects(readFile(artifact), { code: 'ENOENT' });
+
+  // Restoring still works, which is the whole point of finishing it.
   await makeService().restore(id);
   assert.equal(await readFile(artifact, 'utf8'), 'saved conversation');
-  assert.equal(archived.has(id), false);
-  assert.equal(moved.includes('custom-theme-trash'), true);
 });

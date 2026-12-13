@@ -168,37 +168,17 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
         } catch (error) { log?.warn?.('Conversation trash could not read an entry: %s', error.message); }
       }
     }
-    // Archived sessions with no trash record are the half-finished deletions a
-    // previous build could leave behind: `archiveSession` had already run, so the
-    // row is gone from the sidebar, but the move never completed and nothing
-    // recorded it. Without this sweep those sessions are unreachable — they look
-    // deleted and cannot be restored. Report them so the UI can finish the job.
-    for (const id of workspaces.archivedSessionIds) {
-      if (rows.some(row => row.id === id)) continue;
-      // Do NOT require the trash directory to exist yet: an orphaned archive may
-      // predate the first deletion, and bailing out here is what made these
-      // sessions invisible in the first place.
-      if (await directory(join(trash, id))) continue;
-      try {
-        const stored = await persistence.stat(id);
-        if (stored === undefined) continue;
-        const project = projectOf(stored, id);
-        const orphan = { id, project, createdAt: createdAtOf(stored.header.createdAt), title: '', queuedAt: '' };
-        if (orphan.createdAt === null) continue;
-        if (settle) {
-          // Adopt it: write the record, then let the normal path move it.
-          await mkdir(trash, { recursive: true, mode: 0o700 });
-          await directory(trash);
-          await mkdir(join(trash, id), { recursive: true, mode: 0o700 });
-          const file = await open(join(trash, id, 'entry.json'), 'wx', 0o600);
-          try {
-            await file.writeFile(JSON.stringify({ ...orphan, title: '', queuedAt: new Date().toISOString() }));
-            await file.sync();
-          } finally { await file.close(); }
-        }
-        rows.push({ id, title: '', queuedAt: orphan.queuedAt, moved: false });
-      } catch (error) { log?.warn?.('Conversation trash skipped an archived session: %s', error.message); }
-    }
+    /* Deliberately NOT sweeping `archivedSessionIds`.
+       DSH ships its own Archive action and it writes to exactly the same
+       `archivedSessionIds` set this plugin uses to gate trash moves. An archived
+       session with no trash record is therefore the NORMAL state for every chat
+       the user archived on purpose — treating that as a half-finished deletion
+       would silently adopt all of them into the trash and then move their files
+       on the next sweep. The two features would fight over one flag.
+       A real half-finished deletion is recognisable by its own debris: `queue()`
+       writes `entry.json` BEFORE it archives, so a record without a moved
+       `session/` directory is ours to finish, and that case is already handled by
+       the loop above. Nothing else is our business. */
     return rows.sort((left, right) => right.queuedAt.localeCompare(left.queuedAt));
   }
 

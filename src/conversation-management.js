@@ -106,12 +106,22 @@ function registerConversationManagement(ctx, t, requireModule) {
       const [trash, setTrash] = useState({ rows: [], status: 'loading', error: null });
       useEffect(() => {
         let current = true;
-        conversationTrashRequest('list').then(rows => {
-          if (current) setTrash({ rows, status: 'ready', error: null });
-        }).catch(cause => {
-          if (current) setTrash({ rows: [], status: 'error', error: errorLabel(cause) });
-        });
-        return () => { current = false; };
+        // Retry while any row is still waiting to move. A chat that is open when
+        // you delete it cannot be moved until it closes, and nothing else would
+        // wake this page up again — without the poll the user sees "waiting to
+        // move" forever and concludes the delete did nothing.
+        let timer = null;
+        const load = () => {
+          conversationTrashRequest('list').then(rows => {
+            if (!current) return;
+            setTrash({ rows, status: 'ready', error: null });
+            if (rows.some(row => row.moved === false)) timer = setTimeout(load, 4000);
+          }).catch(cause => {
+            if (current) setTrash({ rows: [], status: 'error', error: errorLabel(cause) });
+          });
+        };
+        load();
+        return () => { current = false; if (timer !== null) clearTimeout(timer); };
       }, [revision]);
 
       const row = (id, title, detail, action) => h('div', { className: 'cctConversationRow', key: id },

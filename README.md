@@ -43,6 +43,15 @@ The blue-to-violet track and starfield are adapted from
 - Open **Settings → Chats and workspaces** to restore chats or remove a
   workspace registration. The workspace's files and chats are kept.
 
+> **Archive is not Delete.** DSH has its own **Archive chat** action in the same
+> menu, and it deliberately keeps the chat's files on disk. This plugin's trash
+> uses the same "archived" flag to hide a chat before moving it, so the two look
+> similar — but they are different actions with different consequences. Archived
+> chats are never touched by this plugin, and a chat only leaves the disk when
+> you use **Delete chat…**. If a chat is open while you delete it, it is hidden
+> first and moved once it closes; the trash page keeps checking until that
+> happens, so you do not have to reopen it.
+
 ### Streaming and interaction effects
 
 Enable **Streaming and interaction effects** in the plugin settings. Newly committed
