@@ -85,6 +85,26 @@ how a lifted card fill once pushed ink all the way to black at 1.4:1.
 
 Result: all 42 bundled presets pass in both schemes with zero failing pairs (was 14).
 
+### Tokens that are read but deliberately not emitted
+
+Scanning all 81 shipped client bundles for `var(--dsw-*)` and subtracting what the
+plugin emits leaves gaps that are **not** all bugs. Keeping this list explicit is what
+stops the next person (or the next me) from "fixing" something that is correct:
+
+| Gap | Why it is left alone |
+| --- | --- |
+| `--dsw-alias-settings-card-fill` / `-stroke` | Declared upstream as `var(--dsw-alias-bg-layer-2)` / `var(--dsw-alias-border-l4)`. Both targets are mapped, so settings cards follow the theme through the alias chain. Emitting them directly would be redundant. |
+| `--dsw-static-{green,amber,red,blue,violet}-*` read by `ui-primitives` | File-type icon colours: Excel green, PDF red, PPT amber, code blue. These are semantic brand colours. Recolouring a PDF icon purple because the theme is purple makes the icon lie. |
+| `--dsw-static-neutral*` read by `ui-theme` | Appear only as the *values* of alias declarations in DSH's own sheet, not as component ink. The neutral ramps the components really read are rebuilt by `staticRamps()`. |
+| `--dsw-alias-bg-presentation-stage` | Fixed near-black slide stage. A light theme would flood it white. |
+| `--dsw-alias-json-tree-hover` is emitted but transparent | A hover wash, not ink. The contrast maths correctly returns null for it and the audit never grades it as text. |
+
+The remaining status-colour gaps are per-theme rather than per-release: a theme whose
+`destructive` is near-black (chroma ~0.002) has no red to give, and a theme whose
+`chart-*` entries are achromatic has no green or amber. Those rows stay `skipped` in the
+audit instead of being filled with an invented colour — 4 of the 42 presets hit this,
+and each was checked by hand.
+
 ## Theme parsing
 
 `src/core.js` is pure logic: no DOM, no imports, no `window`/`document`. It is exercised by
