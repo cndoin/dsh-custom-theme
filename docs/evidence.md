@@ -63,11 +63,33 @@ it (`#00000014`) and rc.5 added it, so it is mapped normally rather than through
 The allowlist in `tests/core.test.mjs` asserts these ten stay undeclared upstream, so a
 future DSH release that declares one fails the suite instead of silently rotting.
 
+### Text that was painted but unreadable
+
+The readability audit originally graded eight pairs and nothing else, so a theme could ship
+captions at 1.5:1 while the settings page showed a clean result. Measuring every emitted ink
+against every plate it actually sits on found four separate causes, all now fixed:
+
+| Symptom | Measured | Cause |
+| --- | --- | --- |
+| Captions/placeholders invisible | 1.5–3.1:1 | `tertiary`/`caption`/`dimmed` were fixed blends toward the page (82/70/55%) |
+| Links and brand text faded | 1.86:1 (t3-chat dark) | `link`/`brand-text` reused `primary`, a *fill* colour |
+| Error text unreadable | 1.05:1 (t3-chat dark) | `label-error` reused `destructive`, same reason |
+| Input fields with 1:1 text | 1.0 (preset 21) | tweakcn's `--input` is the field *border*; it was used as the *fill* |
+
+`ensureContrast` walks a colour's own lightness in both directions and keeps whichever reaches
+the floor, because neither direction alone is reliable: a white button label on a mid-light
+accent has no headroom above white, and a light ink on a dark page must climb, not sink.
+`ensureContrastOn` then requires the result to clear *every* plate, scored by the worst one —
+nominating a single "hardest" plate is unreliable when the plates straddle the ink, which is
+how a lifted card fill once pushed ink all the way to black at 1.4:1.
+
+Result: all 42 bundled presets pass in both schemes with zero failing pairs (was 14).
+
 ## Theme parsing
 
 `src/core.js` is pure logic: no DOM, no imports, no `window`/`document`. It is exercised by
 
-- `tests/core.test.mjs` — 87 tests, including a VM end-to-end paste → tokens → DOM
+- `tests/core.test.mjs` — 90 tests, including a VM end-to-end paste → tokens → DOM
   injection check and a read-only in-memory rebuild of `client.js`.
 - `scripts/format-matrix.mjs` — 18 paste syntaxes.
 - `scripts/adversarial-probe.mjs` — 42 hostile / malformed inputs (blacklist bypasses,
@@ -86,7 +108,7 @@ angle brackets, backticks, backslashes, braces, semicolons and `var(--same-name)
 ## Wallpaper & glass
 
 `src/backdrop.js` generates CSS. `tests/backdrop.test.mjs` and
-`tests/conversation-trash.test.mjs` (67 tests together) cover URL validation, clamping, token
+`tests/conversation-trash.test.mjs` (69 tests together) cover URL validation, clamping, token
 isolation, video attributes, reduced-motion / hidden-page pausing, the two window-region
 repairs, a VM end-to-end DOM injection, and the trash's `createdAt` shapes on both platforms.
 

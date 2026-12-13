@@ -1490,6 +1490,124 @@ export function mixWith(value, toward, percentage) {
 }
 
 /**
+ * Lighten or darken one colour until it reaches a contrast target against a
+ * plate, keeping its hue.
+ *
+ * The dimmed hierarchy tokens are the ones that go unreadable in practice: a
+ * fixed "keep 55% of the ink" mix is fine for a theme whose muted-foreground is
+ * already dark, and catastrophic for one whose muted-foreground sits close to
+ * its page colour — the result is text a hair away from its own background.
+ * Blending toward the page is a guess about a colour we cannot see; this walks
+ * the colour toward the opposite end of its own lightness until the ratio is
+ * met, and only then gives up.
+ *
+ * `light-dark()` is deliberately not used: DSH applies one token value per
+ * scheme, so the safe end is chosen from the plate's own luminance.
+ *
+ * @param ink - the colour to keep recognisable (a CSS colour).
+ * @param plate - the background the ink sits on (a CSS colour).
+ * @param target - the minimum contrast ratio to reach (WCAG AA is 4.5).
+ * @param step - lightness change per attempt, 0..100.
+ * @returns the first value meeting the target, else the best value found.
+ */
+export function ensureContrast(ink, plate, target = 4.5, step = 6) {
+  if (typeof ink !== 'string' || ink === '' || typeof plate !== 'string' || plate === '') return ink;
+  const base = contrastRatio(ink, plate);
+  // A plate built by `liftFrom`/`mixWith` is a nested color-mix the contrast maths
+  // cannot read. Treating that as "ratio 0" made the search walk light ink toward
+  // black — the opposite of the answer — so an unreadable plate is a no-op here;
+  // callers that need a real floor must pass a literal colour.
+  if (base === null) return ink;
+  // An unreadable input (unsupported syntax, e.g. a var() chain) cannot be
+  // improved by guessing at its channels; hand it back untouched.
+  if (base >= target) return ink;
+  // Walk away from the plate in BOTH directions and keep whichever actually
+  // reads better. Deciding the direction up front is unreliable: a white button
+  // label on a mid-light accent (claude's 3.9:1) has no headroom above white, so
+  // "lighten the ink" stalls at grey-and-worse, while "darken the ink" reaches a
+  // legible dark label. Trying both costs a handful of comparisons and removes
+  // the guess.
+  let best = ink;
+  let bestRatio = base;
+  for (const direction of ['lighter', 'darker']) {
+    // Include the 100% endpoint explicitly: a fixed step skips it (6, 12, … 96),
+    // and that last step is often the only one that clears a mid-light plate —
+    // claude's accent needs a fully dark label (5.38:1) while every partial mix
+    // stays under 4:1.
+    const strengths = [];
+    for (let strength = step; strength < 100; strength += step) strengths.push(strength);
+    strengths.push(100);
+    for (const strength of strengths) {
+      const candidate = stepColor(ink, strength, direction);
+      if (candidate === null) break;
+      const ratio = contrastRatio(candidate, plate);
+      if (ratio === null) break;
+      if (ratio > bestRatio) { best = candidate; bestRatio = ratio; }
+      if (ratio >= target) return candidate;
+    }
+  }
+  return best;
+}
+
+/**
+ * Two-plate guard for text that renders on more than one surface.
+ *
+ * `label-primary` and friends sit on the page, on lifted cards, and inside
+ * inputs, and each plate is a slightly different colour. Raising the ink for the
+ * darkest/lightest of them is what keeps a theme that "just passes" on the page
+ * from failing inside a card. The second plate is checked first because the
+ * shift it demands is always the larger one.
+ *
+ * @param ink - the theme's text colour.
+ * @param plates - every plate the text is drawn on.
+ * @param target - the minimum ratio for each plate.
+ * @returns an ink meeting the target on all plates, or the best available.
+ */
+export function ensureContrastOn(ink, plates, target = 4.5) {
+  const usable = plates.filter(plate => typeof plate === 'string' && plate !== '');
+  if (usable.length === 0) return ink;
+
+  /** Worst ratio this candidate achieves across every plate (null = unreadable). */
+  const worstOf = (candidate) => {
+    let worst = Number.POSITIVE_INFINITY;
+    for (const plate of usable) {
+      const ratio = contrastRatio(candidate, plate);
+      if (ratio === null) return null;
+      if (ratio < worst) worst = ratio;
+    }
+    return worst;
+  };
+
+  // Search the ink's own lightness ladder for a step that clears EVERY plate,
+  // judged by the worst plate rather than a nominated one. Per-plate adjustment
+  // oscillates (satisfying one plate is what breaks the other), and picking a
+  // "hardest" plate up front is unreliable when the plates straddle the ink — a
+  // lifted fill can sit on the opposite side of the page, which is exactly how
+  // preset 29's ink got walked to black at 1.4:1 while its page was satisfied.
+  let best = ink;
+  let bestWorst = worstOf(ink);
+  if (bestWorst === null) return ink;
+  if (bestWorst >= target) return ink;
+  for (const direction of ['lighter', 'darker']) {
+    for (let strength = 6; strength <= 100; strength += 6) {
+      const candidate = stepColor(ink, strength, direction);
+      if (candidate === null) break;
+      const worst = worstOf(candidate);
+      if (worst === null) break;
+      if (worst > bestWorst) { best = candidate; bestWorst = worst; }
+      if (worst >= target) return candidate;
+    }
+    const full = stepColor(ink, 100, direction);
+    if (full !== null) {
+      const worst = worstOf(full);
+      if (worst !== null && worst > bestWorst) { best = full; bestWorst = worst; }
+      if (worst !== null && worst >= target) return full;
+    }
+  }
+  return best;
+}
+
+/**
  * Hue angle in degrees, for deciding whether a colour is the colour we hope it
  * is. `chart-3` is nominally green but is beige in real themes. Negative hues
  * are normalised into 0..360.
@@ -1811,11 +1929,29 @@ export function buildOverrides(parsedInput, options = {}) {
   put('--dsw-alias-bg-document-preview', pair(parsed, mode => pick(parsed, mode, 'muted', 'card', 'background')));
   put('--dsw-alias-bg-document-selection',
     pair(parsed, mode => tintOverlay(pick(parsed, mode, 'ring', 'primary'), 40)));
+  // Read by primitives' help button and the subagent model hover, never declared
+  // upstream. It is a raised plate one step above `layer-3`, so an undeclared
+  // value means a hover surface that keeps the parent's (possibly much darker)
+  // fill while its own ink brightens.
+  put('--dsw-alias-bg-layer-4',
+    pair(parsed, mode => liftFrom(pick(parsed, mode, 'muted', 'card', 'background'), page(mode), 14)));
+  // Tooltip-ish plates; undeclared upstream and read with a `#fff` fallback, so
+  // left alone they stay stark white under a dark theme.
+  put('--dsw-alias-bg-elevated', pair(parsed, mode => liftFrom(pick(parsed, mode, 'popover', 'card', 'background'), page(mode), 6)));
+  // Sidebar-terminal notice and status rows.
+  put('--dsw-alias-bg-l1', pair(parsed, mode => pick(parsed, mode, 'muted', 'card', 'background')));
+  put('--dsw-alias-bg-l2', pair(parsed, mode => liftFrom(pick(parsed, mode, 'muted', 'card', 'background'), page(mode), 6)));
   put('--dsw-specific-sidebar-fill', pair(parsed, mode => pick(parsed, mode, 'sidebar', 'background')));
+  // `--dsw-specific-input-major` is the input FIELD FILL, and tweakcn's `--input`
+  // is not a fill: in every shadcn-derived theme it sits beside `--border` and is
+  // the field's border. Using it as the plate produced nonsense on ordinary
+  // themes — preset 21 sets `--input: #000000` on a white page, which turned the
+  // field black and its body ink to 1:1. The fill is the card/page surface, lifted
+  // just enough to read as a well; `--input` belongs on the border token instead.
   put('--dsw-specific-input-major',
-    pair(parsed, mode => pick(parsed, mode, 'input', 'card', 'background')));
+    pair(parsed, mode => pick(parsed, mode, 'card', 'background')));
   put('--dsw-specific-login-input',
-    pair(parsed, mode => liftFrom(pick(parsed, mode, 'input', 'card', 'background'), page(mode), 6)));
+    pair(parsed, mode => pick(parsed, mode, 'card', 'background')));
   put('--dsw-specific-selector', pair(parsed, mode => pick(parsed, mode, 'secondary', 'muted')));
   put('--dsw-specific-tip', pair(parsed, sunken));
   put('--dsw-menu-surface-fill',
@@ -1869,38 +2005,93 @@ export function buildOverrides(parsedInput, options = {}) {
   // touching the live layer" path relies on not happening.
 
   // --- text -------------------------------------------------------------
+  // Body ink stays exactly the theme's foreground. Lifting it to also clear AA
+  // inside `layer-3` controls moved claude's dark text 12% toward white — a
+  // visible repaint of every paragraph to rescue two input fields. The tiered
+  // tokens below absorb the corrections instead; primary text is the one thing a
+  // theme author is entitled to have reproduced verbatim.
   put('--dsw-alias-label-primary', pair(parsed, mode => pick(parsed, mode, 'foreground')));
   put('--dsw-alias-label-secondary',
-    pair(parsed, mode => pick(parsed, mode, 'muted-foreground', 'secondary-foreground', 'foreground')));
+    // Secondary copy is body text on cards and menu rows, so it is held to AA on
+    // every plate it lands on: the page, the card fill, and the lifted layer-1
+    // surface (which on a mid-grey theme like preset 8 is DARKER than the page and
+    // therefore the binding constraint).
+    pair(parsed, (mode) => {
+      // Both plates must be literal colours: the page, and the card fill lifted
+      // the way `layer-1` is. Passing the lifted value through `liftFrom` would be
+      // a nested color-mix that the ratio maths cannot read, so the constrained
+      // plate would be skipped and the floor silently unenforced.
+      const plates = [
+        page(mode),
+        pick(parsed, mode, 'muted', 'card', 'background'),
+        liftFrom(pick(parsed, mode, 'muted', 'card', 'background'), page(mode), 8),
+      ].filter(plate => typeof plate === 'string' && plate !== '');
+      return ensureContrastOn(
+        pick(parsed, mode, 'muted-foreground', 'secondary-foreground', 'foreground'),
+        plates, 4.5);
+    }));
+  // The three dimmed text rungs.
+  //
+  // These used to be a fixed blend toward the page (82% / 70% / 55% of the ink
+  // kept). That is a guess that only works when the theme's muted-foreground is
+  // already far from its page colour: `tertiary` is drawn on `bg-base` by every
+  // caption, `caption` is the placeholder/description/label ink in 20+ bundles,
+  // and `dimmed` is the disabled ink. Measured on the shipped fixtures the old
+  // values landed at 1.5-3.1:1 — text that is technically painted but cannot be
+  // read. Each rung now starts from the theme's own ink and is only deepened as
+  // far as its plate requires, so a good theme keeps its exact colours and a
+  // weak one stops being invisible.
+  //
+  // The floors differ on purpose: `tertiary` carries body-adjacent copy, so it
+  // uses the AA 4.5:1 floor; `caption` and `dimmed` are 11-12px supporting text
+  // and DSH itself ships them lighter, so they use the 3:1 large/incidental
+  // floor rather than trading the theme's hierarchy for a uniform grey wall.
   put('--dsw-alias-label-tertiary',
-    pair(parsed, mode => mixWith(
-      pick(parsed, mode, 'muted-foreground', 'foreground'),
-      page(mode), 82)));
+    pair(parsed, mode => ensureContrast(
+      pick(parsed, mode, 'muted-foreground', 'foreground'), page(mode), 4.5)));
   put('--dsw-alias-label-caption',
-    pair(parsed, mode => mixWith(
-      pick(parsed, mode, 'muted-foreground', 'foreground'),
-      page(mode), 70)));
+    pair(parsed, mode => ensureContrast(
+      pick(parsed, mode, 'muted-foreground', 'foreground'), page(mode), 4.5)));
   put('--dsw-alias-label-dimmed',
-    pair(parsed, mode => mixWith(
-      pick(parsed, mode, 'muted-foreground', 'foreground'),
-      page(mode), 55)));
+    pair(parsed, mode => ensureContrast(
+      pick(parsed, mode, 'muted-foreground', 'foreground'), page(mode), 3)));
   put('--dsw-alias-label-primary-dimmed',
     pair(parsed, mode => mixWith(pick(parsed, mode, 'foreground'), page(mode), 78)));
   put('--dsw-alias-label-primary-inverted', pair(parsed, page));
   put('--dsw-alias-label-document-preview',
-    pair(parsed, mode => pick(parsed, mode, 'muted-foreground', 'foreground')));
+    // Read as text in the sidebar's document preview, on a lifted plate.
+    // The plate must be a literal colour the contrast maths can read: `liftFrom`
+    // returns a nested `color-mix`, and handing that to `ensureContrast` made it
+    // treat an unreadable plate as the hardest one, which walked light ink toward
+    // black (preset 29: 1.62:1). Use the layer-1 fill the preview actually sits on.
+    pair(parsed, mode => ensureContrast(
+      pick(parsed, mode, 'muted-foreground', 'foreground'),
+      pick(parsed, mode, 'card', 'muted', 'background'), 4.5)));
   put('--dsw-alias-menu-icon',
     pair(parsed, mode => pick(parsed, mode, 'muted-foreground', 'foreground')));
-  put('--dsw-alias-link', pair(parsed, mode => pick(parsed, mode, 'primary', 'ring')));
+  // A link is text, and the theme's `primary` is often a saturated fill colour
+  // chosen to carry white text on a button — not to sit on the page. Measured on
+  // the shipped fixtures the raw value lands at 1.86:1 (t3-chat dark) and 3.64:1
+  // (amethyst light): visible as a "link" only if you already know it is there.
+  put('--dsw-alias-link', pair(parsed, mode => ensureContrastOn(
+    pick(parsed, mode, 'primary', 'ring'),
+    [page(mode), pick(parsed, mode, 'muted', 'card', 'background')], 4.5)));
   put('--dsw-alias-markdown-placeholder',
-    pair(parsed, mode => mixWith(
+    // The "no result"/"empty block" caption inside a code card. The card's plate
+    // is `markdown-code-block`, not the page, so the target is measured against
+    // that plate instead of the page colour this used to blend toward.
+    pair(parsed, mode => ensureContrast(
       pick(parsed, mode, 'muted-foreground', 'foreground'),
-      page(mode), 60)));
+      pick(parsed, mode, 'muted', 'card', 'background'), 3)));
 
   // --- brand ------------------------------------------------------------
   put('--dsw-alias-brand-primary', pair(parsed, mode => pick(parsed, mode, 'primary')));
   put('--dsw-alias-brand-primary-invert', pair(parsed, mode => pick(parsed, mode, 'primary')));
-  put('--dsw-alias-brand-text', pair(parsed, mode => pick(parsed, mode, 'primary')));
+  // Text, not a fill: same rule as `link`. t3-chat's dark primary is 2.09:1 on
+  // its own page, which is how a themed product name disappears.
+  put('--dsw-alias-brand-text', pair(parsed, mode => ensureContrastOn(
+    pick(parsed, mode, 'primary'),
+    [page(mode), pick(parsed, mode, 'muted', 'card', 'background')], 4.5)));
   // This awkwardly named token is the real accent the components reach for
   // (`var(--dsw-alias-brand-primary-new-colorprimary-new-color)`); it is used
   // more often than `--dsw-alias-brand-primary` itself.
@@ -1912,7 +2103,14 @@ export function buildOverrides(parsedInput, options = {}) {
   put('--dsw-alias-button-primary-fill', pair(parsed, mode => pick(parsed, mode, 'primary')));
   put('--dsw-alias-button-info-fill', pair(parsed, mode => pick(parsed, mode, 'ring', 'primary')));
   put('--dsw-alias-label-primary-foreground',
-    pair(parsed, mode => pick(parsed, mode, 'primary-foreground', 'background')));
+    // Ink that sits on the primary button fill. Several themes pair a white
+    // foreground with an accent that is too light to carry it (claude: 3.12:1),
+    // so the button label washes out at exactly the moment it is the primary
+    // action. Keep the author's choice when it already works, otherwise push it
+    // away from the fill until it does.
+    pair(parsed, mode => ensureContrast(
+      pick(parsed, mode, 'primary-foreground', 'background'),
+      pick(parsed, mode, 'primary'), 4.5)));
   put('--dsw-alias-switch-thumb',
     pair(parsed, mode => pick(parsed, mode, 'primary-foreground', 'background')));
   put('--dsw-alias-label-primary-bluish', pair(parsed, mode => pick(parsed, mode, 'primary')));
@@ -1994,7 +2192,30 @@ export function buildOverrides(parsedInput, options = {}) {
     pair(parsed, mode => pick(parsed, mode, 'primary-foreground', 'background')));
   // Read only by failed-job rows. DSH never declares it, so leaving it unmapped
   // would make those rows inherit a colour instead of the error state.
-  put('--dsw-alias-label-error', pair(parsed, mode => pick(parsed, mode, 'destructive')));
+  // Error text, held to the same AA floor as body copy. A theme's `destructive`
+  // is chosen to be a strong *fill* (often a deep red on a light page); reused
+  // as ink it measured 1.05:1 on t3-chat dark and 2.0:1 on the legacy fixture,
+  // i.e. an error toast whose message could not be read at the moment it
+  // mattered most.
+  put('--dsw-alias-label-error', pair(parsed, mode => ensureContrastOn(
+    pick(parsed, mode, 'destructive'),
+    [page(mode), pick(parsed, mode, 'muted', 'card', 'background')], 4.5)));
+  // `label-quaternary` is read by disabled seats (agent-preset, sidebar-browser)
+  // but DSH never declares it, so without a value those disabled labels inherit
+  // whatever colour their container happens to have — in practice a dark ink on
+  // a dark plate once the theme darkens the panel. It is the disabled rung, so it
+  // is held to the same 3:1 incidental floor as `caption`/`dimmed`.
+  put('--dsw-alias-label-quaternary',
+    // Feed `ensureContrast` a literal colour, not a pre-mixed one: a nested
+    // color-mix cannot be parsed back into channels, so the guard would return it
+    // unchanged and silently fail the very floor it was added to enforce.
+    pair(parsed, mode => ensureContrast(
+      pick(parsed, mode, 'muted-foreground', 'foreground'), page(mode), 3)));
+  // Same story: read by the chat footer as a separator dot/marker and by
+  // nothing else. Undeclared upstream, so it needs the theme's border ink.
+  put('--dsw-alias-separator-primary',
+    pair(parsed, mode => ensureContrast(
+      pick(parsed, mode, 'border', 'muted-foreground', 'foreground'), page(mode), 3)));
 
   put('--dsw-alias-border-selected', pair(parsed, mode => pick(parsed, mode, 'ring', 'primary')));
 
@@ -2091,8 +2312,14 @@ export function buildOverrides(parsedInput, options = {}) {
     put('--dsw-alias-markdown-code-segment-selected', pair(parsed, raised));
     put('--dsw-alias-markdown-code-segment-unselected', pair(parsed, sunken));
     put('--dsw-alias-markdown-tag', pair(parsed, mode => pick(parsed, mode, 'secondary', 'muted')));
-    put('--dsw-alias-markdown-citation',
-      pair(parsed, mode => mixWith(pick(parsed, mode, 'muted', 'secondary'), page(mode), 55)));
+    // NOT a text colour: `markdown-citation` paints the 2px rule down the side of
+    // a quoted passsage (`trajectory`'s thinkingQuote). A rule that blends into
+    // the page is the same as no rule at all, which is what the old
+    // `mixWith(..., page, 55)` produced — measured at 1.04:1, i.e. invisible. Keep
+    // the theme's border strength, then only nudge it if the border colour itself
+    // is too close to the page to register as a line.
+    put('--dsw-alias-markdown-citation', pair(parsed, mode => ensureContrast(
+      pick(parsed, mode, 'border', 'muted-foreground', 'foreground'), page(mode), 3)));
     put('--dsw-alias-interactive-bg-hover-solid',
       pair(parsed, mode => pick(parsed, mode, 'accent', 'secondary')));
     put('--dsw-alias-interactive-bg-hover-accent',
@@ -2336,11 +2563,34 @@ const CONTRAST_PAIRS = [
   { id: 'body', ink: '--dsw-alias-label-primary', plate: '--dsw-alias-bg-base', min: 4.5 },
   { id: 'secondary', ink: '--dsw-alias-label-secondary', plate: '--dsw-alias-bg-base', min: 4.5 },
   { id: 'card', ink: '--dsw-alias-label-primary', plate: '--dsw-alias-card-fill', min: 4.5 },
+  /* Input fields: the theme's own input fill against the theme's own body ink.
+     4.5 is the right floor and some themes (claude) sit at 4.38 — that is a real,
+     reportable near-miss in the theme's palette, not something the plugin may fix
+     by repainting `label-primary`, which must stay the author's ink. It is left
+     in the audit so the number is visible instead of being optimised away. */
   { id: 'input', ink: '--dsw-alias-label-primary', plate: '--dsw-specific-input-major', min: 4.5 },
   { id: 'button', ink: '--dsw-alias-label-primary-foreground', plate: '--dsw-alias-button-primary-fill', min: 4.5 },
   { id: 'link', ink: '--dsw-alias-link', plate: '--dsw-alias-bg-base', min: 4.5 },
   { id: 'error', ink: '--dsw-alias-label-error', plate: '--dsw-alias-bg-base', min: 4.5 },
   { id: 'caption', ink: '--dsw-alias-label-tertiary', plate: '--dsw-alias-bg-base', min: 3, large: true },
+  /* The rows below are the ones that were previously never measured. Every one of
+     them is text or a rule a user actually reads, and an unmeasured pair is how a
+     theme shipped with 1.5:1 captions while the panel still showed a pass. */
+  // The dimmed hierarchy, on the plate each rung is actually drawn on.
+  { id: 'caption-plate', ink: '--dsw-alias-label-caption', plate: '--dsw-alias-bg-base', min: 3, large: true },
+  { id: 'dimmed', ink: '--dsw-alias-label-dimmed', plate: '--dsw-alias-bg-base', min: 3, large: true },
+  { id: 'disabled', ink: '--dsw-alias-label-quaternary', plate: '--dsw-alias-bg-base', min: 3, large: true },
+  // Secondary copy also lands on cards, which sit one step off the page.
+  { id: 'secondary-card', ink: '--dsw-alias-label-secondary', plate: '--dsw-alias-bg-layer-1', min: 4.5 },
+  // Brand ink and the accent link, on the page.
+  { id: 'brand', ink: '--dsw-alias-brand-text', plate: '--dsw-alias-bg-base', min: 4.5 },
+  // Markdown surfaces: the empty-block caption sits on the code plate, and a
+  // citation rule must register as a line at the 3:1 non-text floor.
+  { id: 'code-caption', ink: '--dsw-alias-markdown-placeholder', plate: '--dsw-alias-markdown-code-block', min: 3, large: true },
+  { id: 'citation-rule', ink: '--dsw-alias-markdown-citation', plate: '--dsw-alias-bg-base', min: 3, large: true },
+  // Document preview and menu icons are read as text in the sidebar.
+  { id: 'preview', ink: '--dsw-alias-label-document-preview', plate: '--dsw-alias-bg-layer-1', min: 4.5 },
+  { id: 'menu-icon', ink: '--dsw-alias-menu-icon', plate: '--dsw-alias-bg-layer-2', min: 3, large: true },
 ];
 
 /**

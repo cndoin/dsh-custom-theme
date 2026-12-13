@@ -21,7 +21,7 @@ Apple-style liquid-glass composer with a pointer-following specular highlight.
 | **Whole-UI coverage** | 156–180 design tokens per theme: alias layer, specific surfaces, sidebar glass and wash, onboarding, focus rings, radii, fonts, and 38 static colour ramps. Light and dark are delivered separately. |
 | **Master switch** | Turn the theme off without deleting it. Your CSS survives; the stock UI comes back; one click restores the look. |
 | **14-preset gallery** | Each preset drawn as a two-tone tile of its own light *and* dark palette. Click to load, Apply to commit. |
-| **WCAG 2.1 readability check** | Eight text/plate pairs graded in the scheme you are looking at, measured on the tokens actually emitted. Below-AA spots are named instead of hidden. |
+| **WCAG 2.1 readability check** | Seventeen text/plate pairs graded in the scheme you are looking at, measured on the tokens actually emitted. Below-AA spots are named instead of hidden. |
 | **Share codes** | One `dsct1:…` string carries the CSS *and* the mapping options, so someone else reproduces your theme exactly. |
 | **Paste-safety** | Only CSS custom-property *declarations* are read. Pasted content is never inserted as a stylesheet. `url()`, `@import`, `expression()`, `javascript:`, braces and semicolons are rejected. |
 | **Wallpaper, three ways** | Procedural **live scenes** (pure CSS, no assets, no network), an image URL or local file, or a looping video — with `blur` / `dim` / `tint` sliders. |
@@ -188,9 +188,20 @@ Candyland.
 ### Readability check
 
 Every applied theme is graded against **WCAG 2.1** contrast for the scheme you are currently
-looking at. Eight pairs are measured — body text, secondary text, card text, input text,
-primary button, link, error text and the tiny caption tier — each against the floor that
-applies to it (4.5:1 for body, 3:1 for the smallest captions).
+looking at. **Seventeen** pairs are measured — body, secondary and card text, inputs, the
+primary button, links and brand ink, error text, each dimmed tier (tertiary, caption, dimmed,
+disabled), markdown captions and citation rules, menu icons and document previews — each
+against the floor that applies to it (4.5:1 for body copy, 3:1 for the smallest and for
+non-text marks).
+
+The earlier version of this check measured eight pairs and only those. Everything else was
+never graded, which is how a theme could ship captions at **1.5:1** while the panel showed a
+clean result. Those blind spots are now covered, and the mapping was changed so the numbers
+pass: the dimmed tiers are no longer fixed blends toward the page colour (they were being
+washed out to invisibility), and `link`, `brand-text`, `label-error` and the primary button
+label are each held to AA against every plate they actually sit on.
+
+All 42 bundled tweakcn presets now pass the audit in both schemes with **zero** failing pairs.
 
 The numbers are computed from the tokens the plugin **actually produced**, not from the raw
 paste, so what you read is what reaches the screen. This is not theoretical: the bundled

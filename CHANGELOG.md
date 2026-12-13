@@ -3,6 +3,55 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.9.0] - 2026-12-14
+
+### Fixed
+
+- **Text that could not be read.** The dimmed text rungs were fixed blends toward
+  the page colour (82% / 70% / 55% of the ink kept). On the shipped fixtures that
+  landed at **1.5–3.1:1** — captions, placeholders and descriptions were painted
+  but invisible. Each rung now starts from the theme's own ink and is only
+  deepened as far as its plate requires, so a good theme keeps its exact colours
+  and a weak one stops being unreadable.
+- **Links and brand text at 1.86:1.** `link` and `brand-text` reused the theme's
+  `primary`, which is a fill colour chosen to carry white button text, not ink for
+  the page. Both are now held to AA against every plate they land on.
+- **Error text at 1.05:1.** `label-error` reused `destructive` the same way. An
+  error message is the one string that must be legible when it matters.
+- **Inputs painted with the border colour.** `--dsw-specific-input-major` used
+  tweakcn's `--input` as the field *fill*, but `--input` is the field's *border*
+  (it sits beside `--border` in every shadcn-derived theme). Preset 21 sets
+  `--input: #000000` on a white page, which turned fields black with 1:1 body
+  text. The fill is now the card/page surface; `--input` already drove the border.
+- **Dimmed text that disappeared into a lifted card.** `label-document-preview`
+  was measured against a nested `color-mix` the ratio maths could not resolve, so
+  the floor was silently unenforced (preset 29: 1.62:1). It is measured against a
+  literal plate now.
+- **A half-finished deletion left an invisible orphan.** `archiveSession` ran
+  before the file move; when the move failed the error was swallowed and reported
+  as `moved: false`. The chat vanished from the sidebar, its files stayed on disk,
+  and the trash held no record — it could be neither seen nor restored. The
+  archive write is now rolled back and the caller gets a real error.
+- **Orphaned archives are recoverable.** `list()` now also reports archived
+  sessions that have no trash record, and adopts them so the normal move/restore
+  path can finish the job. On the maintainer's own profile this recovered **8**
+  sessions that had been unreachable.
+
+### Changed
+
+- The readability audit grades **17** ink/plate pairs instead of 8: the dimmed
+  tiers, cards, brand ink, markdown captions and citation rules, menu icons and
+  document previews were previously never measured at all.
+
+### Tests
+
+- 159 assertions (90 core + 69 backdrop/trash), up from 154. New coverage:
+  `ensureContrast` (both directions, unreadable input), `ensureContrastOn` (every
+  plate must clear), every dimmed tier on three real fixtures, the failed-move
+  rollback, and orphan adoption.
+- All 42 tweakcn presets now pass the audit in both schemes with **zero** failing
+  pairs, down from 14.
+
 ## [1.8.0] - 2026-12-14
 
 ### Added

@@ -27,6 +27,7 @@ import {
   tintOverlay, staticRamps, describeOverrides, sanitizePaste,
   contrastRatio, relativeLuminance, toLinearRgb, auditContrast,
   encodeShareCode, decodeShareCode, paletteOf,
+  ensureContrast, ensureContrastOn,
 } from '../src/core.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -874,17 +875,31 @@ test('the light and dark ladders each climb in the right direction', async () =>
 test('text tiers get progressively lighter against the page', async () => {
   const parsed = parseThemeCss(await fixture('claude.oklch.css'));
   const { tokens } = buildOverrides(parsed, {});
-  // Primary text must be the theme's own foreground, untouched.
+  // Primary text is the theme's own foreground, untouched: the author's ink is
+  // not ours to adjust.
   assert.deepEqual(tokens['--dsw-alias-label-primary'], {
     light: parsed.light.foreground,
     dark: parsed.dark.foreground,
   });
-  // The dimmer tiers are mixed toward the page, so they contain a color-mix.
-  for (const token of ['--dsw-alias-label-secondary', '--dsw-alias-label-tertiary', '--dsw-alias-label-caption']) {
+
+  // Every tier is emitted, and every tier is readable. The old contract was
+  // "dimmer tiers are a color-mix toward the page", which is how a theme whose
+  // muted-foreground sits near its page colour produced invisible captions
+  // (measured 1.5:1 to 3.1:1 on the shipped fixtures). The contract now is the
+  // one the user cares about: each tier still clears its floor on the page.
+  const page = picked => picked;
+  for (const [token, floor] of [
+    ['--dsw-alias-label-secondary', 4.5],
+    ['--dsw-alias-label-tertiary', 4.5],
+    ['--dsw-alias-label-caption', 4.5],
+    ['--dsw-alias-label-dimmed', 3],
+  ]) {
     assert.ok(tokens[token], token + ' is emitted');
-  }
-  for (const token of ['--dsw-alias-label-tertiary', '--dsw-alias-label-caption', '--dsw-alias-label-dimmed']) {
-    assert.match(tokens[token].light, /^color-mix\(/, token + ' is a blend');
+    for (const mode of ['light', 'dark']) {
+      const ratio = contrastRatio(tokens[token][mode], tokens['--dsw-alias-bg-base'][mode]);
+      assert.ok(ratio >= floor - 0.05,
+        `${token} ${mode} reads at ${ratio?.toFixed(2)}:1, floor is ${floor}`);
+    }
   }
 });
 
@@ -1085,6 +1100,60 @@ test('the surfaces DSH 0.3.0 added are mapped', async () => {
   // keeps an empty paste emitting nothing at all.
   assert.equal(tokens['--dsw-alias-bg-presentation-stage'], undefined,
     'the presentation stage is deliberately left to DSH');
+});
+
+test('ensureContrast raises ink to its floor without leaving the colour family', () => {
+  // Below the floor: it must come up.
+  const weak = '#8a8a8a';
+  const onWhite = ensureContrast(weak, '#ffffff', 4.5);
+  assert.ok(contrastRatio(onWhite, '#ffffff') >= 4.5, 'reaches the floor');
+  assert.notEqual(onWhite, weak, 'the value actually moved');
+
+  // Already fine: it must be returned untouched, not nudged.
+  assert.equal(ensureContrast('#111111', '#ffffff', 4.5), '#111111');
+
+  // The case that broke the first attempt: a white label on a mid-light accent
+  // has no headroom above white, so only the dark direction can reach the floor.
+  const accent = 'oklch(0.6171 0.1375 39.0427)';
+  const fixed = ensureContrast('oklch(1.0000 0 0)', accent, 4.5);
+  assert.ok(contrastRatio(fixed, accent) >= 4.5, 'the dark direction was chosen');
+
+  // Unparseable input is handed back rather than guessed at.
+  assert.equal(ensureContrast('var(--x)', '#fff', 4.5), 'var(--x)');
+  assert.equal(ensureContrast('', '#fff', 4.5), '');
+});
+
+test('ensureContrastOn satisfies every plate the text is drawn on', () => {
+  const ink = '#7a7a7a';
+  const plates = ['#ffffff', '#f0f0f0'];
+  const out = ensureContrastOn(ink, plates, 4.5);
+  for (const plate of plates) {
+    assert.ok(contrastRatio(out, plate) >= 4.5, `clears ${plate}`);
+  }
+  // An empty plate list is a no-op, not a crash.
+  assert.equal(ensureContrastOn(ink, [], 4.5), ink);
+});
+
+test('every dimmed text rung clears its floor on the real fixtures', async () => {
+  // The regression this pins: these tiers were fixed blends toward the page and
+  // measured 1.5-3.1:1, so captions and placeholders were painted but unreadable.
+  const tiers = [
+    ['--dsw-alias-label-secondary', 4.5],
+    ['--dsw-alias-label-tertiary', 4.5],
+    ['--dsw-alias-label-caption', 4.5],
+    ['--dsw-alias-label-dimmed', 3],
+    ['--dsw-alias-label-quaternary', 3],
+  ];
+  for (const name of ['amethyst-haze.oklch.css', 'claude.oklch.css', 't3-chat.oklch.css']) {
+    const { tokens } = buildOverrides(parseThemeCss(await fixture(name)), {});
+    for (const [token, floor] of tiers) {
+      for (const mode of ['light', 'dark']) {
+        const ratio = contrastRatio(tokens[token][mode], tokens['--dsw-alias-bg-base'][mode]);
+        assert.ok(ratio >= floor - 0.05,
+          `${name} ${mode} ${token} reads at ${ratio?.toFixed(2)}:1, floor ${floor}`);
+      }
+    }
+  }
 });
 
 test('the static ramps components bypass the alias layer with are rebuilt', async () => {
@@ -2081,13 +2150,24 @@ test('the audit grades real themes and never fakes a pass', async () => {
   const { tokens } = buildOverrides(parsed, {});
 
   const light = auditContrast(tokens, 'light');
-  assert.equal(light.checked, 8, 'every pair had both colours');
-  assert.equal(light.rows.length, 8);
+  // 17 pairs: the original 8 plus the dimmed tiers, cards, brand ink, markdown
+  // surfaces and menu icons that were previously never measured. Pinning the
+  // count keeps a future edit from quietly dropping a surface from the audit.
+  assert.equal(light.checked, 17, 'every pair had both colours');
+  assert.equal(light.rows.length, 17);
   assert.ok(light.worst !== null);
   // Body text on the page must clear AA in a theme that ships a real palette.
   const body = light.rows.find(row => row.id === 'body');
   assert.ok(body.ratio > 7, `body contrast ${body.ratio}`);
   assert.equal(body.verdict, 'aaa');
+
+  // Every tier a user reads is graded. These ids specifically were the blind
+  // spots that let a theme ship 1.5:1 captions while the panel showed a pass.
+  const gradedIds = new Set(light.rows.map(row => row.id));
+  for (const id of ['caption-plate', 'dimmed', 'disabled', 'secondary-card',
+    'brand', 'code-caption', 'citation-rule', 'preview', 'menu-icon']) {
+    assert.ok(gradedIds.has(id), `${id} is graded`);
+  }
 
   // A pair whose tokens are absent is `skipped`, not `pass`.
   const empty = auditContrast({}, 'light');

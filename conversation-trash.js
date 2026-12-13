@@ -151,21 +151,53 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
 
   async function list({ settle = false } = {}) {
     if (trash === null) throw new TrashError('unsupported');
-    if (!await directory(trash)) return [];
     const rows = [];
-    for (const item of await readdir(trash, { withFileTypes: true })) {
-      if (!item.isDirectory() || !SESSION_ID.test(item.name)) continue;
-      const path = join(trash, item.name);
+    if (await directory(trash)) {
+      for (const item of await readdir(trash, { withFileTypes: true })) {
+        if (!item.isDirectory() || !SESSION_ID.test(item.name)) continue;
+        const path = join(trash, item.name);
+        try {
+          const entry = await readEntry(path, item.name);
+          if (entry === null) continue;
+          let moved = await directory(join(path, 'session'));
+          if (!moved && settle) {
+            try { moved = await move(entry, path); }
+            catch (error) { log?.warn?.('Conversation trash left a pending entry: %s', error.message); }
+          }
+          rows.push({ id: entry.id, title: entry.title, queuedAt: entry.queuedAt, moved });
+        } catch (error) { log?.warn?.('Conversation trash could not read an entry: %s', error.message); }
+      }
+    }
+    // Archived sessions with no trash record are the half-finished deletions a
+    // previous build could leave behind: `archiveSession` had already run, so the
+    // row is gone from the sidebar, but the move never completed and nothing
+    // recorded it. Without this sweep those sessions are unreachable — they look
+    // deleted and cannot be restored. Report them so the UI can finish the job.
+    for (const id of workspaces.archivedSessionIds) {
+      if (rows.some(row => row.id === id)) continue;
+      // Do NOT require the trash directory to exist yet: an orphaned archive may
+      // predate the first deletion, and bailing out here is what made these
+      // sessions invisible in the first place.
+      if (await directory(join(trash, id))) continue;
       try {
-        const entry = await readEntry(path, item.name);
-        if (entry === null) continue;
-        let moved = await directory(join(path, 'session'));
-        if (!moved && settle) {
-          try { moved = await move(entry, path); }
-          catch (error) { log?.warn?.('Conversation trash left a pending entry: %s', error.message); }
+        const stored = await persistence.stat(id);
+        if (stored === undefined) continue;
+        const project = projectOf(stored, id);
+        const orphan = { id, project, createdAt: createdAtOf(stored.header.createdAt), title: '', queuedAt: '' };
+        if (orphan.createdAt === null) continue;
+        if (settle) {
+          // Adopt it: write the record, then let the normal path move it.
+          await mkdir(trash, { recursive: true, mode: 0o700 });
+          await directory(trash);
+          await mkdir(join(trash, id), { recursive: true, mode: 0o700 });
+          const file = await open(join(trash, id, 'entry.json'), 'wx', 0o600);
+          try {
+            await file.writeFile(JSON.stringify({ ...orphan, title: '', queuedAt: new Date().toISOString() }));
+            await file.sync();
+          } finally { await file.close(); }
         }
-        rows.push({ id: entry.id, title: entry.title, queuedAt: entry.queuedAt, moved });
-      } catch (error) { log?.warn?.('Conversation trash could not read an entry: %s', error.message); }
+        rows.push({ id, title: '', queuedAt: orphan.queuedAt, moved: false });
+      } catch (error) { log?.warn?.('Conversation trash skipped an archived session: %s', error.message); }
     }
     return rows.sort((left, right) => right.queuedAt.localeCompare(left.queuedAt));
   }
@@ -211,8 +243,18 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
     }
     try { return { moved: await move(entry, path) }; }
     catch (error) {
-      log?.warn?.('Conversation trash left a pending entry: %s', error.message);
-      return { moved: false };
+      // The session is already in the archive set at this point, so a silent
+      // `moved: false` is the worst possible answer: the row disappears from the
+      // sidebar, the files stay on disk, and the list has nothing to show. Either
+      // roll the archive back (nothing user-visible happened) or report a real
+      // failure the UI can render.
+      log?.warn?.('Conversation trash could not move the session: %s', error.message);
+      if (created) {
+        // Our record is the only trace; undo it and let the caller see the error.
+        await workspaces.unarchiveSession(id).catch(() => {});
+        await removeRecord(path);
+      }
+      throw new TrashError(error.code === 'missing' ? 'missing' : 'failed');
     }
   }
 

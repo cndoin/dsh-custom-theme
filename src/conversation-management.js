@@ -49,7 +49,7 @@ function registerConversationManagement(ctx, t, requireModule) {
     const getWorkspaces = () => scope.workspaces.list.getSnapshot();
     const errorLabel = error => {
       const reason = error?.message;
-      const codes = ['active', 'dependent', 'unsupported', 'changed', 'missing', 'conflict', 'unavailable'];
+      const codes = ['active', 'dependent', 'unsupported', 'changed', 'missing', 'conflict', 'unavailable', 'failed'];
       return t(codes.includes(reason) ? `conversation.error.${reason}` : 'conversation.error.failed');
     };
 

@@ -27,12 +27,18 @@ async function makeFixture(t, sessionId = id, options = {}) {
   await writeFile(artifact, 'saved conversation');
   await writeFile(projectFile, 'project output');
   const archived = new Set();
-  const state = { live: false, active: false, dependent: false, lease: false, failRestore: false };
+  const state = { live: false, active: false, dependent: false, lease: false, failRestore: false, unmovable: false };
   // 0.2 exposed `persistence.root`; 0.3 keeps the resolved root private and
   // publishes the constructor config instead, so the service must read both.
   const stamp = options.numericCreatedAt === true ? createdAtMs : createdAt;
   const base = {
     async stat() {
+      // The artifact may be gone (the "rename failed" case) while persistence
+      // still reports the session, which is exactly the inconsistency that made
+      // the old code swallow the error.
+      if (state.unmovable) {
+        return { header: { createdAt: stamp }, location: { path: artifact, kind: 'jsonl' }, revision: 'original' };
+      }
       try { await stat(artifact); }
       catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
       return { header: { createdAt: stamp }, location: { path: artifact, kind: 'jsonl' }, revision: 'original' };
@@ -45,6 +51,10 @@ async function makeFixture(t, sessionId = id, options = {}) {
       assert.equal(access, 'write');
       assert.equal(state.lease, false);
       state.lease = true;
+      // Model the real `rename` failure: the source directory is gone by the time
+      // the write handle is open (another process archived and swept it first).
+      // Renaming a missing directory is exactly the ENOENT the live profile hit.
+      if (state.unmovable) await rm(source, { recursive: true, force: true });
       return { header: { createdAt: stamp }, async close() { state.lease = false; } };
     },
   };
@@ -197,4 +207,42 @@ test('a storage root with spaces and non-ASCII characters still round-trips on e
   await service.restore(id);
   assert.equal(await readFile(artifact, 'utf8'), 'saved conversation');
   assert.deepEqual(await service.list(), []);
+});
+
+test('a failed move rolls the archive back instead of leaving an invisible orphan', async t => {
+  // The real failure mode: `archiveSession` succeeds, then the rename fails, so
+  // the row is gone from the sidebar while the files stay on disk and the trash
+  // holds no record. That reads to the user as "delete did nothing" — or worse,
+  // as a session that vanished without the ability to restore it. The archive
+  // must be undone and the caller told, not handed `moved: false`.
+  const { service, state, archived, artifact } = await makeFixture(t);
+  state.unmovable = true;
+  await assert.rejects(service.queue(id, 'Conversation'), { code: 'failed' });
+  assert.equal(archived.has(id), false, 'the archive write was undone');
+  // The failure was a filesystem race, so this fixture cannot also promise the
+  // artifact survived it. What must hold is that the *bookkeeping* is clean: the
+  // session is no longer silently archived and no half-written record survives to
+  // masquerade as a valid trash entry.
+  assert.equal(await readFile(artifact, 'utf8').catch(() => null), null,
+    'the simulated race removed the artifact');
+  assert.deepEqual(await service.list(), [], 'no half-written record is left behind');
+});
+
+test('an archived session with no trash record is reported and can be adopted', async t => {
+  // A profile that already contains such orphans (left by an older build) must be
+  // able to recover them: they are archived, still on disk, and invisible.
+  const { service, makeService, archived, artifact, moved } = await makeFixture(t);
+  archived.add(id); // archived, but no record written
+
+  const listed = await makeService().list();
+  assert.equal(listed.length, 1, 'the orphan is surfaced');
+  assert.equal(listed[0].id, id);
+  assert.equal(listed[0].moved, false);
+
+  // list() adopts it, so a second pass can finish the move and restore works.
+  assert.equal(await readFile(artifact, 'utf8'), 'saved conversation');
+  await makeService().restore(id);
+  assert.equal(await readFile(artifact, 'utf8'), 'saved conversation');
+  assert.equal(archived.has(id), false);
+  assert.equal(moved.includes('custom-theme-trash'), true);
 });
