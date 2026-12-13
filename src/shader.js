@@ -62,6 +62,8 @@ uniform vec2 uResolution;
 uniform float uTime;
 uniform float uSpeed;
 uniform float uIntensity;
+uniform vec3 uTint;
+uniform float uTintMix;
 
 // Ashima / Stefan Gustavson 2-D simplex noise (MIT).
 vec3 permute(vec3 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
@@ -113,6 +115,14 @@ vec2 uvCentered() {
 float phase() { return uTime * uSpeed; }
 
 float saturate(float v) { return clamp(v, 0.0, 1.0); }
+
+// Optional theme-synced color grading: preserves luminance structure while
+// steering the scene's chroma toward the active theme's primary hue.
+vec3 applyThemeTint(vec3 col) {
+  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  vec3 tinted = mix(col * 0.45, uTint * (0.35 + lum * 1.15), 0.78);
+  return mix(col, clamp(tinted, 0.0, 1.0), saturate(uTintMix));
+}
 `.trim();
 
 /** One fragment shader per scene, each ending in `gl_FragColor`. */
@@ -151,7 +161,7 @@ void main() {
   col = mix(col, glow, saturate(pow(curtain, 3.0) * 1.1));
   col *= mix(0.55, 1.0, uIntensity);
 
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(applyThemeTint(col), 1.0);
 }
 `.trim(),
 
@@ -188,7 +198,7 @@ void main() {
   col += star * twinkle * vec3(0.9, 0.95, 1.0) * 0.9;
 
   col *= mix(0.6, 1.0, uIntensity);
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(applyThemeTint(col), 1.0);
 }
 `.trim(),
 
@@ -216,7 +226,7 @@ void main() {
   col = mix(col, vec3(0.20, 0.62, 0.72), saturate(pow(f, 2.0)));
   col *= mix(0.55, 1.0, uIntensity);
 
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(applyThemeTint(col), 1.0);
 }
 `.trim(),
 
@@ -248,7 +258,7 @@ void main() {
   col = mix(col, high, saturate(pow(band, 4.0)));
   col *= mix(0.6, 1.0, uIntensity);
 
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(applyThemeTint(col), 1.0);
 }
 `.trim(),
 };
@@ -420,6 +430,8 @@ export function createShaderRenderer(canvas, sceneId) {
   const uTime = gl.getUniformLocation(program, 'uTime');
   const uSpeed = gl.getUniformLocation(program, 'uSpeed');
   const uIntensity = gl.getUniformLocation(program, 'uIntensity');
+  const uTint = gl.getUniformLocation(program, 'uTint');
+  const uTintMix = gl.getUniformLocation(program, 'uTintMix');
 
   let lost = gl.isContextLost() === true;
   let released = false;
@@ -434,14 +446,23 @@ export function createShaderRenderer(canvas, sceneId) {
       canvas.height = height;
       gl.viewport(0, 0, width, height);
     },
-    /** Draw one frame. `time` is seconds; `speed`/`intensity` are 0..1-ish. */
-    frame(time, speed = 1, intensity = 1) {
+    /** Draw one frame. `time` is seconds; `speed`/`intensity` are 0..1-ish; optional `tint` is `[r,g,b]` in 0..1. */
+    frame(time, speed = 1, intensity = 1, tint = null) {
       if (lost) return;
       gl.useProgram(program);
       if (uResolution !== null) gl.uniform2f(uResolution, canvas.width, canvas.height);
       if (uTime !== null) gl.uniform1f(uTime, time);
       if (uSpeed !== null) gl.uniform1f(uSpeed, speed);
       if (uIntensity !== null) gl.uniform1f(uIntensity, intensity);
+      if (uTint !== null && uTintMix !== null && typeof gl.uniform3f === 'function') {
+        if (Array.isArray(tint) && tint.length >= 3) {
+          gl.uniform3f(uTint, tint[0], tint[1], tint[2]);
+          gl.uniform1f(uTintMix, 0.68);
+        } else {
+          gl.uniform3f(uTint, 0.0, 0.0, 0.0);
+          gl.uniform1f(uTintMix, 0.0);
+        }
+      }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     /**

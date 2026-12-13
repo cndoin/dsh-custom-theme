@@ -34,6 +34,15 @@
 /** Largest persisted data-URL payload (localStorage has a ~5 MiB quota). */
 export const MAX_DATA_URL_BYTES = 1_500_000;
 
+/** IndexedDB media key prefix and upload cap (150 MiB for local videos/images). */
+export const IDB_MEDIA_PREFIX = 'idb:';
+export const MAX_IDB_MEDIA_BYTES = 150 * 1024 * 1024;
+
+/** Return true when a wallpaper source points to a persisted IndexedDB blob. */
+export function isIdbMediaSource(source) {
+  return typeof source === 'string' && /^idb:[a-z0-9_-]{1,64}$/i.test(source.trim());
+}
+
 /** Stable IDs/attributes used by the client half. */
 export const BACKDROP_LAYER_ID = 'dsh-custom-theme-backdrop';
 export const BACKDROP_ATTR = 'data-dsh-backdrop';
@@ -51,6 +60,13 @@ export const DEFAULT_BACKDROP = Object.freeze({
   tint: '',                   // optional #rrggbb colour cast
   tintStrength: 0,            // 0..40 %
   fit: 'cover',               // cover | contain
+  posX: 50,                   // 0..100 %, focal horizontal position
+  posY: 50,                   // 0..100 %, focal vertical position
+  scale: 100,                 // 100..200 %, zoom factor
+  surfaceOpacity: 55,         // 25..95 %, how much of the shell colour stays opaque
+  darkSource: '',             // optional separate wallpaper source for dark mode
+  liveFollowTheme: false,     // steer WebGL shader hue toward active theme primary
+  sidebarGlass: false,        // optional frosted glass on the sidebar surface
   glass: false,               // OFF by default: backdrop-filter on the composer
                               // repaints on every streamed token and causes the
                               // "uneven typing" jank. Users opt in explicitly.
@@ -79,6 +95,8 @@ export const SLIDER_STEPS = Object.freeze({
   blur:             Object.freeze([0, 6, 14, 26, 40]),
   dim:              Object.freeze([0, 20, 35, 55, 70]),
   tintStrength:     Object.freeze([0, 10, 20, 30, 40]),
+  surfaceOpacity:   Object.freeze([30, 45, 55, 70, 85]),
+  scale:            Object.freeze([100, 110, 125, 150, 200]),
   liveSpeed:        Object.freeze([20, 50, 100, 180, 300]),
   liveIntensity:    Object.freeze([20, 45, 70, 85, 100]),
   glassOpacity:     Object.freeze([0, 8, 14, 28, 50, 70]),
@@ -285,6 +303,11 @@ export function checkBackgroundUrl(raw, kind) {
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(value)) return { ok: false, reason: 'control characters' };
   if (/["'`\\<>(){}]/.test(value)) return { ok: false, reason: 'unsafe characters' };
+  if (/^idb:/i.test(value)) {
+    return isIdbMediaSource(value)
+      ? { ok: true, value }
+      : { ok: false, reason: 'invalid local media reference' };
+  }
   if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^(https?|data|blob):/i.test(value)) {
     return { ok: false, reason: 'unsupported scheme' };
   }
@@ -330,6 +353,20 @@ export function normalizeBackdrop(raw) {
     tint: typeof input.tint === 'string' && /^#[0-9a-f]{6}$/i.test(input.tint) ? input.tint : '',
     tintStrength: clampNumber(input.tintStrength, 0, 40, DEFAULT_BACKDROP.tintStrength),
     fit: input.fit === 'contain' ? 'contain' : 'cover',
+    posX: clampNumber(input.posX, 0, 100, DEFAULT_BACKDROP.posX),
+    posY: clampNumber(input.posY, 0, 100, DEFAULT_BACKDROP.posY),
+    scale: clampNumber(input.scale, 100, 200, DEFAULT_BACKDROP.scale),
+    surfaceOpacity: clampNumber(input.surfaceOpacity, 25, 95, DEFAULT_BACKDROP.surfaceOpacity),
+    darkSource: (() => {
+      const ds = typeof input.darkSource === 'string' ? input.darkSource.trim() : '';
+      if (ds === '' || kind === 'live') return '';
+      const dsChecked = checkBackgroundUrl(ds, kind);
+      return dsChecked.ok ? dsChecked.value : '';
+    })(),
+    liveFollowTheme: typeof input.liveFollowTheme === 'boolean'
+      ? input.liveFollowTheme : DEFAULT_BACKDROP.liveFollowTheme,
+    sidebarGlass: typeof input.sidebarGlass === 'boolean'
+      ? input.sidebarGlass : DEFAULT_BACKDROP.sidebarGlass,
     glass: typeof input.glass === 'boolean' ? input.glass : DEFAULT_BACKDROP.glass,
     glassOpacity: clampNumber(input.glassOpacity, 0, 70, DEFAULT_BACKDROP.glassOpacity),
     glassBlur: clampNumber(input.glassBlur, 0, 32, DEFAULT_BACKDROP.glassBlur),
@@ -464,16 +501,20 @@ body[${BACKDROP_ATTR}="on"] { background-color: transparent !important; }
 }
 ${buildLiveSceneCss(backdrop)}
 `.trim());
-  } else if (hasMedia && backdrop.kind === 'image') {
+  } else if (hasMedia && backdrop.kind === 'image' && !isIdbMediaSource(backdrop.source)) {
     // Belt-and-braces: paint the image on the body itself as well. A data URL
     // is validated by checkBackgroundUrl() and contains no quote/backslash, so
     // embedding it in url("…") is safe. This path survives any z-index issue.
+    // IndexedDB references (`idb:…`) are resolved onto the <img> element as a
+    // session object URL instead of CSS `url()`.
+    const posX = backdrop.posX ?? 50;
+    const posY = backdrop.posY ?? 50;
     lines.push(`
 body[${BACKDROP_ATTR}="on"] {
   background-color: transparent !important;
   background-image: ${casts.join(', ')}, url("${backdrop.source}") !important;
-  background-size: cover !important;
-  background-position: center !important;
+  background-size: ${backdrop.fit} !important;
+  background-position: ${posX}% ${posY}% !important;
   background-repeat: no-repeat !important;
   background-attachment: fixed !important;
 }
@@ -485,6 +526,12 @@ body[${BACKDROP_ATTR}="on"] { background-color: transparent !important; }
   }
 
   if (hasMedia) {
+    const posX = backdrop.posX ?? 50;
+    const posY = backdrop.posY ?? 50;
+    const userScale = (backdrop.scale ?? 100) / 100;
+    const blurScale = blur > 0 ? (1 + blur / 150) : 1;
+    const totalScale = num(userScale * blurScale);
+    const needsLayerScrim = backdrop.kind === 'video' || isIdbMediaSource(backdrop.source);
     lines.push(`
 #${BACKDROP_LAYER_ID} {
   position: fixed;
@@ -501,16 +548,40 @@ body[${BACKDROP_ATTR}="on"] { background-color: transparent !important; }
   width: 100%;
   height: 100%;
   object-fit: ${backdrop.fit};
-  object-position: center;
-  ${blur > 0 ? `filter: blur(${blur}px);\n  transform: scale(${num(1 + blur / 150)});` : ''}
+  object-position: ${posX}% ${posY}%;
+  ${blur > 0 ? `filter: blur(${blur}px);` : ''}
+  ${totalScale > 1 ? `transform: scale(${totalScale});` : ''}
 }
 #${BACKDROP_LAYER_ID} > .dsh-backdrop-scrim {
   position: absolute;
   inset: 0;
-  ${backdrop.kind === 'video' ? `background-image: ${casts.join(', ')};
+  ${needsLayerScrim ? `background-image: ${casts.join(', ')};
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;` : 'background: transparent;'}
+}
+`.trim());
+  }
+
+  if (backdrop.sidebarGlass === true) {
+    const sbBlur = backdrop.performance ? Math.min(backdrop.glassBlur, 8) : Math.max(8, backdrop.glassBlur);
+    const sbSat = backdrop.performance ? 130 : backdrop.glassSaturate;
+    lines.push(`
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body[${BACKDROP_ATTR}="on"] aside,
+  body[${BACKDROP_ATTR}="on"] [data-sidebar],
+  body[${BACKDROP_ATTR}="on"] nav[aria-label] {
+    -webkit-backdrop-filter: blur(${sbBlur}px) saturate(${sbSat}%);
+    backdrop-filter: blur(${sbBlur}px) saturate(${sbSat}%);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  body[${BACKDROP_ATTR}="on"] aside,
+  body[${BACKDROP_ATTR}="on"] [data-sidebar],
+  body[${BACKDROP_ATTR}="on"] nav[aria-label] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }
 `.trim());
   }
@@ -770,7 +841,7 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
     border-radius: ${radius}px;
     --glass-x: 50%;
     --glass-y: 16%;
-    --glass-glow: 0.28;
+    --glass-glow: 0.30;
     ${transition}
   }
   ${surface}::before {
@@ -780,13 +851,29 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
     z-index: -1;
     border-radius: inherit;
     pointer-events: none;
-    background-image: linear-gradient(180deg, rgba(255,255,255,${num(hi * 0.14)}), transparent 66%);
+    /* Convex liquid-glass sheen: crisp top caustic + gentle bottom bounce. */
+    background-image:
+      linear-gradient(180deg,
+        rgba(255,255,255,${num(hi * 0.22)}) 0%,
+        rgba(255,255,255,${num(hi * 0.06)}) 28%,
+        transparent 62%,
+        rgba(255,255,255,${num(hi * 0.07)}) 100%);
     background-color: color-mix(in srgb, var(--dsw-specific-input-major, #202024) ${Math.round(alpha * 100)}%, transparent);
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,${num(hi * 0.32)}),
-      inset 0 1px 0 rgba(255,255,255,${num(hi * 0.35)}),
-      inset 0 -1px 0 rgba(0,0,0,${num(hi * 0.22)});
+    box-shadow:
+      inset 0 0 0 1px rgba(255,255,255,${num(hi * 0.34)}),
+      inset 0 1px 0.5px rgba(255,255,255,${num(hi * 0.52)}),
+      inset 0 -1px 0.5px rgba(0,0,0,${num(hi * 0.24)}),
+      inset 0 12px 24px -16px rgba(255,255,255,${num(hi * 0.18)});
     -webkit-backdrop-filter: ${filter};
     backdrop-filter: ${filter};
+  }
+  /* Light-mode optical calibration: keep rim crisp on bright canvases. */
+  body[${GLASS_ATTR}="on"]:not([data-ds-dark-theme]) [data-composer-card]:where(:not([data-error], [aria-invalid="true"], [data-dragging]))::before {
+    box-shadow:
+      inset 0 0 0 1px rgba(255,255,255,${num(Math.min(0.85, hi * 0.72))}),
+      inset 0 1px 0.5px rgba(255,255,255,${num(Math.min(0.95, hi * 0.88))}),
+      inset 0 -1px 0.5px rgba(15,23,42,${num(hi * 0.10)}),
+      inset 0 10px 22px -14px rgba(255,255,255,${num(hi * 0.35)});
   }
   ${lite ? '' : `${lightSurface}::after {
     content: "";
@@ -801,20 +888,35 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
     background-image:
       ${water > 0 ? `radial-gradient(circle at var(--glass-press-x, 50%) var(--glass-press-y, 50%),
         transparent max(0px, calc(var(--glass-ripple-size) - ${rippleFeather}px)),
-        rgb(255 255 255 / calc(var(--glass-ripple-alpha) * ${num(0.10 + 0.30 * water)})) var(--glass-ripple-size),
+        rgb(255 255 255 / calc(var(--glass-ripple-alpha) * ${num(0.14 + 0.32 * water)})) var(--glass-ripple-size),
+        rgb(186 230 253 / calc(var(--glass-ripple-alpha) * ${num(0.06 + 0.14 * water)})) calc(var(--glass-ripple-size) + ${Math.max(4, Math.round(rippleFeather * 0.45))}px),
         transparent calc(var(--glass-ripple-size) + ${rippleFeather}px)),` : ''}
       radial-gradient(ellipse 240px 26px at var(--glass-x) -4px,
-        rgb(255 255 255 / ${num(hi * 0.38)}) 0%, rgb(255 255 255 / ${num(hi * 0.11)}) 52%, transparent 100%),
-      radial-gradient(ellipse 188px 68px at var(--glass-x) var(--glass-y),
-        rgb(255 255 255 / ${num(hi * 0.11)}) 0%, transparent 100%);
+        rgb(255 255 255 / ${num(hi * 0.46)}) 0%,
+        rgb(196 226 255 / ${num(hi * 0.16)}) 46%,
+        transparent 100%),
+      radial-gradient(ellipse 210px 76px at var(--glass-x) var(--glass-y),
+        rgb(255 255 255 / ${num(hi * 0.13)}) 0%, transparent 100%),
+      radial-gradient(ellipse 170px 64px at var(--glass-x) var(--glass-y),
+        rgb(216 196 255 / ${num(hi * 0.06)}) 0%, transparent 100%),
+      radial-gradient(ellipse 220px 18px at calc(100% - var(--glass-x)) calc(100% + 4px),
+        rgb(255 255 255 / ${num(hi * 0.16)}) 0%, transparent 100%);
   }`}
   ${surface}:not(:focus-within) {
     border-color: rgba(255,255,255,${num(hi * 0.6)});
     box-shadow:
-      0 8px 32px rgba(0,0,0,${sh}),
-      0 2px 8px rgba(0,0,0,${num(sh * 0.38)});
+      0 12px 36px -6px rgba(0,0,0,${sh}),
+      0 4px 12px -2px rgba(0,0,0,${num(sh * 0.42)}),
+      0 1px 2px rgba(0,0,0,${num(sh * 0.24)});
   }
-  ${surface}:focus-within { --glass-glow: 0.52; }
+  body[${GLASS_ATTR}="on"]:not([data-ds-dark-theme]) [data-composer-card]:where(:not([data-error], [aria-invalid="true"], [data-dragging])):not(:focus-within) {
+    border-color: rgba(15,23,42,${num(Math.max(0.08, hi * 0.18))});
+    box-shadow:
+      0 12px 32px -8px rgba(15,23,42,${num(sh * 0.55)}),
+      0 3px 10px -2px rgba(15,23,42,${num(sh * 0.28)}),
+      0 0 0 0.5px rgba(255,255,255,${num(Math.min(0.85, hi * 0.7))});
+  }
+  ${surface}:focus-within { --glass-glow: 0.58; }
   ${lite ? '' : `${surface}:hover { --glass-glow: 1; }`}
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -930,7 +1032,7 @@ export function buildBackgroundTokens(backdrop, themeTokens = {}) {
   if (backdrop.enabled !== true || backdrop.source === '') return {};
   // Keep enough of the surface colour that text stays readable; the scrim
   // supplies the rest of the contrast.
-  const keep = 55;
+  const keep = clampNumber(backdrop.surfaceOpacity, 25, 95, DEFAULT_BACKDROP.surfaceOpacity);
   const out = {};
   for (const name of ['--dsw-alias-bg-base', '--dsw-specific-sidebar-fill']) {
     const entry = themeTokens[name];

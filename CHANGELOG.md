@@ -3,6 +3,58 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0] - 2026-12-14
+
+### Added
+
+- **Multi-format theme importer**: now parses **VS Code color theme JSON/JSONC**
+  (with `//` and `/* */` comments, trailing commas, and 8-digit RGBA hex) and
+  **Base16 / Base24 YAML & JSON** in addition to tweakcn/shadcn CSS, registry
+  JSON, and `dsct1:` share codes.
+- **Full 42-preset gallery with live search**: expanded the built-in gallery
+  from 14 to all 42 curated presets with instant filtering.
+- **IndexedDB local media storage (up to 150 MB)**: upload high-resolution local
+  images (PNG/JPG/WebP/GIF/AVIF) and local looping videos (MP4/WebM) persisted
+  in IndexedDB (`idb:` references) without hitting `localStorage`'s ~5 MB quota,
+  with automatic JPEG fallback when IndexedDB is unavailable.
+- **Wallpaper auto-theme extraction**: one-click dominant & accent color
+  extraction from the active wallpaper, synthesized into a dual-mode palette
+  that passes the 28-pair WCAG 2.1 contrast audit with zero failures.
+- **Visual Palette Studio (no CSS required)**: 6 color pickers, base-mode
+  selector, and border-radius selector that generate and apply dual-mode themes
+  in real time.
+- **Saved Theme Library & full JSON backup**: store up to 50 named themes for
+  one-click switching, plus export/import full settings backups.
+- **Wallpaper layout & multi-zone controls**: zoom scale (100%–200%), horizontal
+  and vertical focus (`object-position`), surface opacity slider, optional
+  dark-mode separate wallpaper (`darkSource` with live `data-ds-dark-theme`
+  watching), and optional sidebar frosted glass.
+- **Theme-synced WebGL shaders**: all 4 GPU scenes (`aurora`, `nebula`,
+  `plasma`, `waves`) can optionally grade their palette toward the active
+  theme's primary hue via `uTint` / `uTintMix`.
+- **Floating live-tweak dock & conflict detection**: optional collapsible corner
+  dock (with `-webkit-app-region: no-drag` and `data-window-drag-exclude` for
+  Windows & macOS) to tweak appearance while viewing live chats, plus automatic
+  conflict detection for overlapping DSH appearance plugins.
+- **Standalone Theme Playground & Release CI**: zero-dependency browser preview
+  at `docs/playground/index.html` and automated `.github/workflows/release.yml`.
+
+### Improved
+
+- **Liquid glass optics**: calibrated separate light-mode and dark-mode specular
+  rims, added convex top caustic + bottom bounce sheen, subtle prismatic
+  chromatic dispersion on Balanced/Fine, and three-layer depth shadows while
+  keeping Lite mode single-pass `blur()`.
+- **Reasoning effort slider**: added spring glide transitions on click/keyboard
+  (with zero-lag 1:1 tracking during drag), recessed glass track, glossy fill,
+  jewel thumb with color-reactive center dot, pill value badge, and top-level
+  nebula card aura.
+
+### Tests
+
+- 165 unit assertions (94 core + 71 backdrop/trash) + all 6 compatibility,
+  adversarial, parity, and 42-preset sweep scripts pass.
+
 ## [1.10.0] - 2026-12-14
 
 ### Fixed

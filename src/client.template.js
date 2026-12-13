@@ -101,10 +101,110 @@ window.__ModuleLoader__.load({
       companion: true,
     });
 
+    /** IndexedDB media store for large local images & videos (up to 150MB). */
+    const IDB_DB_NAME = 'dsh-custom-theme-media';
+    const IDB_STORE_NAME = 'blobs';
+    const mediaStore = (() => {
+      const hasIdb = () => typeof indexedDB !== 'undefined' && indexedDB !== null && typeof indexedDB.open === 'function';
+      const openDb = () => new Promise((resolve, reject) => {
+        if (!hasIdb()) { reject(new Error('indexedDB unavailable')); return; }
+        const req = indexedDB.open(IDB_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE_NAME)) db.createObjectStore(IDB_STORE_NAME);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error ?? new Error('indexedDB open failed'));
+      });
+      return {
+        available: hasIdb,
+        async put(key, blob) {
+          const db = await openDb();
+          try {
+            await new Promise((resolve, reject) => {
+              const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+              tx.objectStore(IDB_STORE_NAME).put(blob, key);
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => reject(tx.error ?? new Error('indexedDB write failed'));
+            });
+          } finally { db.close(); }
+        },
+        async get(key) {
+          if (!hasIdb()) return null;
+          const db = await openDb();
+          try {
+            return await new Promise((resolve, reject) => {
+              const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+              const req = tx.objectStore(IDB_STORE_NAME).get(key);
+              req.onsuccess = () => resolve(req.result ?? null);
+              req.onerror = () => reject(req.error ?? new Error('indexedDB read failed'));
+            });
+          } finally { db.close(); }
+        },
+        async remove(key) {
+          if (!hasIdb()) return;
+          const db = await openDb();
+          try {
+            await new Promise((resolve, reject) => {
+              const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+              tx.objectStore(IDB_STORE_NAME).delete(key);
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => reject(tx.error ?? new Error('indexedDB delete failed'));
+            });
+          } finally { db.close(); }
+        },
+      };
+    })();
+
+    /** Detect other installed DSH appearance plugins that may clash on tokens or backdrop layers. */
+    function detectPluginConflicts() {
+      if (typeof document === 'undefined' || !document.head) return [];
+      const found = new Set();
+      const known = [
+        ['dsh-ui-appearance', /dsh-ui-appearance/i],
+        ['dsh-any-background', /dsh-any-background|dsh-any-bg/i],
+        ['dsh-deep-whale', /deep-whale|maid-atelier|orca-link/i],
+        ['dsh-liquid-glass', /dsh-liquid-glass/i],
+        ['deepseek-colorful', /deepseek-colorful/i],
+      ];
+      try {
+        const styles = document.head.querySelectorAll('style[data-plugin], style[id]');
+        for (const el of styles) {
+          const id = `${el.getAttribute('data-plugin') ?? ''} ${el.id ?? ''}`;
+          if (id.includes(PLUGIN_ID)) continue;
+          for (const [label, re] of known) {
+            if (re.test(id)) found.add(label);
+          }
+        }
+      } catch { /* ignore in minimal test DOMs */ }
+      return [...found];
+    }
+
+    /** Normalize the saved theme library array. */
+    function normalizeSavedThemes(raw) {
+      if (!Array.isArray(raw)) return [];
+      const out = [];
+      for (const item of raw) {
+        if (item === null || typeof item !== 'object') continue;
+        if (typeof item.css !== 'string' || item.css.trim() === '') continue;
+        const id = typeof item.id === 'string' && item.id !== '' ? item.id : `t-${out.length + 1}`;
+        const name = typeof item.name === 'string' && item.name.trim() !== '' ? item.name.trim().slice(0, 60) : 'Untitled';
+        out.push({
+          id,
+          name,
+          css: item.css,
+          options: normalizeOptions(item.options),
+          savedAt: typeof item.savedAt === 'number' ? item.savedAt : Date.now(),
+        });
+        if (out.length >= 50) break;
+      }
+      return out;
+    }
+
     /**
      * Read the saved theme, tolerating an unreadable or foreign value.
      *
-     * @returns `{ css, name, enabled, options, backdrop }`.
+     * @returns `{ css, name, enabled, options, backdrop, savedThemes, quickDock }`.
      */
     function loadSaved() {
       const fallback = {
@@ -112,6 +212,8 @@ window.__ModuleLoader__.load({
         suspended: false,
         motion: false,
         reasoningSlider: true,
+        quickDock: false,
+        savedThemes: [],
         options: { ...DEFAULT_OPTIONS },
         backdrop: { ...DEFAULT_BACKDROP },
       };
@@ -146,6 +248,8 @@ window.__ModuleLoader__.load({
           suspended: parsed.suspended === true,
           motion: parsed.motion === true,
           reasoningSlider: parsed.reasoningSlider !== false,
+          quickDock: parsed.quickDock === true,
+          savedThemes: normalizeSavedThemes(parsed.savedThemes),
           options,
           backdrop: normalizeBackdrop(parsed.backdrop).backdrop,
         };
@@ -193,6 +297,47 @@ window.__ModuleLoader__.load({
    scoped to our own card only; the app-wide fix is the fonts-default-off
    migration in loadSaved(). */
 .cctRoot { display: flex; flex-direction: column; gap: 18px; font-synthesis: none; }
+.cctLibList { display: flex; flex-direction: column; gap: 6px; }
+.cctLibItem {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-specific-input-major);
+}
+.cctLibName { flex: 1 1 auto; font-size: 13px; color: var(--dsw-alias-label-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cctVisualGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
+.cctColorField { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.cctColorField input[type="color"] { width: 28px; height: 24px; padding: 0; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 4px; background: transparent; cursor: pointer; }
+.cctConflict {
+  padding: 10px 12px; border-radius: var(--dsw-radius-sm);
+  border: 0.5px solid var(--dsw-alias-label-warning, #d97706);
+  background: color-mix(in srgb, var(--dsw-alias-label-warning, #d97706) 10%, transparent);
+  color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px;
+}
+#dsh-custom-theme-dock {
+  position: fixed; right: 16px; bottom: 16px; z-index: 9998;
+  font-family: inherit; font-size: 12px; color: var(--dsw-alias-label-primary);
+  -webkit-app-region: no-drag;
+}
+#dsh-custom-theme-dock * { -webkit-app-region: no-drag; }
+#dsh-custom-theme-dock .cctDockPill {
+  appearance: none; cursor: pointer; border-radius: 999px; padding: 6px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  color: var(--dsw-alias-label-primary); font: inherit; font-weight: 500;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+}
+#dsh-custom-theme-dock .cctDockPanel {
+  margin-bottom: 8px; width: 248px; padding: 12px; border-radius: 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 88%, transparent);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.26);
+  display: flex; flex-direction: column; gap: 8px;
+}
+#dsh-custom-theme-dock .cctDockRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#dsh-custom-theme-dock input[type="range"] { width: 115px; }
+#dsh-custom-theme-dock select { max-width: 135px; font-size: 12px; background: var(--dsw-specific-input-major); color: var(--dsw-alias-label-primary); border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; padding: 2px 6px; }
 .cctCard {
   border: 0.5px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
@@ -1081,6 +1226,48 @@ window.__ModuleLoader__.load({
       let shaderLast = Number.NaN;
       let shaderStarted = 0;
       let shaderCanvas = null;
+      let activeObjectUrl = null;
+      let activePrimaryRgb = null;
+      let themeAttrObserver = null;
+
+      /** Watch `body[data-ds-dark-theme]` so `darkSource` swaps live when toggling light/dark. */
+      const syncThemeAttrObserver = () => {
+        const needsWatch = !disposed && state.backdrop.enabled === true
+          && state.backdrop.kind !== 'live'
+          && typeof state.backdrop.darkSource === 'string'
+          && state.backdrop.darkSource !== '';
+        if (!needsWatch) {
+          if (themeAttrObserver !== null) { themeAttrObserver.disconnect(); themeAttrObserver = null; }
+          return;
+        }
+        if (themeAttrObserver !== null || typeof MutationObserver !== 'function'
+          || typeof document === 'undefined' || !document.body) return;
+        themeAttrObserver = new MutationObserver(() => {
+          if (!disposed) applyDom();
+        });
+        try {
+          themeAttrObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] });
+        } catch {
+          themeAttrObserver = null;
+        }
+      };
+
+      /** Revoke any session blob URL created from IndexedDB media. */
+      const revokeObjectUrl = () => {
+        if (activeObjectUrl !== null) {
+          try { URL.revokeObjectURL(activeObjectUrl); } catch { /* noop */ }
+          activeObjectUrl = null;
+        }
+      };
+
+      /** Resolve effective backdrop for the current light/dark mode (`darkSource` override). */
+      const effectiveBackdrop = (bd) => {
+        if (bd.kind !== 'live' && typeof bd.darkSource === 'string' && bd.darkSource !== ''
+          && typeof document !== 'undefined' && document.body?.hasAttribute?.('data-ds-dark-theme')) {
+          return { ...bd, source: bd.darkSource };
+        }
+        return bd;
+      };
 
       /** True when the OS asks for reduced motion right now. */
       const wantsReducedMotion = () => typeof window !== 'undefined'
@@ -1128,8 +1315,9 @@ window.__ModuleLoader__.load({
         shaderLast = timestamp;
         const seconds = (timestamp - shaderStarted) / 1000;
         const bd = state.backdrop;
+        const tint = bd.liveFollowTheme === true ? activePrimaryRgb : null;
         try {
-          shaderRenderer.frame(seconds, (bd.liveSpeed ?? 100) / 100, (bd.liveIntensity ?? 100) / 100);
+          shaderRenderer.frame(seconds, (bd.liveSpeed ?? 100) / 100, (bd.liveIntensity ?? 100) / 100, tint);
         } catch {
           // A driver throwing mid-frame leaves nothing usable; drop to the CSS
           // backing scene, which is already painted underneath.
@@ -1219,6 +1407,7 @@ window.__ModuleLoader__.load({
         // Release the GL context first: the canvas is about to be detached, and
         // a detached-but-live context still occupies one of Chromium's ~16 slots.
         stopShader();
+        revokeObjectUrl();
         if (captionDrag !== null) captionDrag.remove();
         captionDrag = null;
         if (dom.media !== null && dom.media.tagName === 'VIDEO') {
@@ -1248,7 +1437,7 @@ window.__ModuleLoader__.load({
        * change rebuilds the element.
        */
       const applyDom = () => {
-        const bd = state.backdrop;
+        const bd = effectiveBackdrop(state.backdrop);
         const css = buildBackdropCss(bd, captionFill);
         const body = typeof document === 'undefined' ? null : document.body;
         if (css === '' || body === null || body === undefined
@@ -1263,6 +1452,7 @@ window.__ModuleLoader__.load({
 
         // Full rebuild only when the media identity changes.
         if (dom.layer !== null && dom.mediaKey !== mediaKey) {
+          revokeObjectUrl();
           if (dom.media !== null && dom.media.tagName === 'VIDEO') {
             try { dom.media.pause(); } catch { /* noop */ }
             dom.media.removeAttribute('src');
@@ -1330,9 +1520,25 @@ window.__ModuleLoader__.load({
             dom.media = live;
           } else {
             const media = document.createElement(mediaInfo.tag);
+            const rawSrc = mediaInfo.attributes.src;
             for (const [key, value] of Object.entries(mediaInfo.attributes)) {
+              if (key === 'src' && isIdbMediaSource(rawSrc)) continue;
               if (value === true) media.setAttribute(key, '');
               else if (value !== false) media.setAttribute(key, String(value));
+            }
+            if (isIdbMediaSource(rawSrc)) {
+              const idbKey = rawSrc.slice(IDB_MEDIA_PREFIX.length);
+              const expectedKey = mediaKey;
+              mediaStore.get(idbKey).then((blob) => {
+                if (disposed || dom.mediaKey !== expectedKey || !blob) return;
+                revokeObjectUrl();
+                const objUrl = URL.createObjectURL(blob);
+                activeObjectUrl = objUrl;
+                media.setAttribute('src', objUrl);
+                if (media.tagName === 'VIDEO' && !shouldPauseVideo(bd)) {
+                  try { const p = media.play(); if (p && p.catch) p.catch(() => {}); } catch { /* noop */ }
+                }
+              }).catch(() => {});
             }
             layer.appendChild(media);
             dom.media = media;
@@ -1372,6 +1578,7 @@ window.__ModuleLoader__.load({
         else body.removeAttribute(BACKDROP_ATTR);
         if (bd.glass) body.setAttribute(GLASS_ATTR, 'on');
         else body.removeAttribute(GLASS_ATTR);
+        syncThemeAttrObserver();
       };
 
       /**
@@ -1404,6 +1611,15 @@ window.__ModuleLoader__.load({
             return { light: original.light, dark: original.dark };
           }
           return null;
+        })();
+        activePrimaryRgb = (() => {
+          const primaryTok = tokens['--dsw-alias-brand-primary'];
+          const pick = primaryTok?.dark ?? primaryTok?.light;
+          if (typeof pick !== 'string') return null;
+          const lin = toLinearRgb(pick);
+          if (lin === null) return null;
+          const toSrgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+          return [toSrgb(lin[0]), toSrgb(lin[1]), toSrgb(lin[2])];
         })();
         Object.assign(tokens, buildBackgroundTokens(state.backdrop, tokens));
         if (Object.keys(tokens).length === 0) return { count: 0, warnings };
@@ -1501,6 +1717,9 @@ window.__ModuleLoader__.load({
                 && document.body.getAttribute(GLASS_ATTR) === 'on',
             },
             motion: state.motion,
+            quickDock: state.quickDock === true,
+            savedThemesCount: Array.isArray(state.savedThemes) ? state.savedThemes.length : 0,
+            conflicts: detectPluginConflicts(),
             streamingFadeSupported: typeof window.Highlight === 'function' && !!window.CSS?.highlights,
             backdropFilterSupported: typeof window.CSS?.supports === 'function'
               ? window.CSS.supports('backdrop-filter', 'blur(1px)')
@@ -1555,7 +1774,8 @@ window.__ModuleLoader__.load({
           // Sliders and valid-to-valid source changes need no token writes.
           const tokensDirty = patch.css !== undefined || patch.enabled !== undefined
             || patch.suspended !== undefined
-            || patch.options !== undefined || hasWallpaper(prev.backdrop) !== hasWallpaper(backdrop);
+            || patch.options !== undefined || hasWallpaper(prev.backdrop) !== hasWallpaper(backdrop)
+            || prev.backdrop.surfaceOpacity !== backdrop.surfaceOpacity;
           if (prev.motion !== next.motion) applyMotion();
           const result = refresh(tokensDirty, prepared);
           const saveError = persist();
@@ -1594,6 +1814,7 @@ window.__ModuleLoader__.load({
           // teardownDom() already calls stopShader(); repeated here so the GL
           // context is released even if the layer never mounted.
           stopShader();
+          if (themeAttrObserver !== null) { themeAttrObserver.disconnect(); themeAttrObserver = null; }
           teardownDom();
           listeners.clear();
         },
@@ -1624,6 +1845,20 @@ window.__ModuleLoader__.load({
         const [showDetail, setShowDetail] = useState(false);
         const [backdropStatus, setBackdropStatus] = useState(null);
         const [urlDraft, setUrlDraft] = useState(null);
+        const [darkUrlDraft, setDarkUrlDraft] = useState(null);
+        const [galleryQuery, setGalleryQuery] = useState('');
+        const [libraryName, setLibraryName] = useState('');
+        const [libraryStatus, setLibraryStatus] = useState(null);
+        const [visualMode, setVisualMode] = useState('dark');
+        const [visualColors, setVisualColors] = useState({
+          background: '#14151a',
+          card: '#1c1e26',
+          primary: '#7c8cff',
+          accent: '#2a2e42',
+          foreground: '#f2f4f8',
+          border: '#2d3140',
+          radius: '0.625rem',
+        });
 
         // Re-render when the controller changes state anywhere else.
         useEffect(() => controller.subscribe(() => bump(value => value + 1)), [controller]);
@@ -1788,15 +2023,38 @@ window.__ModuleLoader__.load({
         ]);
 
         /**
-         * Pick a local image. Real photos are several MB, far beyond a sane
-         * localStorage budget, so downscale to <=1920px and re-encode as JPEG
-         * before storing. Any failure is reported in the status line instead of
-         * silently leaving the wallpaper empty.
+         * Pick a local image or video. When IndexedDB is available, store the
+         * full-resolution image or local video (up to 150MB) cleanly without
+         * touching localStorage's ~5MB quota; otherwise fall back to downscaled
+         * JPEG data URL for images.
          */
         const onPickFile = useCallback((event) => {
           const file = event.target.files?.[0];
           if (file === undefined) return;
-          if (!/^image\/(png|jpe?g|webp|gif|avif|bmp)$/i.test(file.type)) {
+          const isImg = /^image\/(png|jpe?g|webp|gif|avif|bmp)$/i.test(file.type);
+          const isVid = /^video\/(mp4|webm|ogg)$/i.test(file.type);
+          if (!isImg && !isVid) {
+            setBackdropStatus({ kind: 'err', text: t('bg.errMediaOnly') });
+            return;
+          }
+          if (file.size > MAX_IDB_MEDIA_BYTES) {
+            setBackdropStatus({ kind: 'err', text: t('bg.errMediaTooLarge') });
+            return;
+          }
+          if (mediaStore.available()) {
+            const key = 'wallpaper-main';
+            mediaStore.put(key, file).then(() => {
+              const targetKind = isVid ? 'video' : 'image';
+              if (updateBackdrop({ enabled: true, kind: targetKind, source: `${IDB_MEDIA_PREFIX}${key}` })) {
+                setUrlDraft(null);
+                setBackdropStatus({ kind: 'ok', text: t(isVid ? 'bg.pickVideoOk' : 'bg.pickIdbOk') });
+              }
+            }).catch((error) => {
+              setBackdropStatus({ kind: 'err', text: `${t('bg.errRead')}: ${String(error)}` });
+            });
+            return;
+          }
+          if (isVid) {
             setBackdropStatus({ kind: 'err', text: t('bg.errImageOnly') });
             return;
           }
@@ -1836,6 +2094,122 @@ window.__ModuleLoader__.load({
           };
           reader.readAsDataURL(file);
         }, [updateBackdrop, t]);
+
+        /** Extract dominant colors from the active wallpaper element and apply a WCAG-safe theme. */
+        const onExtractWallpaperTheme = useCallback(() => {
+          try {
+            const layer = typeof document !== 'undefined' ? document.getElementById(BACKDROP_LAYER_ID) : null;
+            const media = layer?.querySelector('img, video');
+            if (!media) {
+              setBackdropStatus({ kind: 'err', text: t('bg.extractErr') });
+              return;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = 64;
+            canvas.height = 64;
+            const ctx2d = canvas.getContext('2d');
+            if (!ctx2d) throw new Error('no 2d context');
+            ctx2d.drawImage(media, 0, 0, 64, 64);
+            const pixels = ctx2d.getImageData(0, 0, 64, 64).data;
+            const extracted = extractPaletteFromPixels(pixels, 64, 64);
+            if (!extracted) {
+              setBackdropStatus({ kind: 'err', text: t('bg.extractErr') });
+              return;
+            }
+            const css = synthesizeThemeFromColors({
+              background: extracted.background,
+              primary: extracted.primary,
+              accent: extracted.accent,
+              mode: extracted.isDark ? 'dark' : 'light',
+              name: 'Wallpaper Auto',
+            });
+            setDraft(css);
+            const res = controller.update({ css, name: 'Wallpaper Auto', enabled: true, suspended: false });
+            if (res.rejected) {
+              setBackdropStatus({ kind: 'err', text: t('bg.extractErr') });
+            } else {
+              setBackdropStatus({ kind: 'ok', text: t('bg.extractOk') });
+            }
+          } catch {
+            setBackdropStatus({ kind: 'err', text: t('bg.extractErr') });
+          }
+        }, [controller, t]);
+
+        /** Generate & apply a dual-mode theme from the Visual Palette Studio pickers. */
+        const onApplyVisual = useCallback(() => {
+          const css = synthesizeThemeFromColors({
+            ...visualColors,
+            mode: visualMode,
+            name: 'Visual Studio',
+          });
+          setDraft(css);
+          const res = controller.update({ css, name: 'Visual Studio', enabled: true, suspended: false });
+          setStatus(res.rejected
+            ? { kind: 'err', text: t('status.nothing') }
+            : { kind: 'ok', text: t('visual.applied') });
+        }, [visualColors, visualMode, controller, t]);
+
+        /** Save the current theme into the multi-theme library. */
+        const onSaveToLibrary = useCallback(() => {
+          const st = controller.get();
+          const css = (draft.trim() !== '' ? draft : st.css).trim();
+          if (css === '') { setLibraryStatus({ kind: 'err', text: t('status.empty') }); return; }
+          const label = (libraryName.trim() || st.name || 'Custom Theme').slice(0, 60);
+          const entry = {
+            id: `t-${Date.now().toString(36)}`,
+            name: label,
+            css,
+            options: st.options,
+            savedAt: Date.now(),
+          };
+          const nextList = [entry, ...(st.savedThemes ?? []).filter(x => x.name !== label)].slice(0, 50);
+          controller.update({ savedThemes: nextList });
+          setLibraryName('');
+          setLibraryStatus({ kind: 'ok', text: format(t('library.saved'), { name: label }) });
+        }, [controller, draft, libraryName, t]);
+
+        const onExportBackup = useCallback(() => {
+          const st = controller.get();
+          const payload = JSON.stringify({ version: 2, exportedAt: new Date().toISOString(), state: st }, null, 2);
+          try {
+            const blob = new Blob([payload], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'dsh-custom-theme-backup.json';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          } catch { /* fallback ignored in non-DOM test env */ }
+        }, [controller]);
+
+        const onImportBackup = useCallback((event) => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(String(reader.result ?? ''));
+              const incoming = parsed?.state ?? parsed;
+              if (!incoming || typeof incoming !== 'object') throw new Error('invalid');
+              controller.update({
+                css: typeof incoming.css === 'string' ? incoming.css : '',
+                name: typeof incoming.name === 'string' ? incoming.name : '',
+                enabled: incoming.enabled === true,
+                suspended: incoming.suspended === true,
+                motion: incoming.motion === true,
+                quickDock: incoming.quickDock === true,
+                options: normalizeOptions(incoming.options),
+                backdrop: normalizeBackdrop(incoming.backdrop).backdrop,
+                savedThemes: normalizeSavedThemes(incoming.savedThemes),
+              });
+              if (typeof incoming.css === 'string') setDraft(incoming.css);
+              setLibraryStatus({ kind: 'ok', text: t('library.imported') });
+            } catch {
+              setLibraryStatus({ kind: 'err', text: t('library.importErr') });
+            }
+          };
+          reader.readAsText(file);
+        }, [controller, t]);
 
         const detail = useMemo(() => {
           if (appliedParsed === null) return null;
@@ -1993,40 +2367,196 @@ window.__ModuleLoader__.load({
             }),
           ]),
 
+          h('div', { className: 'cctMaster', key: 'quick-dock' }, [
+            h('div', { className: 'cctMasterText', key: 'text' }, [
+              h('div', { className: 'cctMasterTitle', key: 'title' }, t('dock.enable')),
+              h('div', { className: 'cctMasterHint', key: 'hint' }, t('dock.hint')),
+            ]),
+            h('button', {
+              key: 'switch',
+              type: 'button',
+              className: 'cctSwitch',
+              role: 'switch',
+              'aria-checked': state.quickDock === true,
+              'aria-label': t('dock.enable'),
+              'data-on': String(state.quickDock === true),
+              onClick: () => {
+                controller.update({ quickDock: !(controller.get().quickDock === true) });
+              },
+            }),
+          ]),
+
+          (() => {
+            const conflicts = detectPluginConflicts();
+            if (conflicts.length === 0) return null;
+            return h('div', { className: 'cctConflict', key: 'conflicts', role: 'alert' }, [
+              h('strong', { key: 't' }, `${t('conflict.title')}: `),
+              format(t('conflict.hint'), { list: conflicts.join(', ') }),
+            ]);
+          })(),
+
           // ---- preset gallery -------------------------------------------
           h('div', { className: 'cctCard', key: 'gallery' }, [
             h('div', { className: 'cctTitle', key: 'title' }, t('gallery.title')),
             h('div', { className: 'cctHint', key: 'hint' }, t('gallery.hint')),
-            h('div', { className: 'cctGallery', key: 'grid' }, tiles.map(({ preset, palette }) => h('button', {
-              key: preset.id,
-              type: 'button',
-              className: 'cctTile',
-              'data-preset': preset.id,
-              'data-active': activeId === preset.id ? 'true' : 'false',
-              'aria-label': preset.label,
-              title: preset.label,
-              onClick: () => onPickPreset(preset),
-            }, [
-              h('span', { key: 'sw', className: 'cctTileSwatch' }, [
-                // Light half, then dark half: the same four roles in each
-                // scheme, so the tile shows both palettes at once.
-                h('span', { key: 'l', className: 'cctTileHalf' }, (palette.light.length === 0
-                  ? ['transparent']
-                  : palette.light).map((colour, index) => h('span', {
-                  key: `l${index}`,
-                  className: 'cctTileBand',
-                  style: { background: colour },
-                }))),
-                h('span', { key: 'd', className: 'cctTileHalf' }, (palette.dark.length === 0
-                  ? ['transparent']
-                  : palette.dark).map((colour, index) => h('span', {
-                  key: `d${index}`,
-                  className: 'cctTileBand',
-                  style: { background: colour },
-                }))),
+            h('input', {
+              key: 'search',
+              type: 'search',
+              className: 'cctInputSmall',
+              value: galleryQuery,
+              placeholder: t('gallery.search'),
+              'aria-label': t('gallery.search'),
+              onChange: event => setGalleryQuery(event.target.value),
+            }),
+            (() => {
+              const q = galleryQuery.trim().toLowerCase();
+              const filtered = q === '' ? tiles
+                : tiles.filter(({ preset }) => preset.label.toLowerCase().includes(q) || preset.id.includes(q));
+              if (filtered.length === 0) {
+                return h('div', { className: 'cctHint', key: 'empty' }, t('gallery.empty'));
+              }
+              return h('div', { className: 'cctGallery', key: 'grid' }, filtered.map(({ preset, palette }) => h('button', {
+                key: preset.id,
+                type: 'button',
+                className: 'cctTile',
+                'data-preset': preset.id,
+                'data-active': activeId === preset.id ? 'true' : 'false',
+                'aria-label': preset.label,
+                title: preset.label,
+                onClick: () => onPickPreset(preset),
+              }, [
+                h('span', { key: 'sw', className: 'cctTileSwatch' }, [
+                  // Light half, then dark half: the same four roles in each
+                  // scheme, so the tile shows both palettes at once.
+                  h('span', { key: 'l', className: 'cctTileHalf' }, (palette.light.length === 0
+                    ? ['transparent']
+                    : palette.light).map((colour, index) => h('span', {
+                    key: `l${index}`,
+                    className: 'cctTileBand',
+                    style: { background: colour },
+                  }))),
+                  h('span', { key: 'd', className: 'cctTileHalf' }, (palette.dark.length === 0
+                    ? ['transparent']
+                    : palette.dark).map((colour, index) => h('span', {
+                    key: `d${index}`,
+                    className: 'cctTileBand',
+                    style: { background: colour },
+                  }))),
+                ]),
+                h('span', { key: 'label', className: 'cctTileLabel' }, preset.label),
+              ])));
+            })(),
+          ]),
+
+          // ---- Saved Theme Library & Backup ------------------------------
+          h('div', { className: 'cctCard', key: 'library' }, [
+            h('div', { className: 'cctTitle', key: 'title' }, t('library.title')),
+            h('div', { className: 'cctHint', key: 'hint' }, t('library.hint')),
+            h('div', { className: 'cctRow', key: 'saveRow' }, [
+              h('input', {
+                key: 'name',
+                type: 'text',
+                className: 'cctInputSmall cctGrow',
+                value: libraryName,
+                placeholder: t('library.namePlaceholder'),
+                onChange: event => setLibraryName(event.target.value),
+              }),
+              h('button', {
+                key: 'save', type: 'button', className: 'cctButton',
+                onClick: onSaveToLibrary,
+              }, t('library.save')),
+            ]),
+            (state.savedThemes ?? []).length === 0
+              ? h('div', { className: 'cctHint', key: 'empty' }, t('library.empty'))
+              : h('div', { className: 'cctLibList', key: 'list' }, state.savedThemes.map((item) => h('div', {
+                key: item.id, className: 'cctLibItem',
+              }, [
+                h('span', { key: 'n', className: 'cctLibName' }, item.name),
+                h('button', {
+                  key: 'apply', type: 'button', className: 'cctButton',
+                  onClick: () => {
+                    setDraft(item.css);
+                    controller.update({ css: item.css, name: item.name, options: item.options, enabled: true, suspended: false });
+                  },
+                }, t('library.apply')),
+                h('button', {
+                  key: 'del', type: 'button', className: 'cctButton cctButtonDanger',
+                  onClick: () => {
+                    controller.update({ savedThemes: state.savedThemes.filter(x => x.id !== item.id) });
+                  },
+                }, t('library.delete')),
+              ]))),
+            h('div', { className: 'cctRow', key: 'backupRow' }, [
+              h('button', { key: 'exp', type: 'button', className: 'cctButton', onClick: onExportBackup }, t('library.exportJson')),
+              h('label', { key: 'impL', className: 'cctButton', htmlFor: 'cct-backup-file' }, t('library.importJson')),
+              h('input', {
+                key: 'impI', id: 'cct-backup-file', type: 'file', accept: 'application/json,.json',
+                style: { position: 'absolute', width: 1, height: 1, opacity: 0 },
+                onChange: onImportBackup,
+              }),
+            ]),
+            libraryStatus === null ? null : h('div', {
+              key: 'libStatus', role: 'status',
+              className: `cctStatus ${libraryStatus.kind === 'ok' ? 'cctStatusOk' : 'cctStatusErr'}`,
+            }, libraryStatus.text),
+          ]),
+
+          // ---- Visual Palette Studio (zero-CSS) -------------------------
+          h('div', { className: 'cctCard', key: 'visual' }, [
+            h('div', { className: 'cctTitle', key: 'title' }, t('visual.title')),
+            h('div', { className: 'cctHint', key: 'hint' }, t('visual.hint')),
+            h('div', { className: 'cctRow', key: 'modeRow' }, [
+              h('label', { key: 'l', className: 'cctInlineLabel' }, t('visual.mode')),
+              h('select', {
+                key: 'm', className: 'cctSelect', 'data-role': 'visual-mode', value: visualMode,
+                onChange: event => {
+                  const nextMode = event.target.value;
+                  setVisualMode(nextMode);
+                  const css = synthesizeThemeFromColors({ ...visualColors, mode: nextMode, name: 'Visual Studio' });
+                  setDraft(css);
+                  controller.update({ css, name: 'Visual Studio', enabled: true, suspended: false });
+                },
+              }, [
+                h('option', { key: 'light', value: 'light' }, t('visual.modeLight')),
+                h('option', { key: 'dark', value: 'dark' }, t('visual.modeDark')),
               ]),
-              h('span', { key: 'label', className: 'cctTileLabel' }, preset.label),
+              h('label', { key: 'rl', className: 'cctInlineLabel' }, t('visual.radius')),
+              h('select', {
+                key: 'r', className: 'cctSelect', 'data-role': 'visual-radius', value: visualColors.radius,
+                onChange: event => {
+                  const nextColors = { ...visualColors, radius: event.target.value };
+                  setVisualColors(nextColors);
+                  const css = synthesizeThemeFromColors({ ...nextColors, mode: visualMode, name: 'Visual Studio' });
+                  setDraft(css);
+                  controller.update({ css, name: 'Visual Studio', enabled: true, suspended: false });
+                },
+              }, [
+                h('option', { key: 'r0', value: '0px' }, '0px'),
+                h('option', { key: 'r1', value: '0.375rem' }, '6px'),
+                h('option', { key: 'r2', value: '0.625rem' }, '10px'),
+                h('option', { key: 'r3', value: '1rem' }, '16px'),
+              ]),
+            ]),
+            h('div', { className: 'cctVisualGrid', key: 'grid' }, [
+              ['background', 'visual.bg'],
+              ['card', 'visual.card'],
+              ['primary', 'visual.primary'],
+              ['accent', 'visual.accent'],
+              ['foreground', 'visual.fg'],
+              ['border', 'visual.border'],
+            ].map(([field, labelKey]) => h('label', { key: field, className: 'cctColorField' }, [
+              h('input', {
+                key: 'c', type: 'color', value: visualColors[field],
+                onChange: event => setVisualColors(prev => ({ ...prev, [field]: event.target.value })),
+              }),
+              h('span', { key: 't' }, t(labelKey)),
             ]))),
+            h('div', { className: 'cctRow', key: 'applyRow' }, [
+              h('button', {
+                key: 'visualApply', type: 'button', className: 'cctButton',
+                onClick: onApplyVisual,
+              }, t('visual.apply')),
+            ]),
           ]),
 
           h('div', { className: 'cctCard', key: 'intro' }, [
@@ -2125,14 +2655,16 @@ window.__ModuleLoader__.load({
               })),
               slider('liveSpeed', t('bg.liveSpeed'), 20, 300, 10, '%'),
               slider('liveIntensity', t('bg.liveIntensity'), 20, 100, 5, '%'),
+              toggle('liveFollowTheme', t('bg.liveFollowTheme')),
               h('div', { className: 'cctHint', key: 'perf' }, t('bg.liveMotion')),
               h('div', { className: 'cctHint', key: 'gpuNote' }, t('bg.gpuNote')),
             ]),
 
             bd.kind === 'live' ? null : h('input', {
               key: 'url', className: 'cctInputSmall', type: 'text',
-              value: urlDraft ?? (bd.source.startsWith('data:') ? '' : bd.source),
-              placeholder: t(bd.source.startsWith('data:') ? 'bg.localImage' : 'bg.urlPlaceholder'),
+              value: urlDraft ?? (bd.source.startsWith('data:') || isIdbMediaSource(bd.source) ? '' : bd.source),
+              placeholder: t(isIdbMediaSource(bd.source) ? 'bg.localMedia'
+                : (bd.source.startsWith('data:') ? 'bg.localImage' : 'bg.urlPlaceholder')),
               'aria-label': t('bg.urlPlaceholder'),
               spellCheck: false,
               onChange: event => setUrlDraft(event.target.value),
@@ -2141,16 +2673,32 @@ window.__ModuleLoader__.load({
               },
               onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.blur(); },
             }),
+            bd.kind === 'live' ? null : h('input', {
+              key: 'darkUrl', className: 'cctInputSmall', type: 'text',
+              value: darkUrlDraft ?? (bd.darkSource ?? ''),
+              placeholder: t('bg.darkSourcePlaceholder'),
+              'aria-label': t('bg.darkSourcePlaceholder'),
+              spellCheck: false,
+              onChange: event => setDarkUrlDraft(event.target.value),
+              onBlur: () => {
+                if (darkUrlDraft !== null && setBackdrop('darkSource', darkUrlDraft)) setDarkUrlDraft(null);
+              },
+              onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.blur(); },
+            }),
             bd.kind === 'live' ? null : h('div', { className: 'cctRow', key: 'filerow' }, [
-              h('label', { key: 'f', className: 'cctButton', htmlFor: 'cct-bg-file' }, t('bg.pickFile')),
+              h('label', { key: 'f', className: 'cctButton', htmlFor: 'cct-bg-file' }, t('bg.pickMedia')),
               h('input', {
                 key: 'i', id: 'cct-bg-file', type: 'file',
-                accept: 'image/png,image/jpeg,image/webp,image/gif,image/avif',
+                accept: 'image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm',
                 // `display:none` file inputs are unreliable in some Electron
                 // renderers; keep it focusable but visually hidden instead.
                 style: { position: 'absolute', width: 1, height: 1, opacity: 0 },
                 onChange: onPickFile,
               }),
+              h('button', {
+                key: 'extract', type: 'button', className: 'cctButton',
+                onClick: onExtractWallpaperTheme,
+              }, t('bg.extractTheme')),
               h('button', {
                 key: 'clear', type: 'button', className: 'cctButton',
                 'data-role': 'clear-source',
@@ -2165,6 +2713,11 @@ window.__ModuleLoader__.load({
 
             slider('blur', t('bg.blur'), 0, 40, 1, 'px'),
             slider('dim', t('bg.dim'), 0, 70, 1, '%'),
+            slider('surfaceOpacity', t('bg.surfaceOpacity'), 25, 95, 5, '%'),
+            bd.kind === 'live' ? null : slider('scale', t('bg.scale'), 100, 200, 5, '%'),
+            bd.kind === 'live' ? null : slider('posX', t('bg.posX'), 0, 100, 5, '%'),
+            bd.kind === 'live' ? null : slider('posY', t('bg.posY'), 0, 100, 5, '%'),
+            toggle('sidebarGlass', t('bg.sidebarGlass')),
             h('div', { className: 'cctRow', key: 'tint' }, [
               h('label', { key: 'l', className: 'cctInlineLabel' }, t('bg.tint')),
               h('input', {
@@ -2503,12 +3056,108 @@ window.__ModuleLoader__.load({
 
       const controller = createController(resolveTheme);
 
+      /** Mount/unmount the optional floating quick-tweak dock. */
+      const syncQuickDock = (() => {
+        let root = null;
+        let open = false;
+        const remove = () => { if (root !== null) { root.remove(); root = null; } };
+        const render = () => {
+          if (typeof document === 'undefined' || !document.body) return;
+          const st = controller.get();
+          if (st.quickDock !== true) { remove(); return; }
+          if (root === null) {
+            root = document.createElement('div');
+            root.id = 'dsh-custom-theme-dock';
+            root.setAttribute('data-window-drag-exclude', '');
+            document.body.appendChild(root);
+          }
+          root.textContent = '';
+          if (open) {
+            const panel = document.createElement('div');
+            panel.className = 'cctDockPanel';
+            const addToggle = (label, checked, onChange) => {
+              const row = document.createElement('label');
+              row.className = 'cctDockRow';
+              const span = document.createElement('span');
+              span.textContent = label;
+              const inp = document.createElement('input');
+              inp.type = 'checkbox';
+              inp.checked = checked;
+              inp.onchange = () => onChange(inp.checked);
+              row.append(span, inp);
+              panel.appendChild(row);
+            };
+            addToggle(t('dock.theme'), st.enabled && st.suspended !== true, (v) => {
+              controller.update({ suspended: !v });
+            });
+            addToggle(t('dock.bg'), st.backdrop.enabled, (v) => {
+              controller.update({ backdrop: { enabled: v } });
+            });
+            addToggle(t('dock.glass'), st.backdrop.glass, (v) => {
+              controller.update({ backdrop: { glass: v } });
+            });
+            if (Array.isArray(st.savedThemes) && st.savedThemes.length > 0) {
+              const row = document.createElement('div');
+              row.className = 'cctDockRow';
+              const sel = document.createElement('select');
+              const opt0 = document.createElement('option');
+              opt0.value = '';
+              opt0.textContent = st.name || t('library.title');
+              sel.appendChild(opt0);
+              for (const item of st.savedThemes) {
+                const opt = document.createElement('option');
+                opt.value = item.id;
+                opt.textContent = item.name;
+                sel.appendChild(opt);
+              }
+              sel.onchange = () => {
+                const chosen = st.savedThemes.find(x => x.id === sel.value);
+                if (chosen) controller.update({ css: chosen.css, name: chosen.name, options: chosen.options, enabled: true, suspended: false });
+              };
+              const span = document.createElement('span');
+              span.textContent = t('library.apply');
+              row.append(span, sel);
+              panel.appendChild(row);
+            }
+            const addRange = (label, key, min, max, val) => {
+              const row = document.createElement('label');
+              row.className = 'cctDockRow';
+              const span = document.createElement('span');
+              span.textContent = `${label} (${val})`;
+              const inp = document.createElement('input');
+              inp.type = 'range';
+              inp.min = String(min);
+              inp.max = String(max);
+              inp.value = String(val);
+              inp.oninput = () => controller.update({ backdrop: { [key]: Number(inp.value) } });
+              row.append(span, inp);
+              panel.appendChild(row);
+            };
+            addRange(t('bg.blur'), 'blur', 0, 40, st.backdrop.blur);
+            addRange(t('bg.dim'), 'dim', 0, 70, st.backdrop.dim);
+            addRange(t('bg.surfaceOpacity'), 'surfaceOpacity', 25, 95, st.backdrop.surfaceOpacity ?? 55);
+            addRange(t('bg.glassBlur'), 'glassBlur', 0, 32, st.backdrop.glassBlur);
+            root.appendChild(panel);
+          }
+          const pill = document.createElement('button');
+          pill.type = 'button';
+          pill.className = 'cctDockPill';
+          pill.textContent = open ? '× ' + t('dock.title') : '🎨 ' + t('dock.title');
+          pill.setAttribute('aria-label', t('dock.toggle'));
+          pill.onclick = () => { open = !open; render(); };
+          root.appendChild(pill);
+        };
+        return { render, remove };
+      })();
+
       // Stack the saved theme as soon as the plugin runs, so a reload keeps it
       // even when the user never opens Settings. `theme` is injected, so the
       // service is already mounted and no retry loop is needed.
       ctx.effect(() => {
         controller.restore();
-        return () => controller.dispose();
+        syncQuickDock.render();
+        const unsub = controller.subscribe(() => syncQuickDock.render());
+        return () => { unsub(); syncQuickDock.remove(); controller.dispose(); };
       }, 'custom-theme: saved theme layer');
 
 

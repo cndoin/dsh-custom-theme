@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const FIXTURE = new URL('../tests/fixtures/tweakcn-presets.json', import.meta.url);
 const OUT = new URL('../src/presets.json', import.meta.url);
 
-/** id -> display label. Order here is the order in the UI. */
+/** id -> display label. Curated favourites appear first; all remaining presets from the fixture follow. */
 const CURATED = [
   ['claude', 'Claude'],
   ['amethyst-haze', 'Amethyst Haze'],
@@ -30,6 +30,13 @@ const CURATED = [
 
 const { presets } = JSON.parse(readFileSync(FIXTURE, 'utf8'));
 const byId = new Map(presets.map(p => [p.id, p]));
+const titleCase = (id) => id.split('-').map(w => (w ? w[0].toUpperCase() + w.slice(1) : w)).join(' ');
+const ALL_ENTRIES = [
+  ...CURATED,
+  ...presets
+    .filter(p => !CURATED.some(([id]) => id === p.id))
+    .map(p => [p.id, titleCase(p.id)]),
+];
 
 /** Render one preset as tweakcn's full v4 CSS export. */
 function toCss(p, label) {
@@ -72,7 +79,7 @@ ${alias(p.light)}
 }
 
 const out = [];
-for (const [id, label] of CURATED) {
+for (const [id, label] of ALL_ENTRIES) {
   const preset = byId.get(id);
   if (preset === undefined) throw new Error(`fixture has no preset "${id}"`);
   out.push({ id, label, css: toCss(preset, label) });

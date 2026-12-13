@@ -1326,3 +1326,42 @@ test('teardown leaves no node or attribute behind', async () => {
   const leftoverAttrs = after.attrs.filter(a => !before.attrs.includes(a));
   assert.deepEqual(leftoverAttrs, [], `left attributes: ${leftoverAttrs.join(', ')}`);
 });
+
+test('IndexedDB media references, surface opacity, focus/scale, and sidebar glass work cleanly', () => {
+  assert.equal(checkBackgroundUrl('idb:wallpaper-main', 'image').ok, true);
+  assert.equal(checkBackgroundUrl('idb:wallpaper-main', 'video').ok, true);
+  assert.equal(checkBackgroundUrl('idb:../escape', 'image').ok, false);
+
+  const { backdrop } = normalizeBackdrop({
+    enabled: true,
+    kind: 'video',
+    source: 'idb:wallpaper-main',
+    darkSource: 'https://example.com/night.mp4',
+    posX: 25,
+    posY: 75,
+    scale: 130,
+    surfaceOpacity: 40,
+    sidebarGlass: true,
+    liveFollowTheme: true,
+  });
+  assert.equal(backdrop.source, 'idb:wallpaper-main');
+  assert.equal(backdrop.darkSource, 'https://example.com/night.mp4');
+  assert.equal(backdrop.posX, 25);
+  assert.equal(backdrop.posY, 75);
+  assert.equal(backdrop.scale, 130);
+  assert.equal(backdrop.surfaceOpacity, 40);
+  assert.equal(backdrop.sidebarGlass, true);
+  assert.equal(backdrop.liveFollowTheme, true);
+
+  const css = buildBackdropCss(backdrop);
+  assert.match(css, /object-position:\s*25%\s+75%/);
+  assert.match(css, /transform:\s*scale\(1\.3\)/);
+  assert.match(css, /backdrop-filter:/);
+  assert.ok(!css.includes('url("idb:'), 'idb references are never embedded as CSS url()');
+
+  const tokens = buildBackgroundTokens(backdrop, {
+    '--dsw-alias-bg-base': { light: '#ffffff', dark: '#111111' },
+    '--dsw-specific-sidebar-fill': { light: '#f4f4f4', dark: '#1a1a1a' },
+  });
+  assert.match(tokens['--dsw-alias-bg-base'].light, /40%/);
+});

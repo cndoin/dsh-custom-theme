@@ -28,6 +28,8 @@ import {
   contrastRatio, relativeLuminance, toLinearRgb, auditContrast,
   encodeShareCode, decodeShareCode, paletteOf,
   ensureContrast, ensureContrastOn,
+  parseVsCodeTheme, parseBase16Theme,
+  extractPaletteFromPixels, synthesizeThemeFromColors,
 } from '../src/core.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -2406,4 +2408,100 @@ test('the master switch suspends the layer without destroying the saved CSS', as
   assert.equal(back.length, 1, 'the layer came back');
   assert.ok(Object.keys(back[0].tokens).length > 20, 'and it is still the full mapping');
   assert.equal(JSON.parse(store.get('dsh-custom-theme/v1')).suspended, false);
+});
+
+test('VS Code JSONC color themes parse into full dual-mode DSH tokens', () => {
+  const vscodeJsonc = `{
+    // Tokyo Night style workbench colors
+    "name": "Tokyo Night",
+    "type": "dark",
+    "colors": {
+      "editor.background": "#1a1b26",
+      "editor.foreground": "#c0caf5",
+      "sideBar.background": "#16161e",
+      "button.background": "#7aa2f7ff",
+      "button.foreground": "#15161e",
+      "panel.border": "#292e42",
+      "focusBorder": "#7aa2f7",
+      "errorForeground": "#f7768e",
+      "terminal.ansiGreen": "#9ece6a",
+      "terminal.ansiYellow": "#e0af68",
+    },
+  }`;
+  const parsed = parseThemeInput(vscodeJsonc);
+  assert.equal(parsed.source, 'vscode');
+  assert.equal(parsed.name, 'Tokyo Night');
+  assert.equal(parsed.dark.background, '#1a1b26');
+  assert.equal(parsed.dark.primary, '#7aa2f7');
+  const { tokens } = buildOverrides(parsed);
+  assert.ok(Object.keys(tokens).length >= 140, 'emits full token map');
+  assert.ok(tokens['--dsw-alias-bg-base'].light !== tokens['--dsw-alias-bg-base'].dark, 'companion light mode derived');
+});
+
+test('Base16 YAML and JSON themes parse into full dual-mode DSH tokens', () => {
+  const base16Yaml = `
+scheme: "Catppuccin Mocha"
+author: "Catppuccin"
+base00: "1e1e2e"
+base01: "181825"
+base02: "313244"
+base03: "45475a"
+base04: "585b70"
+base05: "cdd6f4"
+base08: "f38ba8"
+base0A: "f9e2af"
+base0B: "a6e3a1"
+base0C: "94e2d5"
+base0D: "89b4fa"
+base0E: "cba6f7"
+`;
+  const parsedYaml = parseThemeInput(base16Yaml);
+  assert.equal(parsedYaml.source, 'base16');
+  assert.equal(parsedYaml.name, 'Catppuccin Mocha');
+  assert.equal(parsedYaml.dark.background, '#1e1e2e');
+  assert.equal(parsedYaml.dark.primary, '#89b4fa');
+  const { tokens } = buildOverrides(parsedYaml);
+  assert.ok(Object.keys(tokens).length >= 140);
+
+  const parsedJson = parseBase16Theme({
+    name: 'Gruvbox Light',
+    base00: '#fbf1c7',
+    base01: '#ebdbb2',
+    base05: '#3c3836',
+    base0D: '#458588',
+  });
+  assert.equal(parsedJson.light.background, '#fbf1c7');
+  assert.equal(parsedJson.light.primary, '#458588');
+});
+
+test('wallpaper pixel extraction and visual palette synthesis pass WCAG 2.1', () => {
+  const pixels = new Uint8ClampedArray(8 * 8 * 4);
+  for (let i = 0; i < 64; i += 1) {
+    const isAccent = i % 5 === 0;
+    pixels[i * 4] = isAccent ? 56 : 20;
+    pixels[i * 4 + 1] = isAccent ? 189 : 24;
+    pixels[i * 4 + 2] = isAccent ? 248 : 48;
+    pixels[i * 4 + 3] = 255;
+  }
+  const palette = extractPaletteFromPixels(pixels, 8, 8);
+  assert.ok(palette !== null);
+  assert.equal(palette.isDark, true);
+  assert.match(palette.background, /^#[0-9a-f]{6}$/);
+  assert.match(palette.primary, /^#[0-9a-f]{6}$/);
+
+  for (const mode of ['light', 'dark']) {
+    const css = synthesizeThemeFromColors({
+      background: palette.background,
+      primary: palette.primary,
+      accent: palette.accent,
+      mode,
+      radius: '0.625rem',
+      name: `Auto ${mode}`,
+    });
+    const parsed = parseThemeInput(css);
+    const { tokens } = buildOverrides(parsed);
+    assert.ok(Object.keys(tokens).length >= 140, `${mode} produces full token set`);
+    assert.equal(auditContrast(tokens, 'light').failing, 0, `${mode} light audit has 0 failures`);
+    assert.equal(auditContrast(tokens, 'dark').failing, 0, `${mode} dark audit has 0 failures`);
+  }
 });

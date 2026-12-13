@@ -1017,27 +1017,298 @@ export function parseThemeInput(text) {
   if (trimmed.startsWith('{')) return parseJsonInput(trimmed);
   if (trimmed.startsWith('[')) {
     try {
-      JSON.parse(trimmed);
+      JSON.parse(stripJsonComments(trimmed));
     } catch {
       return parseThemeCss(trimmed);
     }
     return parseJsonInput(trimmed);
   }
+  // Base16 / Base24 YAML (e.g. `base00: "1e1e2e"` without CSS custom properties).
+  if (/^\s*base00\s*:/im.test(trimmed) && !/--[A-Za-z0-9_-]+\s*:/.test(trimmed)) {
+    return parseBase16Theme(trimmed);
+  }
   return parseThemeCss(trimmed);
 }
 
-/** Parse a verified JSON string, reporting a friendly error on a bad payload. */
-function parseJsonInput(text) {
-  try {
-    return parseThemeJson(JSON.parse(text));
-  } catch {
-    return {
-      light: {}, dark: {}, shared: {},
-      warnings: ['input starts like JSON but could not be parsed; paste the CSS export instead'],
-      counts: { light: 0, dark: 0 },
-      source: 'json',
-    };
+/**
+ * Strip `//`, `/* ... *\/` comments and trailing commas from JSONC payloads
+ * (VS Code color theme files routinely include both).
+ */
+export function stripJsonComments(text) {
+  if (typeof text !== 'string') return '';
+  let out = '';
+  let inString = false;
+  let escape = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (inString) {
+      out += ch;
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      while (i < text.length && text[i] !== '\n') i += 1;
+      if (i < text.length) out += '\n';
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i += 1;
+      i += 1;
+      continue;
+    }
+    out += ch;
   }
+  // Remove trailing commas before `}` or `]` outside strings.
+  return out.replace(/,\s*([}\]])/g, '$1');
+}
+
+/** Parse a verified JSON (or JSONC) string, routing tweakcn, VS Code, and Base16 formats. */
+function parseJsonInput(text) {
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    try {
+      payload = JSON.parse(stripJsonComments(text));
+    } catch {
+      return {
+        light: {}, dark: {}, shared: {},
+        warnings: ['input starts like JSON but could not be parsed; paste the CSS export instead'],
+        counts: { light: 0, dark: 0 },
+        source: 'json',
+      };
+    }
+  }
+  // VS Code theme JSON: carries a `colors` map with dot-separated workbench keys.
+  if (isVsCodeThemePayload(payload)) {
+    return parseVsCodeTheme(payload);
+  }
+  // Base16 / Base24 JSON: carries `base00`..`base0F` at top-level or under `palette`.
+  if (isBase16Payload(payload)) {
+    return parseBase16Theme(payload);
+  }
+  return parseThemeJson(payload);
+}
+
+/** Detect a VS Code color theme JSON object. */
+function isVsCodeThemePayload(payload) {
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  if (payload.colors === null || typeof payload.colors !== 'object' || Array.isArray(payload.colors)) return false;
+  const keys = Object.keys(payload.colors);
+  return keys.some(k => k.includes('.'));
+}
+
+/** Detect a Base16 / Base24 JSON object. */
+function isBase16Payload(payload) {
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  const bag = (payload.palette && typeof payload.palette === 'object') ? payload.palette : payload;
+  return typeof bag.base00 === 'string' && (typeof bag.base05 === 'string' || typeof bag.base0D === 'string');
+}
+
+/** Normalize a hex string that may omit `#` or carry 8-digit RGBA alpha. */
+function normalizeHexColor(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().replace(/^['"]|['"]$/g, '');
+  if (/^[0-9a-f]{6}$/i.test(trimmed)) return `#${trimmed.toLowerCase()}`;
+  if (/^[0-9a-f]{3}$/i.test(trimmed)) return `#${trimmed.toLowerCase()}`;
+  if (/^#[0-9a-f]{8}$/i.test(trimmed)) {
+    // Strip alpha only when fully opaque (`ff`); keep translucent hex as rgba().
+    const alphaHex = trimmed.slice(7, 9).toLowerCase();
+    if (alphaHex === 'ff') return trimmed.slice(0, 7).toLowerCase();
+    const r = parseInt(trimmed.slice(1, 3), 16);
+    const g = parseInt(trimmed.slice(3, 5), 16);
+    const b = parseInt(trimmed.slice(5, 7), 16);
+    const a = Math.round((parseInt(alphaHex, 16) / 255) * 100) / 100;
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
+  }
+  return isSafeValue(trimmed) ? trimmed : null;
+}
+
+/**
+ * Parse a VS Code color theme JSON payload into the canonical single-scheme
+ * structure; `ensureTwoSchemes` / `deriveCompanion` then synthesizes the
+ * opposite mode automatically.
+ */
+export function parseVsCodeTheme(payload) {
+  const warnings = [];
+  const colors = payload?.colors && typeof payload.colors === 'object' ? payload.colors : {};
+  const name = typeof payload?.name === 'string' ? payload.name.trim() : '';
+  const first = (...keys) => {
+    for (const key of keys) {
+      const val = normalizeHexColor(colors[key]);
+      if (val !== null) return val;
+    }
+    return null;
+  };
+
+  const background = first('editor.background', 'panel.background', 'sideBar.background');
+  const foreground = first('editor.foreground', 'foreground', 'sideBar.foreground');
+  const card = first('editorWidget.background', 'panel.background', 'editorGroupHeader.tabsBackground', 'sideBar.background') ?? background;
+  const cardFg = first('editorWidget.foreground', 'panelTitle.activeForeground', 'editor.foreground', 'foreground') ?? foreground;
+  const popover = first('menu.background', 'dropdown.background', 'editorHoverWidget.background', 'editorWidget.background') ?? card;
+  const popoverFg = first('menu.foreground', 'dropdown.foreground', 'editor.foreground', 'foreground') ?? foreground;
+  const sidebar = first('sideBar.background', 'activityBar.background', 'panel.background') ?? card;
+  const sidebarFg = first('sideBar.foreground', 'activityBar.foreground', 'foreground') ?? foreground;
+  const primary = first('button.background', 'activityBarBadge.background', 'textLink.foreground', 'focusBorder', 'statusBar.background');
+  const primaryFg = first('button.foreground', 'activityBarBadge.foreground', 'statusBar.foreground');
+  const secondary = first('button.secondaryBackground', 'badge.background', 'input.background', 'editorGroupHeader.tabsBackground');
+  const secondaryFg = first('button.secondaryForeground', 'badge.foreground', 'foreground');
+  const muted = first('input.background', 'editorGroupHeader.tabsBackground', 'sideBarSectionHeader.background', 'sideBar.background');
+  const mutedFg = first('descriptionForeground', 'editorLineNumber.foreground', 'tab.inactiveForeground', 'sideBarTitle.foreground');
+  const accent = first('list.activeSelectionBackground', 'list.hoverBackground', 'editor.selectionBackground', 'button.hoverBackground');
+  const accentFg = first('list.activeSelectionForeground', 'list.hoverForeground', 'foreground');
+  const destructive = first('errorForeground', 'editorError.foreground', 'inputValidation.errorBorder', 'terminal.ansiRed');
+  const border = first('panel.border', 'editorGroup.border', 'sideBar.border', 'input.border', 'contrastBorder', 'widget.border');
+  const input = first('input.border', 'input.background', 'panel.border') ?? border;
+  const ring = first('focusBorder', 'button.background', 'textLink.foreground') ?? primary;
+  const sidebarBorder = first('sideBar.border', 'activityBar.border', 'panel.border') ?? border;
+  const sidebarPrimary = first('activityBarBadge.background', 'button.background', 'textLink.foreground') ?? primary;
+  const sidebarAccent = first('list.hoverBackground', 'list.activeSelectionBackground') ?? accent;
+  const chart1 = first('terminal.ansiBlue', 'textLink.foreground', 'button.background');
+  const chart2 = first('terminal.ansiGreen', 'gitDecoration.addedResourceForeground');
+  const chart3 = first('terminal.ansiYellow', 'editorWarning.foreground', 'gitDecoration.modifiedResourceForeground');
+  const chart4 = first('terminal.ansiMagenta', 'terminal.ansiCyan');
+
+  const scheme = {};
+  const set = (k, v) => { if (v !== null && v !== undefined) scheme[k] = v; };
+  set('background', background);
+  set('foreground', foreground);
+  set('card', card);
+  set('card-foreground', cardFg);
+  set('popover', popover);
+  set('popover-foreground', popoverFg);
+  set('primary', primary);
+  set('primary-foreground', primaryFg);
+  set('secondary', secondary);
+  set('secondary-foreground', secondaryFg);
+  set('muted', muted);
+  set('muted-foreground', mutedFg);
+  set('accent', accent);
+  set('accent-foreground', accentFg);
+  set('destructive', destructive);
+  set('border', border);
+  set('input', input);
+  set('ring', ring);
+  set('sidebar', sidebar);
+  set('sidebar-foreground', sidebarFg);
+  set('sidebar-primary', sidebarPrimary);
+  set('sidebar-accent', sidebarAccent);
+  set('sidebar-border', sidebarBorder);
+  set('chart-1', chart1);
+  set('chart-2', chart2);
+  set('chart-3', chart3);
+  set('chart-4', chart4);
+
+  const declaredType = typeof payload?.type === 'string' ? payload.type.toLowerCase() : '';
+  const isLight = declaredType === 'light' || declaredType === 'hclight'
+    ? true
+    : (declaredType === 'dark' || declaredType === 'hcdark'
+      ? false
+      : (background ? isLightColor(background) === true : false));
+
+  const light = isLight ? scheme : {};
+  const dark = isLight ? {} : scheme;
+  const counts = { light: Object.keys(light).length, dark: Object.keys(dark).length };
+  if (counts.light === 0 && counts.dark === 0) {
+    warnings.push('no usable workbench colors found in VS Code theme JSON');
+  }
+  return { light, dark, shared: {}, warnings, counts, source: 'vscode', name };
+}
+
+/**
+ * Parse a Base16 / Base24 theme from either a JSON object or YAML text.
+ */
+export function parseBase16Theme(input) {
+  const warnings = [];
+  const rawMap = {};
+  let name = '';
+
+  if (typeof input === 'string') {
+    for (const line of input.split(/\r?\n/)) {
+      const clean = line.replace(/#(?![0-9a-f]{3,8}\b).*$/i, '').trim();
+      if (clean === '') continue;
+      const m = clean.match(/^([A-Za-z0-9_-]+)\s*:\s*(.+)$/);
+      if (m === null) continue;
+      const key = m[1].toLowerCase();
+      const val = m[2].trim().replace(/^['"]|['"]$/g, '');
+      if (key === 'scheme' || key === 'name') {
+        if (name === '') name = val;
+      } else if (/^base[0-9a-f]{2}$/i.test(key)) {
+        rawMap[key] = val;
+      }
+    }
+  } else if (input !== null && typeof input === 'object') {
+    if (typeof input.scheme === 'string') name = input.scheme.trim();
+    else if (typeof input.name === 'string') name = input.name.trim();
+    const bag = (input.palette && typeof input.palette === 'object') ? input.palette : input;
+    for (const [k, v] of Object.entries(bag)) {
+      if (typeof v === 'string' && /^base[0-9a-f]{2}$/i.test(k)) {
+        rawMap[k.toLowerCase()] = v;
+      }
+    }
+  }
+
+  const get = (k) => normalizeHexColor(rawMap[k]);
+  const b00 = get('base00');
+  const b01 = get('base01');
+  const b02 = get('base02');
+  const b03 = get('base03');
+  const b04 = get('base04');
+  const b05 = get('base05');
+  const b08 = get('base08');
+  const b0a = get('base0a');
+  const b0b = get('base0b');
+  const b0c = get('base0c');
+  const b0d = get('base0d');
+  const b0e = get('base0e');
+
+  const scheme = {};
+  const set = (k, v) => { if (v !== null && v !== undefined) scheme[k] = v; };
+  set('background', b00);
+  set('foreground', b05);
+  set('card', b01 ?? b00);
+  set('card-foreground', b05);
+  set('popover', b01 ?? b00);
+  set('popover-foreground', b05);
+  set('sidebar', b01 ?? b00);
+  set('sidebar-foreground', b04 ?? b05);
+  set('sidebar-border', b02 ?? b01);
+  set('primary', b0d ?? b0e ?? b0c);
+  set('primary-foreground', b00);
+  set('secondary', b02 ?? b01);
+  set('secondary-foreground', b05);
+  set('muted', b01 ?? b00);
+  set('muted-foreground', b03 ?? b04);
+  set('accent', b02 ?? b0e);
+  set('accent-foreground', b05);
+  set('destructive', b08);
+  set('border', b02 ?? b01);
+  set('input', b02 ?? b01);
+  set('ring', b0d ?? b0e ?? b0c);
+  set('sidebar-primary', b0d ?? b0e);
+  set('sidebar-accent', b02 ?? b01);
+  set('chart-1', b0d);
+  set('chart-2', b0b);
+  set('chart-3', b0a);
+  set('chart-4', b0c ?? b0e);
+
+  const isLight = b00 ? isLightColor(b00) === true : false;
+  const light = isLight ? scheme : {};
+  const dark = isLight ? {} : scheme;
+  const counts = { light: Object.keys(light).length, dark: Object.keys(dark).length };
+  if (counts.light === 0 && counts.dark === 0) {
+    warnings.push('no Base16 color keys (base00..base0F) found');
+  }
+  return { light, dark, shared: {}, warnings, counts, source: 'base16', name };
 }
 
 // ---------------------------------------------------------------------------
@@ -2781,4 +3052,240 @@ export function describeOverrides(tokens) {
       light: modes.light,
       dark: modes.dark,
     }));
+}
+
+// ---------------------------------------------------------------------------
+// Visual Color Tweaker & Wallpaper Palette Extraction
+// ---------------------------------------------------------------------------
+
+/** Convert 0..255 RGB channels to a lowercase `#rrggbb` hex string. */
+function rgbToHex(r, g, b) {
+  const byte = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  return `#${byte(r)}${byte(g)}${byte(b)}`;
+}
+
+/** Compute HSL (h in 0..360, s/l in 0..1) from 0..255 RGB. */
+function rgbToHsl(r, g, b) {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+  else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+  else h = ((rn - gn) / d + 4) * 60;
+  return { h, s, l };
+}
+
+/** Convert HSL (h in 0..360, s/l in 0..1) to `#rrggbb`. */
+function hslToHex(h, s, l) {
+  const hn = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r = 0; let g = 0; let b = 0;
+  if (hn < 60) { r = c; g = x; }
+  else if (hn < 120) { r = x; g = c; }
+  else if (hn < 180) { g = c; b = x; }
+  else if (hn < 240) { g = x; b = c; }
+  else if (hn < 300) { r = x; b = c; }
+  else { r = c; b = x; }
+  return rgbToHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+}
+
+/**
+ * Extract a dominant background mood and two vibrant accent colors from raw
+ * RGBA pixel data (e.g. from a downscaled wallpaper `<canvas>`).
+ *
+ * Pure and DOM-free so it is unit-testable in Node. Uses 5-bit per channel
+ * color bucketing (32×32×32) with saturation/luminance weighting so the primary
+ * accent never collapses into muddy grey or pure black/white.
+ *
+ * @param rgbaData - Uint8ClampedArray or numeric array of length >= width*height*4.
+ * @param width - sampled image width.
+ * @param height - sampled image height.
+ * @returns `{ background, primary, accent, isDark, dominantHex }` or `null`.
+ */
+export function extractPaletteFromPixels(rgbaData, width, height) {
+  if (!rgbaData || rgbaData.length < 4 || width <= 0 || height <= 0) return null;
+  const totalPixels = Math.min(Math.floor(rgbaData.length / 4), width * height);
+  const stride = Math.max(1, Math.floor(totalPixels / 4096));
+  const buckets = new Map();
+  let lumaSum = 0;
+  let sampleCount = 0;
+
+  for (let p = 0; p < totalPixels; p += stride) {
+    const idx = p * 4;
+    const a = rgbaData[idx + 3];
+    if (a < 128) continue;
+    const r = rgbaData[idx];
+    const g = rgbaData[idx + 1];
+    const b = rgbaData[idx + 2];
+    const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    let entry = buckets.get(key);
+    if (entry === undefined) {
+      entry = { count: 0, r: 0, g: 0, b: 0 };
+      buckets.set(key, entry);
+    }
+    entry.count += 1;
+    entry.r += r;
+    entry.g += g;
+    entry.b += b;
+    lumaSum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    sampleCount += 1;
+  }
+  if (sampleCount === 0) return null;
+
+  const avgLuma = lumaSum / sampleCount;
+  const isDark = avgLuma < 0.52;
+
+  const swatches = [];
+  for (const entry of buckets.values()) {
+    const r = entry.r / entry.count;
+    const g = entry.g / entry.count;
+    const b = entry.b / entry.count;
+    const hsl = rgbToHsl(r, g, b);
+    const weight = entry.count / sampleCount;
+    // Vibrant score favors saturated, mid-lightness colors with meaningful area.
+    const lumaFitness = 1 - Math.min(1, Math.abs(hsl.l - 0.52) * 2.1);
+    const vibrantScore = (hsl.s * 0.75 + 0.1) * lumaFitness * Math.sqrt(weight);
+    swatches.push({ r, g, b, hsl, weight, vibrantScore });
+  }
+  swatches.sort((a, b) => b.weight - a.weight);
+  const dominant = swatches[0];
+  const dominantHex = rgbToHex(dominant.r, dominant.g, dominant.b);
+
+  const byVibrant = [...swatches].sort((a, b) => b.vibrantScore - a.vibrantScore);
+  const primarySwatch = byVibrant[0] ?? dominant;
+  // Pick an accent at least 35° away in hue from primary when available.
+  const accentSwatch = byVibrant.find(s => {
+    const diff = Math.abs(s.hsl.h - primarySwatch.hsl.h);
+    const hueDist = Math.min(diff, 360 - diff);
+    return hueDist >= 35 && s.hsl.s >= 0.18;
+  }) ?? primarySwatch;
+
+  // Tame the page background so it carries the wallpaper's hue without washing
+  // out text contrast: gentle tint on dark (L≈0.11) or light (L≈0.97).
+  const bgHue = dominant.hsl.h;
+  const bgSat = Math.min(0.22, dominant.hsl.s * 0.45);
+  const background = isDark
+    ? hslToHex(bgHue, bgSat, 0.11)
+    : hslToHex(bgHue, Math.min(0.18, bgSat), 0.97);
+
+  const primarySat = Math.max(0.45, Math.min(0.82, primarySwatch.hsl.s || 0.55));
+  const primary = isDark
+    ? hslToHex(primarySwatch.hsl.h, primarySat, 0.64)
+    : hslToHex(primarySwatch.hsl.h, primarySat, 0.44);
+
+  const accentHue = accentSwatch === primarySwatch ? (primarySwatch.hsl.h + 30) % 360 : accentSwatch.hsl.h;
+  const accentSat = Math.max(0.28, Math.min(0.65, accentSwatch.hsl.s || 0.35));
+  const accent = isDark
+    ? hslToHex(accentHue, accentSat, 0.22)
+    : hslToHex(accentHue, accentSat, 0.92);
+
+  return { background, primary, accent, isDark, dominantHex };
+}
+
+/**
+ * Synthesize a complete, tweakcn-compatible `:root` + `.dark` CSS string from
+ * a small set of visual color picks (used by both the Visual Color Tweaker and
+ * the Wallpaper Auto-Theme extractor).
+ *
+ * Companion mode is derived through `deriveCompanion()` so both light and dark
+ * palettes stay coherent and pass the 28-pair WCAG audit.
+ */
+export function synthesizeThemeFromColors(spec = {}) {
+  const requestedDark = spec.mode === 'dark';
+  const label = typeof spec.name === 'string' && spec.name.trim() !== ''
+    ? spec.name.trim().replace(/\*\//g, '')
+    : 'Custom Palette';
+
+  const safeColor = (val, fallback) => {
+    if (typeof val !== 'string') return fallback;
+    const trimmed = val.trim();
+    return trimmed !== '' && isSafeValue(trimmed) ? trimmed : fallback;
+  };
+
+  const bg = safeColor(spec.background, requestedDark ? '#14151a' : '#fafafa');
+  const isDark = isLightColor(bg) === false;
+  const primary = safeColor(spec.primary, isDark ? '#7c8cff' : '#4f46e5');
+  const radius = typeof spec.radius === 'string' && /^\d+(?:\.\d+)?(?:px|rem|em)$/.test(spec.radius.trim())
+    ? spec.radius.trim()
+    : '0.625rem';
+
+  const primaryHue = hue(primary) ?? 230;
+  const bgHue = hue(bg) ?? primaryHue;
+
+  const buildScheme = (darkMode, useExact) => {
+    const pageBg = useExact
+      ? bg
+      : (darkMode ? hslToHex(bgHue, 0.16, 0.11) : hslToHex(bgHue, 0.14, 0.98));
+    const fgRaw = useExact
+      ? safeColor(spec.foreground, darkMode ? '#f2f4f8' : '#18181b')
+      : (darkMode ? '#f2f4f8' : '#18181b');
+    const fg = ensureContrast(fgRaw, pageBg, 7.0) ?? fgRaw;
+    const cardBg = useExact && spec.card
+      ? safeColor(spec.card, darkMode ? '#1c1e26' : '#ffffff')
+      : (darkMode ? hslToHex(bgHue, 0.14, 0.15) : '#ffffff');
+    const sidebarBg = useExact && spec.sidebar
+      ? safeColor(spec.sidebar, darkMode ? '#101218' : '#f4f5f7')
+      : (darkMode ? hslToHex(bgHue, 0.16, 0.09) : hslToHex(bgHue, 0.12, 0.95));
+    const mutedBg = darkMode ? hslToHex(bgHue, 0.12, 0.19) : hslToHex(bgHue, 0.10, 0.93);
+    const mutedFg = ensureContrast(darkMode ? '#a1a8b8' : '#525866', pageBg, 4.6)
+      ?? (darkMode ? '#b8bfd0' : '#474d59');
+    const schemePrimary = useExact
+      ? primary
+      : (darkMode ? hslToHex(primaryHue, 0.68, 0.66) : hslToHex(primaryHue, 0.68, 0.42));
+    const primaryFg = isLightColor(schemePrimary) ? '#111113' : '#ffffff';
+    const accentBg = useExact && spec.accent
+      ? safeColor(spec.accent, darkMode ? hslToHex(primaryHue, 0.28, 0.22) : hslToHex(primaryHue, 0.35, 0.92))
+      : (darkMode ? hslToHex(primaryHue, 0.28, 0.22) : hslToHex(primaryHue, 0.35, 0.92));
+    const accentFg = ensureContrast(fg, accentBg, 4.6) ?? fg;
+    const borderCol = useExact && spec.border
+      ? safeColor(spec.border, darkMode ? '#2d3140' : '#d8dce5')
+      : (darkMode ? hslToHex(bgHue, 0.12, 0.24) : hslToHex(bgHue, 0.10, 0.86));
+
+    return {
+      background: pageBg,
+      foreground: fg,
+      card: cardBg,
+      'card-foreground': fg,
+      popover: cardBg,
+      'popover-foreground': fg,
+      primary: schemePrimary,
+      'primary-foreground': primaryFg,
+      secondary: mutedBg,
+      'secondary-foreground': fg,
+      muted: mutedBg,
+      'muted-foreground': mutedFg,
+      accent: accentBg,
+      'accent-foreground': accentFg,
+      destructive: darkMode ? '#f87171' : '#dc2626',
+      border: borderCol,
+      input: borderCol,
+      ring: schemePrimary,
+      sidebar: sidebarBg,
+      'sidebar-foreground': fg,
+      'sidebar-primary': schemePrimary,
+      'sidebar-primary-foreground': primaryFg,
+      'sidebar-accent': accentBg,
+      'sidebar-accent-foreground': accentFg,
+      'sidebar-border': borderCol,
+      'sidebar-ring': schemePrimary,
+      radius,
+    };
+  };
+
+  const lightVars = buildScheme(false, !isDark);
+  const darkVars = buildScheme(true, isDark);
+  const renderBlock = (vars) => Object.entries(vars)
+    .map(([k, v]) => `  --${k}: ${v};`)
+    .join('\n');
+
+  return `/* ${label} — generated by dsh-custom-theme */\n:root {\n${renderBlock(lightVars)}\n}\n\n.dark {\n${renderBlock(darkVars)}\n}\n`;
 }

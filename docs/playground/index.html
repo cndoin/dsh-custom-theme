@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DSH Custom Theme Playground — Live Preview &amp; Share Code Generator</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0d0f14;
+      color: #e8ecf4;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+    }
+    @media (max-width: 960px) {
+      body { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: #141720;
+      border-right: 1px solid rgba(255,255,255,0.08);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-height: 100vh;
+      overflow-y: auto;
+    }
+    .panel h1 { font-size: 16px; margin: 0; display: flex; align-items: center; gap: 8px; }
+    .sub { font-size: 12px; color: #9aa3b2; line-height: 1.5; margin: 0; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button, select, input[type="search"], textarea {
+      font: inherit;
+      font-size: 12px;
+      color: #e8ecf4;
+      background: #1d2230;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px;
+      padding: 6px 10px;
+    }
+    button { cursor: pointer; font-weight: 500; }
+    button.primary { background: #5b6cf9; border-color: transparent; color: #fff; }
+    button:hover { filter: brightness(1.08); }
+    textarea {
+      width: 100%;
+      min-height: 140px;
+      resize: vertical;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      line-height: 1.45;
+    }
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      max-height: 210px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .presetBtn {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      text-align: left;
+      padding: 6px 8px;
+      background: #191d28;
+    }
+    .presetBtn.active { border-color: #7c8cff; background: #23293a; }
+    .swatch { display: flex; height: 12px; border-radius: 4px; overflow: hidden; width: 100%; }
+    .swatch span { flex: 1; }
+    .stageWrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      overflow: hidden;
+    }
+    #shaderCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+    }
+    .mockApp {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 920px;
+      height: min(680px, calc(100vh - 48px));
+      border-radius: 16px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 230px 1fr;
+      border: 1px solid var(--dsw-alias-border-l2, rgba(255,255,255,0.12));
+      background: var(--dsw-alias-bg-base, #14151a);
+      color: var(--dsw-alias-label-primary, #f2f4f8);
+      box-shadow: 0 24px 70px rgba(0,0,0,0.45);
+    }
+    .mockApp.hasShader {
+      background: color-mix(in srgb, var(--dsw-alias-bg-base, #14151a) 62%, transparent);
+    }
+    .mockSidebar {
+      background: var(--dsw-specific-sidebar-fill, #101218);
+      border-right: 1px solid var(--dsw-alias-border-l2, rgba(255,255,255,0.08));
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .mockApp.hasShader .mockSidebar {
+      background: color-mix(in srgb, var(--dsw-specific-sidebar-fill, #101218) 62%, transparent);
+      backdrop-filter: blur(14px);
+    }
+    .mockNavItem {
+      padding: 8px 10px;
+      border-radius: var(--dsw-radius-sm, 8px);
+      font-size: 13px;
+      color: var(--dsw-alias-label-secondary, #a1a8b8);
+    }
+    .mockNavItem.active {
+      background: var(--dsw-alias-bg-layer-2, rgba(255,255,255,0.08));
+      color: var(--dsw-alias-label-primary, #fff);
+      font-weight: 500;
+    }
+    .mockMain {
+      display: flex;
+      flex-direction: column;
+      padding: 18px 22px;
+      gap: 14px;
+      overflow-y: auto;
+    }
+    .mockMsg {
+      padding: 12px 14px;
+      border-radius: var(--dsw-radius-md, 12px);
+      background: var(--dsw-alias-bg-layer-1, rgba(255,255,255,0.04));
+      border: 1px solid var(--dsw-alias-border-l2, rgba(255,255,255,0.08));
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .mockMsg.user {
+      align-self: flex-end;
+      background: var(--dsw-alias-brand-primary, #5b6cf9);
+      color: var(--dsw-alias-label-on-brand, #ffffff);
+      border-color: transparent;
+      max-width: 75%;
+    }
+    .mockCode {
+      margin-top: 8px;
+      padding: 10px 12px;
+      border-radius: var(--dsw-radius-sm, 8px);
+      background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,0.3));
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--dsw-alias-label-primary, #e8ecf4);
+    }
+    .mockComposer {
+      margin-top: auto;
+      padding: 12px 14px;
+      border-radius: var(--dsw-radius-lg, 18px);
+      background: var(--dsw-specific-input-major, rgba(255,255,255,0.06));
+      border: 1px solid var(--dsw-alias-border-l2, rgba(255,255,255,0.14));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .mockComposer.glass {
+      background: color-mix(in srgb, var(--dsw-specific-input-major, #222) 28%, transparent);
+      backdrop-filter: blur(14px) saturate(180%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 10px 28px rgba(0,0,0,0.25);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      background: rgba(255,255,255,0.08);
+    }
+    .badge.ok { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+    .badge.warn { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+    .status { font-size: 12px; color: #86efac; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <aside class="panel">
+    <h1>🎨 DSH Custom Theme Playground</h1>
+    <p class="sub">免安装在线预览 42 套预设、粘贴 tweakcn CSS/JSON、VS Code 主题 JSON、Base16 YAML 或 <code>dsct1:</code> 分享码，实时 28 组 WCAG 2.1 体检。</p>
+
+    <div class="row">
+      <button id="modeBtn" type="button">切换浅/深色：深色</button>
+      <button id="glassBtn" type="button">液态玻璃：开</button>
+    </div>
+
+    <div class="row">
+      <label style="font-size:12px;">动态场景</label>
+      <select id="shaderSel">
+        <option value="none">关闭</option>
+        <option value="aurora" selected>极光 (WebGL)</option>
+        <option value="nebula">星云 (WebGL)</option>
+        <option value="plasma">等离子 (WebGL)</option>
+        <option value="waves">波纹 (WebGL)</option>
+      </select>
+      <label style="font-size:12px;display:flex;align-items:center;gap:4px;">
+        <input id="followTheme" type="checkbox" checked /> 跟随主色
+      </label>
+    </div>
+
+    <input id="search" type="search" placeholder="搜索 42 套预设…" />
+    <div id="presets" class="presets"></div>
+
+    <textarea id="cssInput" spellcheck="false" placeholder="粘贴 tweakcn CSS/JSON、VS Code 主题 JSON、Base16 YAML 或 dsct1: 分享码…"></textarea>
+
+    <div class="row">
+      <button id="copyShare" class="primary" type="button">复制 dsct1: 分享码</button>
+      <span id="wcagBadge" class="badge">WCAG: —</span>
+    </div>
+    <div id="status" class="status"></div>
+  </aside>
+
+  <main class="stageWrap">
+    <canvas id="shaderCanvas" aria-hidden="true"></canvas>
+    <section id="mockApp" class="mockApp hasShader">
+      <div class="mockSidebar">
+        <strong style="font-size:13px;">DeepSeek Harness</strong>
+        <div class="mockNavItem active">dsh-custom-theme 架构评审</div>
+        <div class="mockNavItem">WCAG 2.1 对比度检查</div>
+        <div class="mockNavItem">WebGL 动态背景调优</div>
+        <div style="margin-top:auto;font-size:11px;color:var(--dsw-alias-label-tertiary, #7b8498);">
+          v2.0 · 42 Presets · VS Code &amp; Base16
+        </div>
+      </div>
+      <div class="mockMain">
+        <div class="mockMsg user">帮我把这套主题应用到 DeepSeek Harness，并检查所有文字对比度是否达标。</div>
+        <div class="mockMsg">
+          已完成映射，共接管 <strong id="tokCount">0</strong> 个设计令牌（含 38 档静态色阶插值），浅色与深色模式均可一键切换。
+          <div class="mockCode">dsh plugin --profile web add @cndoin/dsh-custom-theme</div>
+          <div style="margin-top:8px;font-size:12px;color:var(--dsw-alias-label-secondary,#9aa3b2);">
+            链接预览：<a href="#top" style="color:var(--dsw-alias-link,#7c8cff);">tweakcn.com</a> ·
+            错误色：<span style="color:var(--dsw-alias-label-error,#f87171);">Error Token</span>
+          </div>
+        </div>
+        <div id="mockComposer" class="mockComposer glass">
+          <span style="color:var(--dsw-alias-label-tertiary,#8b95a7);font-size:13px;">向 DeepSeek Harness 提问…</span>
+          <button type="button" style="background:var(--dsw-alias-brand-primary,#5b6cf9);color:var(--dsw-alias-label-on-brand,#fff);border:none;">发送</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import {
+      parseThemeInput, buildOverrides, auditContrast, encodeShareCode, paletteOf, toLinearRgb,
+    } from '../../src/core.js';
+    import { createShaderRenderer, renderSizeFor } from '../../src/shader.js';
+
+    const presetsRes = await fetch('../../src/presets.json');
+    const PRESETS = await presetsRes.json();
+
+    let mode = 'dark';
+    let glassOn = true;
+    let activePresetId = PRESETS[0]?.id ?? '';
+    let activePrimaryRgb = null;
+    let renderer = null;
+    let rafId = 0;
+    let startTime = performance.now();
+
+    const mockApp = document.getElementById('mockApp');
+    const mockComposer = document.getElementById('mockComposer');
+    const cssInput = document.getElementById('cssInput');
+    const presetsEl = document.getElementById('presets');
+    const searchEl = document.getElementById('search');
+    const wcagBadge = document.getElementById('wcagBadge');
+    const tokCount = document.getElementById('tokCount');
+    const statusEl = document.getElementById('status');
+    const modeBtn = document.getElementById('modeBtn');
+    const glassBtn = document.getElementById('glassBtn');
+    const shaderSel = document.getElementById('shaderSel');
+    const followTheme = document.getElementById('followTheme');
+    const canvas = document.getElementById('shaderCanvas');
+
+    function applyThemeText(text) {
+      const parsed = parseThemeInput(text);
+      const { tokens } = buildOverrides(parsed);
+      const entries = Object.entries(tokens);
+      tokCount.textContent = String(entries.length);
+      for (const [name, pair] of entries) {
+        if (pair && typeof pair[mode] === 'string') {
+          mockApp.style.setProperty(name, pair[mode]);
+        }
+      }
+      const primaryTok = tokens['--dsw-alias-brand-primary']?.[mode];
+      const lin = typeof primaryTok === 'string' ? toLinearRgb(primaryTok) : null;
+      if (lin) {
+        const toSrgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+        activePrimaryRgb = [toSrgb(lin[0]), toSrgb(lin[1]), toSrgb(lin[2])];
+      } else {
+        activePrimaryRgb = null;
+      }
+      const audit = auditContrast(tokens, mode);
+      wcagBadge.textContent = `WCAG (${mode}): ${audit.checked - audit.failing}/${audit.checked} PASS`;
+      wcagBadge.className = `badge ${audit.failing === 0 && audit.checked > 0 ? 'ok' : 'warn'}`;
+    }
+
+    function renderPresets(query = '') {
+      presetsEl.textContent = '';
+      const q = query.trim().toLowerCase();
+      for (const p of PRESETS) {
+        if (q && !p.label.toLowerCase().includes(q) && !p.id.includes(q)) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `presetBtn ${p.id === activePresetId ? 'active' : ''}`;
+        const pal = paletteOf(parseThemeInput(p.css));
+        const sw = document.createElement('div');
+        sw.className = 'swatch';
+        for (const c of [...pal.light.slice(0, 3), ...pal.dark.slice(0, 3)]) {
+          const s = document.createElement('span');
+          s.style.background = c;
+          sw.appendChild(s);
+        }
+        const lbl = document.createElement('span');
+        lbl.textContent = p.label;
+        btn.append(sw, lbl);
+        btn.onclick = () => {
+          activePresetId = p.id;
+          cssInput.value = p.css;
+          applyThemeText(p.css);
+          renderPresets(searchEl.value);
+        };
+        presetsEl.appendChild(btn);
+      }
+    }
+
+    function startShader(sceneId) {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = 0;
+      if (renderer) { renderer.dispose(); renderer = null; }
+      if (sceneId === 'none') {
+        mockApp.classList.remove('hasShader');
+        canvas.style.display = 'none';
+        return;
+      }
+      canvas.style.display = 'block';
+      mockApp.classList.add('hasShader');
+      const rect = canvas.getBoundingClientRect();
+      const size = renderSizeFor(rect.width || 800, rect.height || 600, window.devicePixelRatio);
+      canvas.width = size.width;
+      canvas.height = size.height;
+      const r = createShaderRenderer(canvas, sceneId);
+      if (!r.ok) return;
+      renderer = r;
+      startTime = performance.now();
+      const tick = (now) => {
+        if (!renderer) return;
+        const t = (now - startTime) / 1000;
+        renderer.frame(t, 1.0, 1.0, followTheme.checked ? activePrimaryRgb : null);
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    }
+
+    modeBtn.onclick = () => {
+      mode = mode === 'dark' ? 'light' : 'dark';
+      modeBtn.textContent = `切换浅/深色：${mode === 'dark' ? '深色' : '浅色'}`;
+      applyThemeText(cssInput.value);
+    };
+    glassBtn.onclick = () => {
+      glassOn = !glassOn;
+      glassBtn.textContent = `液态玻璃：${glassOn ? '开' : '关'}`;
+      mockComposer.classList.toggle('glass', glassOn);
+    };
+    shaderSel.onchange = () => startShader(shaderSel.value);
+    searchEl.oninput = () => renderPresets(searchEl.value);
+    cssInput.oninput = () => applyThemeText(cssInput.value);
+    document.getElementById('copyShare').onclick = async () => {
+      const code = encodeShareCode({ css: cssInput.value, name: activePresetId || 'Playground' });
+      try {
+        await navigator.clipboard.writeText(code);
+        statusEl.textContent = '已复制 dsct1: 分享码！直接粘贴进 DeepSeek Harness 即可生效。';
+      } catch {
+        statusEl.textContent = code.slice(0, 80) + '…';
+      }
+    };
+
+    if (PRESETS[0]) {
+      cssInput.value = PRESETS[0].css;
+      applyThemeText(PRESETS[0].css);
+    }
+    renderPresets();
+    startShader(shaderSel.value);
+  </script>
+</body>
+</html>
