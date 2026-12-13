@@ -65,12 +65,12 @@ dsh plugin --profile web install
 ### 离线 / 不用 git 的安装方式
 
 每个 [Release](https://github.com/cndoin/dsh-custom-theme/releases) 都带一个
-`dsh-custom-theme-<版本>.tgz` 附件，里面正好是运行时需要的文件（14 个，约 392 kB），
+`dsh-custom-theme-<版本>.tgz` 附件，里面正好是运行时需要的文件（15 个，约 398 kB），
 **生成好的 `client.js` 已经包含在内**，所以不需要构建、也不需要联网：
 
 ```bash
 mkdir -p "$HOME/.dsh/plugins/dsh-custom-theme"
-tar -xzf dsh-custom-theme-1.5.3.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
+tar -xzf dsh-custom-theme-1.8.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
 dsh plugin --profile web add link:"$HOME/.dsh/plugins/dsh-custom-theme"
 dsh plugin --profile web install
 ```
@@ -78,8 +78,8 @@ dsh plugin --profile web install
 用 Release 说明里公布的哈希校验下载：
 
 ```bash
-sha256sum dsh-custom-theme-1.5.3.tgz
-# 762dee328459fd4439668abd64b45e948389a83a7ff6f20f47040b6ee096881a
+sha256sum dsh-custom-theme-1.8.0.tgz
+# 03a52977e512d9838275cdf0412b20ea9fd18a30f75633c152e567d65a408d3f
 ```
 
 > **没有发布到 npm。** npm 上 `dsh-custom-theme` 这个名字属于另一位作者

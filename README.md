@@ -104,12 +104,12 @@ Then restart the host (`dsh web`) — the host half mounts only at process start
 
 Every [release](https://github.com/cndoin/dsh-custom-theme/releases) carries a
 `dsh-custom-theme-<version>.tgz` attachment. It contains exactly the files the plugin needs at
-runtime (14 files, ~392 kB) — the generated `client.js` is included, so **no build step and no
+runtime (15 files, ~398 kB) — the generated `client.js` is included, so **no build step and no
 network access** are required:
 
 ```bash
 mkdir -p "$HOME/.dsh/plugins/dsh-custom-theme"
-tar -xzf dsh-custom-theme-1.5.3.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
+tar -xzf dsh-custom-theme-1.8.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
 dsh plugin --profile web add link:"$HOME/.dsh/plugins/dsh-custom-theme"
 dsh plugin --profile web install
 ```
@@ -117,8 +117,8 @@ dsh plugin --profile web install
 Verify the download against the hash published in the release notes:
 
 ```bash
-sha256sum dsh-custom-theme-1.5.3.tgz
-# 762dee328459fd4439668abd64b45e948389a83a7ff6f20f47040b6ee096881a
+sha256sum dsh-custom-theme-1.8.0.tgz
+# 03a52977e512d9838275cdf0412b20ea9fd18a30f75633c152e567d65a408d3f
 ```
 
 > **Not on npm.** The name `dsh-custom-theme` on the public registry belongs to a different
