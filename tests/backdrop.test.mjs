@@ -21,6 +21,10 @@ import {
   GPU_SCENE_IDS, liveEngineOf, allLiveSceneIds, backingSceneOf,
 } from '../src/backdrop.js';
 import {
+  DEFAULT_SPLASH, SPLASH_PRESET_IDS, SPLASH_EXIT_IDS, SPLASH_CSS,
+  checkSplashUrl, normalizeSplash,
+} from '../src/splash.js';
+import {
   SHADER_SCENE_IDS, shaderSourceFor, createShaderRenderer,
   frameDecision, shouldDrawFrame, renderSizeFor,
 } from '../src/shader.js';
@@ -1115,7 +1119,7 @@ test('every interactive control in the settings page does something', async () =
   // and copy writes to the clipboard. None of them may reach storage, but none
   // of them may silently do nothing either, so they are held to "does not throw"
   // and checked separately above.
-  const LOCAL_ONLY = new Set(['button:detail', 'button:load', 'button:copy-share']);
+  const LOCAL_ONLY = new Set(['button:detail', 'button:load', 'button:copy-share', 'button:splash-preview']);
 
   const dead = [];
   const checked = new Set();
@@ -1364,4 +1368,42 @@ test('IndexedDB media references, surface opacity, focus/scale, and sidebar glas
     '--dsw-specific-sidebar-fill': { light: '#f4f4f4', dark: '#1a1a1a' },
   });
   assert.match(tokens['--dsw-alias-bg-base'].light, /40%/);
+});
+
+test('custom startup animation validates URLs, normalizes presets/exits, and uses GPU-composited CSS', () => {
+  assert.equal(checkSplashUrl('', 'preset').ok, true);
+  assert.equal(checkSplashUrl('https://example.com/intro.mp4', 'video').ok, true);
+  assert.equal(checkSplashUrl('idb:splash-media', 'video').ok, true);
+  assert.equal(checkSplashUrl('idb:splash-media', 'image').ok, true);
+  assert.equal(checkSplashUrl('javascript:alert(1)', 'image').ok, false);
+  assert.equal(checkSplashUrl('blob:http://localhost/1', 'video').ok, false);
+  assert.equal(checkSplashUrl('data:image/svg+xml;base64,PHN2Zz4=', 'image').ok, false);
+
+  const { splash } = normalizeSplash({
+    enabled: true,
+    kind: 'video',
+    source: 'idb:splash-media',
+    duration: 99999,
+    exit: 'curtain-up',
+    title: 'Welcome',
+    subtitle: 'Ready',
+  });
+  assert.equal(splash.enabled, true);
+  assert.equal(splash.kind, 'video');
+  assert.equal(splash.source, 'idb:splash-media');
+  assert.equal(splash.duration, 6000);
+  assert.equal(splash.exit, 'curtain-up');
+  assert.equal(SPLASH_PRESET_IDS.length, 10);
+  assert.equal(SPLASH_EXIT_IDS.length, 4);
+  assert.equal(DEFAULT_SPLASH.enabled, false);
+  assert.match(SPLASH_CSS, /-webkit-app-region:\s*no-drag/);
+  assert.match(SPLASH_CSS, /prefers-reduced-motion:\s*reduce/);
+});
+
+test('g1455-inspired Fresnel grazing rim and chromatic dispersion emit cleanly without SVG filter readbacks', () => {
+  const balanced = normalizeBackdrop({ glass: true, ...GLASS_PRESETS.balanced, glassPreset: 'balanced' }).backdrop;
+  const css = buildGlassCss(balanced);
+  assert.match(css, /rgba\(186,230,253,/);
+  assert.match(css, /rgba\(245,208,254,/);
+  assert.doesNotMatch(css, /filter: url\(/);
 });

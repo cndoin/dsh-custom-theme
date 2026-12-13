@@ -1,11 +1,9 @@
 # dsh-custom-theme
 
-**Bring [tweakcn](https://tweakcn.com) themes into [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness).**
-Paste a theme's CSS, get both a light and a dark palette applied across the whole UI.
-Ships with optional custom wallpaper (image / video, blur, dim, tint) and an
-Apple-style liquid-glass composer with a pointer-following specular highlight.
+**All-in-one visual customization suite for [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness).**
+Import themes from **[tweakcn](https://tweakcn.com)**, **VS Code JSON/JSONC**, or **Base16 YAML/JSON**, browse **42 built-in presets**, auto-extract WCAG-safe palettes from wallpapers, customize **IndexedDB image/video wallpapers & theme-synced WebGL shaders**, enable **Fresnel liquid glass**, a **nebula reasoning-effort slider**, a **floating live-tweak dock**, and **10 built-in GPU-composited startup animations** (plus custom image/video intros).
 
-[中文说明](README.zh-CN.md) · [Install with an AI agent](docs/ai-install.md)
+[中文说明](README.zh-CN.md) · [Online Theme Playground](docs/playground/index.html) · [Install with an AI agent](docs/ai-install.md)
 
 ![Schematic preview of the light and dark palettes, wallpaper, and glass composer](assets/showcase.png)
 
@@ -20,12 +18,15 @@ Apple-style liquid-glass composer with a pointer-following specular highlight.
 | **Two palettes from one paste** | `:root { … }` → light, `:root.dark { … }` → dark. A single-palette theme gains a legible companion automatically. |
 | **Whole-UI coverage** | 156–180 design tokens per theme: alias layer, specific surfaces, sidebar glass and wash, onboarding, focus rings, radii, fonts, and 38 static colour ramps. Light and dark are delivered separately. |
 | **Master switch** | Turn the theme off without deleting it. Your CSS survives; the stock UI comes back; one click restores the look. |
-| **14-preset gallery** | Each preset drawn as a two-tone tile of its own light *and* dark palette. Click to load, Apply to commit. |
+| **42-preset searchable gallery** | All 42 tweakcn presets rendered as dual light/dark tiles with live search, plus Visual Palette Studio (zero-CSS color pickers) and Saved Theme Library with JSON backup. |
+| **Multi-format import** | Accepts tweakcn/shadcn CSS & registry JSON, **VS Code color theme JSON/JSONC**, **Base16/Base24 YAML & JSON**, and `dsct1:` share codes. |
 | **WCAG 2.1 readability check** | Twenty-eight text/plate pairs graded in the scheme you are looking at, measured on the tokens actually emitted. Below-AA spots are named instead of hidden. |
 | **Share codes** | One `dsct1:…` string carries the CSS *and* the mapping options, so someone else reproduces your theme exactly. |
 | **Paste-safety** | Only CSS custom-property *declarations* are read. Pasted content is never inserted as a stylesheet. `url()`, `@import`, `expression()`, `javascript:`, braces and semicolons are rejected. |
-| **Wallpaper, three ways** | Procedural **live scenes** (pure CSS, no assets, no network), an image URL or local file, or a looping video — with `blur` / `dim` / `tint` sliders. |
-| **Liquid glass** | Frosted composer with a white specular highlight that follows the pointer. The element itself never scales or transforms. |
+| **Wallpaper & WebGL shaders** | Procedural **CSS & theme-synced WebGL scenes**, **IndexedDB local images/videos (up to 150 MB)**, separate dark-mode wallpaper, focus/zoom/surface-opacity sliders, sidebar frost, and **one-click wallpaper color extraction**. |
+| **Liquid glass** | Dual-mode calibrated frosted composer with Fresnel grazing rim, subtle chromatic dispersion, pointer-following specular glow, and click ripples. The element itself never scales or transforms. |
+| **Custom startup animations** | **10 built-in GPU-composited templates** (Aurora Emblem, Linear Light Beam, Liquid Glass Curtain, Raycast Spotlight, macOS Hello, Hacker Terminal Boot, Cyber Pulse, Synthwave Grid, Zen Ink Wash, Minimal Bloom) plus custom image/video intros and 4 silky exit transitions. |
+| **Floating quick dock & conflict guard** | Optional collapsible corner pill for live tweaking while viewing chats, plus automatic conflict detection for overlapping DSH appearance plugins. |
 | **Interaction effects** | Optional fade-in for new reply text, button feedback and glass that stays visible while typing. |
 | **Reasoning effort** | Drag the slider in the composer's model menu and release to apply a level to the current session. Levels and labels come from the active model. The color gets stronger with higher levels, and only the highest level sparkles. The slider is hidden when there is no choice. To use the keyboard, focus Reasoning effort, press Enter, then use the arrow keys. |
 | **Offline, no telemetry** | Everything runs in the renderer. No network requests, no analytics, no account. |

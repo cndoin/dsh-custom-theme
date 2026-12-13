@@ -851,19 +851,26 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
     z-index: -1;
     border-radius: inherit;
     pointer-events: none;
-    /* Convex liquid-glass sheen: crisp top caustic + gentle bottom bounce. */
+    /* Convex liquid-glass sheen + Fresnel grazing perimeter (inspired by PlugFox/g1455). */
     background-image:
       linear-gradient(180deg,
-        rgba(255,255,255,${num(hi * 0.22)}) 0%,
-        rgba(255,255,255,${num(hi * 0.06)}) 28%,
-        transparent 62%,
-        rgba(255,255,255,${num(hi * 0.07)}) 100%);
+        rgba(255,255,255,${num(hi * 0.24)}) 0%,
+        rgba(255,255,255,${num(hi * 0.06)}) 26%,
+        transparent 58%,
+        rgba(255,255,255,${num(hi * 0.08)}) 100%),
+      linear-gradient(135deg,
+        rgba(186,230,253,${num(hi * 0.14)}) 0%,
+        transparent 28%,
+        transparent 72%,
+        rgba(233,213,255,${num(hi * 0.12)}) 100%);
     background-color: color-mix(in srgb, var(--dsw-specific-input-major, #202024) ${Math.round(alpha * 100)}%, transparent);
     box-shadow:
-      inset 0 0 0 1px rgba(255,255,255,${num(hi * 0.34)}),
-      inset 0 1px 0.5px rgba(255,255,255,${num(hi * 0.52)}),
+      inset 0 0 0 1px rgba(255,255,255,${num(hi * 0.36)}),
+      inset 0 1px 0.5px rgba(255,255,255,${num(hi * 0.56)}),
       inset 0 -1px 0.5px rgba(0,0,0,${num(hi * 0.24)}),
-      inset 0 12px 24px -16px rgba(255,255,255,${num(hi * 0.18)});
+      inset 1px 0 0.5px rgba(186,230,253,${num(hi * 0.22)}),
+      inset -1px 0 0.5px rgba(245,208,254,${num(hi * 0.20)}),
+      inset 0 12px 24px -16px rgba(255,255,255,${num(hi * 0.20)});
     -webkit-backdrop-filter: ${filter};
     backdrop-filter: ${filter};
   }

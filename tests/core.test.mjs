@@ -1243,11 +1243,12 @@ test('client.js is up to date with src/ (read-only in-memory rebuild)', async ()
   // the assertion trivially true under `npm run check`. Everything below is
   // read-only: read the sources, replay the inlining/placeholder logic in
   // memory, then compare with the shipped artifact byte for byte.
-  const [template, core, backdrop, shader, reasoning, conversations, presets, dictionaries, shipped] = await Promise.all([
+  const [template, core, backdrop, shader, splash, reasoning, conversations, presets, dictionaries, shipped] = await Promise.all([
     read('src/client.template.js'),
     read('src/core.js'),
     read('src/backdrop.js'),
     read('src/shader.js'),
+    read('src/splash.js'),
     read('src/reasoning.js'),
     read('src/conversation-management.js'),
     read('src/presets.json'),
@@ -1270,6 +1271,7 @@ test('client.js is up to date with src/ (read-only in-memory rebuild)', async ()
     '/*__CORE__*/': () => inlineCore(core),
     '/*__BACKDROP__*/': () => inlineCore(backdrop),
     '/*__SHADER__*/': () => inlineCore(shader),
+    '/*__SPLASH__*/': () => inlineCore(splash),
     '/*__REASONING__*/': () => inlineCore(reasoning),
     '/*__CONVERSATIONS__*/': () => inlineCore(conversations),
     '/*__PRESETS__*/': () => `const PRESETS = ${presets.trim()};`,

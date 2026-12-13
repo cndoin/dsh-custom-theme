@@ -44,6 +44,11 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
     /*__SHADER__*/
 
+    // ---------------------------------------------------------------------
+    // Custom startup / splash animation (generated from src/splash.js).
+    // ---------------------------------------------------------------------
+    /*__SPLASH__*/
+
     /*__REASONING__*/
     /*__CONVERSATIONS__*/
 
@@ -216,6 +221,7 @@ window.__ModuleLoader__.load({
         savedThemes: [],
         options: { ...DEFAULT_OPTIONS },
         backdrop: { ...DEFAULT_BACKDROP },
+        splash: { ...DEFAULT_SPLASH },
       };
       let raw;
       try {
@@ -252,6 +258,7 @@ window.__ModuleLoader__.load({
           savedThemes: normalizeSavedThemes(parsed.savedThemes),
           options,
           backdrop: normalizeBackdrop(parsed.backdrop).backdrop,
+          splash: normalizeSplash(parsed.splash).splash,
         };
       } catch {
         return fallback;
@@ -314,7 +321,10 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px;
 }
 #dsh-custom-theme-dock {
-  position: fixed; right: 16px; bottom: 16px; z-index: 9998;
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  z-index: 9998;
   font-family: inherit; font-size: 12px; color: var(--dsw-alias-label-primary);
   -webkit-app-region: no-drag;
 }
@@ -1184,6 +1194,19 @@ window.__ModuleLoader__.load({
       let disposed = false;
       let captionFill = null;
       let captionDrag = null;
+
+      /** Detect hardware/engine tier for automatic device adaptation across Windows/macOS/Web. */
+      const deviceProfile = (() => {
+        const nav = typeof navigator !== 'undefined' ? navigator : null;
+        const cores = typeof nav?.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : 8;
+        const mem = typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : 8;
+        const lowPower = cores <= 4 || mem <= 4;
+        const platform = typeof document !== 'undefined'
+          ? (document.documentElement?.getAttribute?.('data-platform')
+            ?? (document.documentElement?.hasAttribute?.('data-windows-titlebar') ? 'win32' : 'web'))
+          : 'node';
+        return { lowPower, maxShaderDpr: lowPower ? 1.0 : 1.5, platform };
+      })();
       let stopMotion = null;
 
       const applyMotion = () => {
@@ -1351,6 +1374,7 @@ window.__ModuleLoader__.load({
           rect?.width ?? window.innerWidth ?? 1,
           rect?.height ?? window.innerHeight ?? 1,
           window.devicePixelRatio,
+          deviceProfile.maxShaderDpr,
         );
         canvas.width = size.width;
         canvas.height = size.height;
@@ -1388,7 +1412,7 @@ window.__ModuleLoader__.load({
         if (host === null || host === undefined || typeof host.getBoundingClientRect !== 'function') return;
         const rect = host.getBoundingClientRect();
         if (rect.width < 1 || rect.height < 1) return;
-        const size = renderSizeFor(rect.width, rect.height, window.devicePixelRatio);
+        const size = renderSizeFor(rect.width, rect.height, window.devicePixelRatio, deviceProfile.maxShaderDpr);
         shaderRenderer.resize(size.width, size.height);
       };
 
@@ -1719,6 +1743,7 @@ window.__ModuleLoader__.load({
             motion: state.motion,
             quickDock: state.quickDock === true,
             savedThemesCount: Array.isArray(state.savedThemes) ? state.savedThemes.length : 0,
+            device: deviceProfile,
             conflicts: detectPluginConflicts(),
             streamingFadeSupported: typeof window.Highlight === 'function' && !!window.CSS?.highlights,
             backdropFilterSupported: typeof window.CSS?.supports === 'function'
@@ -1759,7 +1784,15 @@ window.__ModuleLoader__.load({
             }
             backdrop = normalized.backdrop;
           }
-          const next = { ...prev, ...patch, backdrop };
+          let splash = prev.splash ?? { ...DEFAULT_SPLASH };
+          if (patch.splash !== undefined) {
+            const normalizedSplash = normalizeSplash({ ...splash, ...patch.splash });
+            if (patch.splash.source !== undefined && normalizedSplash.sourceError !== null) {
+              return { count: lastCount, warnings: [], saveError: null, sourceError: normalizedSplash.sourceError };
+            }
+            splash = normalizedSplash.splash;
+          }
+          const next = { ...prev, ...patch, backdrop, splash };
           if (patch.options !== undefined) next.options = normalizeOptions(patch.options);
           let prepared;
           if (patch.css !== undefined && next.enabled) {
@@ -1831,19 +1864,237 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
 
     /**
+     * One-shot / on-demand GPU-composited startup animation player.
+     *
+     * Plays at most once per page load when `splash.enabled` is true; calling
+     * `play(config, true)` previews it on demand from Settings.
+     */
+    function createSplashPlayer(t) {
+      let playedOnce = false;
+      let activeCleanup = null;
+
+      const stop = () => {
+        if (typeof activeCleanup === 'function') {
+          const fn = activeCleanup;
+          activeCleanup = null;
+          fn();
+        }
+      };
+
+      const play = (rawConfig, force = false) => {
+        if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') return false;
+        const { splash } = normalizeSplash(rawConfig);
+        if (!force && (splash.enabled !== true || playedOnce)) return false;
+        if (!force) playedOnce = true;
+        stop();
+
+        const reduced = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+          && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const holdMs = reduced ? Math.min(400, splash.duration) : splash.duration;
+
+        const overlay = document.createElement('div');
+        overlay.id = SPLASH_OVERLAY_ID;
+        overlay.setAttribute('data-window-drag-exclude', '');
+        overlay.setAttribute('data-exit', splash.exit);
+        overlay.setAttribute('data-kind', splash.kind);
+        if (splash.kind === 'preset') overlay.setAttribute('data-preset', splash.preset);
+        if (typeof overlay.style?.setProperty === 'function') {
+          overlay.style.setProperty('--splash-fit', splash.fit);
+          overlay.style.setProperty('--splash-duration', `${holdMs}ms`);
+        }
+
+        let objectUrl = null;
+        let holdTimer = 0;
+        let removeTimer = 0;
+        let exiting = false;
+
+        const schedule = (fn, ms) => (typeof setTimeout === 'function' ? setTimeout(fn, ms) : 0);
+        const unschedule = (id) => { if (id && typeof clearTimeout === 'function') clearTimeout(id); };
+
+        const cleanup = () => {
+          unschedule(holdTimer); holdTimer = 0;
+          unschedule(removeTimer); removeTimer = 0;
+          if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('keydown', onKey);
+          }
+          if (objectUrl !== null) {
+            try { URL.revokeObjectURL(objectUrl); } catch { /* noop */ }
+            objectUrl = null;
+          }
+          if (overlay.parentNode) overlay.remove();
+        };
+
+        const beginExit = () => {
+          if (exiting) return;
+          exiting = true;
+          unschedule(holdTimer); holdTimer = 0;
+          overlay.setAttribute('data-exiting', 'true');
+          removeTimer = schedule(() => {
+            if (activeCleanup === cleanup) activeCleanup = null;
+            cleanup();
+          }, reduced ? 200 : 580);
+          if (removeTimer === 0) {
+            if (activeCleanup === cleanup) activeCleanup = null;
+            cleanup();
+          }
+        };
+
+        const onKey = (event) => {
+          if ((event.key === 'Escape' || event.key === ' ' || event.key === 'Enter') && splash.skipOnClick) {
+            event.preventDefault?.();
+            event.stopPropagation?.();
+            beginExit();
+          }
+        };
+
+        if (splash.kind === 'preset') {
+          const bg = document.createElement('div');
+          bg.className = 'cctSplashBg';
+          overlay.appendChild(bg);
+          if (splash.preset === 'cyber-pulse') {
+            const ring1 = document.createElement('div');
+            ring1.className = 'cctSplashRing';
+            const ring2 = document.createElement('div');
+            ring2.className = 'cctSplashRing';
+            ring2.style.animationDelay = '650ms';
+            overlay.append(ring1, ring2);
+          }
+        } else if (splash.source !== '') {
+          const media = document.createElement(splash.kind === 'video' ? 'video' : 'img');
+          media.className = 'cctSplashMedia';
+          if (splash.kind === 'video') {
+            media.setAttribute('autoplay', '');
+            media.setAttribute('muted', '');
+            media.setAttribute('playsinline', '');
+            media.muted = true;
+            if (typeof media.addEventListener === 'function') {
+              media.addEventListener('ended', beginExit);
+              media.addEventListener('error', () => {
+                media.remove();
+                overlay.setAttribute('data-preset', 'aurora-emblem');
+                const fallbackBg = document.createElement('div');
+                fallbackBg.className = 'cctSplashBg';
+                overlay.prepend(fallbackBg);
+              });
+            }
+          } else {
+            media.setAttribute('alt', '');
+            if (typeof media.addEventListener === 'function') {
+              media.addEventListener('error', () => {
+                media.remove();
+                overlay.setAttribute('data-preset', 'aurora-emblem');
+                const fallbackBg = document.createElement('div');
+                fallbackBg.className = 'cctSplashBg';
+                overlay.prepend(fallbackBg);
+              });
+            }
+          }
+          if (isIdbMediaSource(splash.source)) {
+            const key = splash.source.slice(IDB_MEDIA_PREFIX.length);
+            mediaStore.get(key).then((blob) => {
+              if (!blob || !overlay.isConnected) return;
+              objectUrl = URL.createObjectURL(blob);
+              media.setAttribute('src', objectUrl);
+              if (splash.kind === 'video') {
+                try { const p = media.play(); if (p && p.catch) p.catch(() => {}); } catch { /* noop */ }
+              }
+            }).catch(() => {});
+          } else {
+            media.setAttribute('src', splash.source);
+          }
+          overlay.appendChild(media);
+          const scrim = document.createElement('div');
+          scrim.className = 'cctSplashScrim';
+          overlay.appendChild(scrim);
+        }
+
+        if (splash.title.trim() !== '' || splash.subtitle.trim() !== '' || (splash.kind === 'preset' && splash.preset === 'terminal-boot')) {
+          const center = document.createElement('div');
+          center.className = 'cctSplashCenter';
+          if (splash.kind === 'preset' && splash.preset !== 'mac-hello' && splash.preset !== 'terminal-boot') {
+            const emblem = document.createElement('div');
+            emblem.className = 'cctSplashEmblem';
+            emblem.textContent = splash.preset === 'ink-wash' ? '墨' : '✦';
+            center.appendChild(emblem);
+          }
+          if (splash.title.trim() !== '') {
+            const titleEl = document.createElement('div');
+            titleEl.className = 'cctSplashTitle';
+            titleEl.textContent = splash.title;
+            center.appendChild(titleEl);
+          }
+          if (splash.subtitle.trim() !== '') {
+            const subEl = document.createElement('div');
+            subEl.className = 'cctSplashSubtitle';
+            subEl.textContent = splash.subtitle;
+            center.appendChild(subEl);
+          }
+          if (splash.kind === 'preset' && splash.preset === 'terminal-boot') {
+            const term = document.createElement('div');
+            term.className = 'cctSplashTerm';
+            const lines = [
+              '[OK] Loading DeepSeek Harness runtime...',
+              '[OK] Mounting custom theme tokens & WCAG 2.1 guard',
+              '[OK] Initializing GPU backdrop & liquid glass',
+              '[READY] Workspace online _',
+            ];
+            lines.forEach((text, i) => {
+              const row = document.createElement('div');
+              row.className = 'cctSplashTermLine';
+              row.style.animationDelay = `${i * 150}ms`;
+              row.textContent = text;
+              term.appendChild(row);
+            });
+            center.appendChild(term);
+          }
+          const bar = document.createElement('div');
+          bar.className = 'cctSplashBar';
+          const barFill = document.createElement('div');
+          barFill.className = 'cctSplashBarFill';
+          bar.appendChild(barFill);
+          center.appendChild(bar);
+          overlay.appendChild(center);
+        }
+
+        if (splash.skipOnClick) {
+          if (typeof overlay.addEventListener === 'function') overlay.addEventListener('click', beginExit);
+          const skipBtn = document.createElement('button');
+          skipBtn.type = 'button';
+          skipBtn.className = 'cctSplashSkip';
+          skipBtn.textContent = t('splash.skipBtn');
+          skipBtn.onclick = (e) => { e.stopPropagation(); beginExit(); };
+          overlay.appendChild(skipBtn);
+          if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('keydown', onKey);
+          }
+        }
+
+        document.body.appendChild(overlay);
+        activeCleanup = cleanup;
+        holdTimer = schedule(beginExit, holdMs);
+        return true;
+      };
+
+      return { play, stop };
+    }
+
+    /**
      * Build the settings section component.
      *
      * @param t - the bound translate function.
      * @param controller - the theme controller.
+     * @param splashPlayer - optional startup animation player.
      * @returns the React component.
      */
-    function makeSection(t, controller) {
+    function makeSection(t, controller, splashPlayer) {
       return function CustomThemeSection() {
         const [, bump] = useState(0);
         const [draft, setDraft] = useState(() => controller.get().css);
         const [status, setStatus] = useState(null);
         const [showDetail, setShowDetail] = useState(false);
         const [backdropStatus, setBackdropStatus] = useState(null);
+        const [splashStatus, setSplashStatus] = useState(null);
+        const [splashUrlDraft, setSplashUrlDraft] = useState(null);
         const [urlDraft, setUrlDraft] = useState(null);
         const [darkUrlDraft, setDarkUrlDraft] = useState(null);
         const [galleryQuery, setGalleryQuery] = useState('');
@@ -1980,6 +2231,55 @@ window.__ModuleLoader__.load({
         }, [updateBackdrop, t]);
 
         const bd = state.backdrop;
+        const sp = state.splash ?? DEFAULT_SPLASH;
+
+        const setSplash = useCallback((key, value) => {
+          const res = controller.update({ splash: { [key]: value } });
+          if (res.sourceError) {
+            setSplashStatus({ kind: 'err', text: format(t('bg.errUrl'), { reason: res.sourceError }) });
+            return false;
+          }
+          setSplashStatus(null);
+          return true;
+        }, [controller, t]);
+
+        const onPickSplashFile = useCallback((event) => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          const isImg = /^image\/(png|jpe?g|webp|gif|avif|bmp)$/i.test(file.type);
+          const isVid = /^video\/(mp4|webm|ogg)$/i.test(file.type);
+          if (!isImg && !isVid) {
+            setSplashStatus({ kind: 'err', text: t('splash.errMedia') });
+            return;
+          }
+          if (file.size > MAX_IDB_MEDIA_BYTES) {
+            setSplashStatus({ kind: 'err', text: t('splash.errTooLarge') });
+            return;
+          }
+          if (mediaStore.available()) {
+            const key = 'splash-media';
+            mediaStore.put(key, file).then(() => {
+              controller.update({ splash: { enabled: true, kind: isVid ? 'video' : 'image', source: `${IDB_MEDIA_PREFIX}${key}` } });
+              setSplashUrlDraft(null);
+              setSplashStatus({ kind: 'ok', text: t('splash.pickOk') });
+            }).catch((error) => {
+              setSplashStatus({ kind: 'err', text: `${t('bg.errRead')}: ${String(error)}` });
+            });
+            return;
+          }
+          if (isVid) { setSplashStatus({ kind: 'err', text: t('bg.errImageOnly') }); return; }
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string' && reader.result.length <= MAX_DATA_URL_BYTES) {
+              controller.update({ splash: { enabled: true, kind: 'image', source: reader.result } });
+              setSplashUrlDraft(null);
+              setSplashStatus({ kind: 'ok', text: t('splash.pickOk') });
+            } else {
+              setSplashStatus({ kind: 'err', text: t('bg.errTooLarge') });
+            }
+          };
+          reader.readAsDataURL(file);
+        }, [controller, t]);
 
         /**
          * A labelled range input PLUS a discrete-stop dropdown. Both are kept
@@ -2702,7 +3002,11 @@ window.__ModuleLoader__.load({
               h('button', {
                 key: 'clear', type: 'button', className: 'cctButton',
                 'data-role': 'clear-source',
-                onClick: () => { setUrlDraft(null); setBackdrop('source', ''); },
+                onClick: () => {
+                  if (isIdbMediaSource(bd.source)) void mediaStore.remove(bd.source.slice(IDB_MEDIA_PREFIX.length)).catch(() => {});
+                  setUrlDraft(null);
+                  setBackdrop('source', '');
+                },
               }, t('bg.clear')),
             ]),
             backdropStatus === null ? null : h('div', {
@@ -2773,6 +3077,117 @@ window.__ModuleLoader__.load({
             h('div', { className: 'cctHint', key: 'diagTitle' }, t('bg.diagTitle')),
             h('pre', { key: 'diag', className: 'cctDiag' },
               JSON.stringify(controller.diagnose(), null, 2)),
+          ]),
+
+          // ---- Custom Startup / Splash Animation -------------------------
+          h('div', { className: 'cctCard', key: 'splash' }, [
+            h('div', { className: 'cctTitle', key: 'title' }, t('splash.title')),
+            h('div', { className: 'cctHint', key: 'hint' }, t('splash.hint')),
+            h('label', { key: 'en', className: 'cctCheck' }, [
+              h('input', {
+                key: 'i', type: 'checkbox', checked: sp.enabled === true,
+                onChange: event => setSplash('enabled', event.target.checked),
+              }),
+              t('splash.enable'),
+            ]),
+            h('div', { className: 'cctRow', key: 'kindRow' }, [
+              h('label', { key: 'kl', className: 'cctInlineLabel' }, t('splash.kind')),
+              h('select', {
+                key: 'ks', className: 'cctSelect', 'data-role': 'splash-kind', value: sp.kind,
+                onChange: event => setSplash('kind', event.target.value),
+              }, [
+                h('option', { key: 'p', value: 'preset' }, t('splash.kindPreset')),
+                h('option', { key: 'i', value: 'image' }, t('splash.kindImage')),
+                h('option', { key: 'v', value: 'video' }, t('splash.kindVideo')),
+              ]),
+              sp.kind === 'preset' ? h('select', {
+                key: 'ps', className: 'cctSelect', 'data-role': 'splash-preset', value: sp.preset,
+                onChange: event => setSplash('preset', event.target.value),
+              }, SPLASH_PRESET_IDS.map(id => h('option', { key: id, value: id }, t(`splash.preset.${id}`))))
+                : h('select', {
+                  key: 'fs', className: 'cctSelect', 'data-role': 'splash-fit', value: sp.fit,
+                  onChange: event => setSplash('fit', event.target.value),
+                }, [
+                  h('option', { key: 'cover', value: 'cover' }, t('bg.fitCover')),
+                  h('option', { key: 'contain', value: 'contain' }, t('bg.fitContain')),
+                ]),
+            ]),
+            h('div', { className: 'cctRow', key: 'exitRow' }, [
+              h('label', { key: 'el', className: 'cctInlineLabel' }, t('splash.exit')),
+              h('select', {
+                key: 'es', className: 'cctSelect', 'data-role': 'splash-exit', value: sp.exit,
+                onChange: event => setSplash('exit', event.target.value),
+              }, SPLASH_EXIT_IDS.map(id => h('option', { key: id, value: id }, t(`splash.exit.${id}`)))),
+            ]),
+            sp.kind === 'preset' ? null : h('input', {
+              key: 'spUrl', className: 'cctInputSmall', type: 'text',
+              value: splashUrlDraft ?? (sp.source.startsWith('data:') || isIdbMediaSource(sp.source) ? '' : sp.source),
+              placeholder: t(isIdbMediaSource(sp.source) ? 'splash.localMedia' : 'splash.urlPlaceholder'),
+              spellCheck: false,
+              onChange: event => setSplashUrlDraft(event.target.value),
+              onBlur: () => {
+                if (splashUrlDraft !== null && setSplash('source', splashUrlDraft)) setSplashUrlDraft(null);
+              },
+              onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.blur(); },
+            }),
+            sp.kind === 'preset' ? null : h('div', { className: 'cctRow', key: 'spFileRow' }, [
+              h('label', { key: 'f', className: 'cctButton', htmlFor: 'cct-splash-file' }, t('splash.pickMedia')),
+              h('input', {
+                key: 'i', id: 'cct-splash-file', type: 'file',
+                accept: 'image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm',
+                style: { position: 'absolute', width: 1, height: 1, opacity: 0 },
+                onChange: onPickSplashFile,
+              }),
+              h('button', {
+                key: 'clr', type: 'button', className: 'cctButton',
+                onClick: () => {
+                  if (isIdbMediaSource(sp.source)) void mediaStore.remove(sp.source.slice(IDB_MEDIA_PREFIX.length)).catch(() => {});
+                  setSplashUrlDraft(null);
+                  setSplash('source', '');
+                },
+              }, t('splash.clear')),
+            ]),
+            h('div', { className: 'cctSlider', key: 'spDur' }, [
+              h('div', { className: 'cctSliderRow', key: 'r' }, [
+                h('label', { key: 'l', className: 'cctSliderLabel', htmlFor: 'cct-splash-dur' }, t('splash.duration')),
+                h('span', { key: 'v', className: 'cctSliderValue' }, `${(sp.duration / 1000).toFixed(1)}s`),
+              ]),
+              h('input', {
+                key: 's', id: 'cct-splash-dur', className: 'cctRange', type: 'range',
+                min: 600, max: 6000, step: 200, value: sp.duration,
+                onChange: event => setSplash('duration', Number(event.target.value)),
+              }),
+            ]),
+            h('div', { className: 'cctRow', key: 'spTextRow' }, [
+              h('input', {
+                key: 't1', className: 'cctInputSmall cctGrow', type: 'text',
+                value: sp.title, placeholder: t('splash.headline'),
+                onChange: event => setSplash('title', event.target.value),
+              }),
+              h('input', {
+                key: 't2', className: 'cctInputSmall cctGrow', type: 'text',
+                value: sp.subtitle, placeholder: t('splash.subheadline'),
+                onChange: event => setSplash('subtitle', event.target.value),
+              }),
+            ]),
+            h('label', { key: 'skip', className: 'cctCheck' }, [
+              h('input', {
+                key: 'i', type: 'checkbox', checked: sp.skipOnClick !== false,
+                onChange: event => setSplash('skipOnClick', event.target.checked),
+              }),
+              t('splash.skipOnClick'),
+            ]),
+            h('div', { className: 'cctRow', key: 'spActions' }, [
+              h('button', {
+                key: 'preview', type: 'button', className: 'cctButton',
+                'data-role': 'splash-preview',
+                onClick: () => { splashPlayer?.play(controller.get().splash, true); },
+              }, t('splash.preview')),
+            ]),
+            splashStatus === null ? null : h('div', {
+              key: 'spStatus', role: 'status',
+              className: `cctStatus ${splashStatus.kind === 'ok' ? 'cctStatusOk' : 'cctStatusErr'}`,
+            }, splashStatus.text),
           ]),
 
           h('div', { className: 'cctCard', key: 'paste' }, [
@@ -3026,7 +3441,7 @@ window.__ModuleLoader__.load({
         const tag = document.createElement('style');
         tag.dataset.plugin = PLUGIN_ID;
         tag.dataset.pluginCss = `${PLUGIN_ID}/section`;
-        tag.textContent = CSS + REASONING_CSS + CONVERSATION_MANAGEMENT_CSS;
+        tag.textContent = CSS + REASONING_CSS + CONVERSATION_MANAGEMENT_CSS + SPLASH_CSS;
         document.head.appendChild(tag);
         return () => tag.remove();
       }, 'custom-theme: section stylesheet');
@@ -3055,12 +3470,35 @@ window.__ModuleLoader__.load({
       };
 
       const controller = createController(resolveTheme);
+      const splashPlayer = createSplashPlayer(t);
 
-      /** Mount/unmount the optional floating quick-tweak dock. */
+      /** Mount/unmount the optional floating quick-tweak dock (updates controls in-place so dragging never breaks). */
       const syncQuickDock = (() => {
         let root = null;
         let open = false;
-        const remove = () => { if (root !== null) { root.remove(); root = null; } };
+        let builtOpen = null;
+        let builtThemesSig = '';
+        let refs = null;
+
+        const remove = () => {
+          if (root !== null) { root.remove(); root = null; }
+          builtOpen = null;
+          builtThemesSig = '';
+          refs = null;
+        };
+
+        const syncValues = (st) => {
+          if (refs === null) return;
+          if (refs.themeCb) refs.themeCb.checked = st.enabled && st.suspended !== true;
+          if (refs.bgCb) refs.bgCb.checked = st.backdrop.enabled;
+          if (refs.glassCb) refs.glassCb.checked = st.backdrop.glass;
+          for (const [key, entry] of Object.entries(refs.ranges)) {
+            const val = st.backdrop[key] ?? 0;
+            entry.label.textContent = `${entry.title} (${val})`;
+            if (entry.input.value !== String(val)) entry.input.value = String(val);
+          }
+        };
+
         const render = () => {
           if (typeof document === 'undefined' || !document.body) return;
           const st = controller.get();
@@ -3071,11 +3509,20 @@ window.__ModuleLoader__.load({
             root.setAttribute('data-window-drag-exclude', '');
             document.body.appendChild(root);
           }
+          const themesSig = (st.savedThemes ?? []).map(x => `${x.id}:${x.name}`).join('|');
+          if (builtOpen === open && builtThemesSig === themesSig && refs !== null) {
+            syncValues(st);
+            return;
+          }
+          builtOpen = open;
+          builtThemesSig = themesSig;
+          refs = { ranges: {} };
           root.textContent = '';
+
           if (open) {
             const panel = document.createElement('div');
             panel.className = 'cctDockPanel';
-            const addToggle = (label, checked, onChange) => {
+            const addToggle = (refKey, label, checked, onChange) => {
               const row = document.createElement('label');
               row.className = 'cctDockRow';
               const span = document.createElement('span');
@@ -3084,16 +3531,17 @@ window.__ModuleLoader__.load({
               inp.type = 'checkbox';
               inp.checked = checked;
               inp.onchange = () => onChange(inp.checked);
+              refs[refKey] = inp;
               row.append(span, inp);
               panel.appendChild(row);
             };
-            addToggle(t('dock.theme'), st.enabled && st.suspended !== true, (v) => {
+            addToggle('themeCb', t('dock.theme'), st.enabled && st.suspended !== true, (v) => {
               controller.update({ suspended: !v });
             });
-            addToggle(t('dock.bg'), st.backdrop.enabled, (v) => {
+            addToggle('bgCb', t('dock.bg'), st.backdrop.enabled, (v) => {
               controller.update({ backdrop: { enabled: v } });
             });
-            addToggle(t('dock.glass'), st.backdrop.glass, (v) => {
+            addToggle('glassCb', t('dock.glass'), st.backdrop.glass, (v) => {
               controller.update({ backdrop: { glass: v } });
             });
             if (Array.isArray(st.savedThemes) && st.savedThemes.length > 0) {
@@ -3119,17 +3567,18 @@ window.__ModuleLoader__.load({
               row.append(span, sel);
               panel.appendChild(row);
             }
-            const addRange = (label, key, min, max, val) => {
+            const addRange = (title, key, min, max, val) => {
               const row = document.createElement('label');
               row.className = 'cctDockRow';
               const span = document.createElement('span');
-              span.textContent = `${label} (${val})`;
+              span.textContent = `${title} (${val})`;
               const inp = document.createElement('input');
               inp.type = 'range';
               inp.min = String(min);
               inp.max = String(max);
               inp.value = String(val);
               inp.oninput = () => controller.update({ backdrop: { [key]: Number(inp.value) } });
+              refs.ranges[key] = { title, label: span, input: inp };
               row.append(span, inp);
               panel.appendChild(row);
             };
@@ -3155,13 +3604,14 @@ window.__ModuleLoader__.load({
       // service is already mounted and no retry loop is needed.
       ctx.effect(() => {
         controller.restore();
+        splashPlayer.play(controller.get().splash, false);
         syncQuickDock.render();
         const unsub = controller.subscribe(() => syncQuickDock.render());
-        return () => { unsub(); syncQuickDock.remove(); controller.dispose(); };
+        return () => { unsub(); syncQuickDock.remove(); splashPlayer.stop(); controller.dispose(); };
       }, 'custom-theme: saved theme layer');
 
 
-      const Section = makeSection(t, controller);
+      const Section = makeSection(t, controller, splashPlayer);
       if (typeof ctx.inject === 'function') {
         registerReasoningSlider(ctx, t, controller);
         registerConversationManagement(ctx, t, require);

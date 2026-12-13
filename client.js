@@ -4180,19 +4180,26 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
     z-index: -1;
     border-radius: inherit;
     pointer-events: none;
-    /* Convex liquid-glass sheen: crisp top caustic + gentle bottom bounce. */
+    /* Convex liquid-glass sheen + Fresnel grazing perimeter (inspired by PlugFox/g1455). */
     background-image:
       linear-gradient(180deg,
-        rgba(255,255,255,${num(hi * 0.22)}) 0%,
-        rgba(255,255,255,${num(hi * 0.06)}) 28%,
-        transparent 62%,
-        rgba(255,255,255,${num(hi * 0.07)}) 100%);
+        rgba(255,255,255,${num(hi * 0.24)}) 0%,
+        rgba(255,255,255,${num(hi * 0.06)}) 26%,
+        transparent 58%,
+        rgba(255,255,255,${num(hi * 0.08)}) 100%),
+      linear-gradient(135deg,
+        rgba(186,230,253,${num(hi * 0.14)}) 0%,
+        transparent 28%,
+        transparent 72%,
+        rgba(233,213,255,${num(hi * 0.12)}) 100%);
     background-color: color-mix(in srgb, var(--dsw-specific-input-major, #202024) ${Math.round(alpha * 100)}%, transparent);
     box-shadow:
-      inset 0 0 0 1px rgba(255,255,255,${num(hi * 0.34)}),
-      inset 0 1px 0.5px rgba(255,255,255,${num(hi * 0.52)}),
+      inset 0 0 0 1px rgba(255,255,255,${num(hi * 0.36)}),
+      inset 0 1px 0.5px rgba(255,255,255,${num(hi * 0.56)}),
       inset 0 -1px 0.5px rgba(0,0,0,${num(hi * 0.24)}),
-      inset 0 12px 24px -16px rgba(255,255,255,${num(hi * 0.18)});
+      inset 1px 0 0.5px rgba(186,230,253,${num(hi * 0.22)}),
+      inset -1px 0 0.5px rgba(245,208,254,${num(hi * 0.20)}),
+      inset 0 12px 24px -16px rgba(255,255,255,${num(hi * 0.20)});
     -webkit-backdrop-filter: ${filter};
     backdrop-filter: ${filter};
   }
@@ -4940,6 +4947,469 @@ function createShaderRenderer(canvas, sceneId) {
     },
   };
 }
+
+    // ---------------------------------------------------------------------
+    // Custom startup / splash animation (generated from src/splash.js).
+    // ---------------------------------------------------------------------
+    /**
+ * Custom startup / splash animation — pure logic & GPU-composited CSS.
+ *
+ * Supports:
+ *   - Built-in GPU-composited animated presets (zero network, instant paint),
+ *   - Static / animated images (URL, data URL, or IndexedDB `idb:` up to 150MB),
+ *   - Intro videos (URL or local MP4/WebM via IndexedDB `idb:`).
+ *
+ * Performance & safety invariants:
+ *   - Only animates GPU-composited properties (`transform`, `opacity`, `clip-path`),
+ *     never layout properties, so entrance/exit stays locked at 60–120fps.
+ *   - Never traps the user: click/Escape skips immediately and a hard timeout
+ *     always tears down the overlay and revokes any object URL.
+ *   - Respects `prefers-reduced-motion: reduce`, `data-window-drag-exclude`, and
+ *     `-webkit-app-region: no-drag` across Windows, macOS, and Web.
+ *
+ * @module dsh-custom-theme/splash
+ */
+
+const SPLASH_OVERLAY_ID = 'dsh-custom-theme-splash';
+const SPLASH_PRESET_IDS = Object.freeze([
+  'aurora-emblem',
+  'linear-beam',
+  'liquid-curtain',
+  'spotlight-reveal',
+  'mac-hello',
+  'terminal-boot',
+  'cyber-pulse',
+  'neon-grid',
+  'ink-wash',
+  'minimal-bloom',
+]);
+const SPLASH_EXIT_IDS = Object.freeze([
+  'zoom-blur',
+  'fade',
+  'curtain-up',
+  'iris',
+]);
+
+const DEFAULT_SPLASH = Object.freeze({
+  enabled: false,
+  kind: 'preset',             // 'preset' | 'image' | 'video'
+  preset: 'aurora-emblem',    // one of SPLASH_PRESET_IDS
+  source: '',                 // http(s) URL, raster data URL, or idb:<key>
+  fit: 'cover',               // 'cover' | 'contain'
+  duration: 1800,             // 600..6000 ms before exit begins
+  exit: 'zoom-blur',          // one of SPLASH_EXIT_IDS
+  title: 'DeepSeek Harness',  // optional headline (empty = hide text)
+  subtitle: '',               // optional subtitle
+  skipOnClick: true,          // click or Escape dismisses immediately
+});
+
+/** Clamp a numeric splash value safely. */
+function clampSplashNumber(value, min, max, fallback) {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+/**
+ * Validate a splash media URL (same security boundary as wallpaper URLs:
+ * allows `http(s):`, `idb:<key>`, and raster `data:image/...` for images;
+ * refuses `javascript:`, `file:`, `blob:`, SVG data URLs, and unsafe chars).
+ */
+function checkSplashUrl(raw, kind) {
+  if (kind === 'preset') {
+    const val = typeof raw === 'string' ? raw.trim() : '';
+    return val === '' ? { ok: true, value: '' } : { ok: false, reason: 'a preset splash takes no URL' };
+  }
+  if (typeof raw !== 'string' || raw.trim() === '') return { ok: false, reason: 'empty' };
+  const value = raw.trim();
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(value)) return { ok: false, reason: 'control characters' };
+  if (/["'`\\<>(){}]/.test(value)) return { ok: false, reason: 'unsafe characters' };
+  if (/^idb:/i.test(value)) {
+    return /^idb:[a-z0-9_-]{1,64}$/i.test(value)
+      ? { ok: true, value }
+      : { ok: false, reason: 'invalid local media reference' };
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^(https?|data|blob):/i.test(value)) {
+    return { ok: false, reason: 'unsupported scheme' };
+  }
+  if (/^data:/i.test(value)) {
+    if (kind === 'video') return { ok: false, reason: 'a video cannot be a data URL' };
+    if (!/^data:image\/(png|jpe?g|gif|webp|avif|bmp);base64,/i.test(value)) {
+      return { ok: false, reason: 'only raster image data URLs are allowed' };
+    }
+    if (value.length > 1_500_000) return { ok: false, reason: 'image is too large to store' };
+  }
+  if (/^blob:/i.test(value)) {
+    return { ok: false, reason: 'blob URLs are session-only and cannot be persisted' };
+  }
+  return { ok: true, value };
+}
+
+/** Normalize a stored/edited splash config over defaults. */
+function normalizeSplash(raw) {
+  const input = raw !== null && typeof raw === 'object' ? raw : {};
+  const kind = ['image', 'video'].includes(input.kind) ? input.kind : 'preset';
+  const rawSource = typeof input.source === 'string' ? input.source.trim() : '';
+  const checked = kind === 'preset' || rawSource === ''
+    ? { ok: true, value: '' }
+    : checkSplashUrl(rawSource, kind);
+
+  const splash = {
+    enabled: typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_SPLASH.enabled,
+    kind,
+    preset: SPLASH_PRESET_IDS.includes(input.preset) ? input.preset : DEFAULT_SPLASH.preset,
+    source: kind === 'preset' ? '' : (checked.ok ? checked.value : ''),
+    fit: input.fit === 'contain' ? 'contain' : 'cover',
+    duration: clampSplashNumber(input.duration, 600, 6000, DEFAULT_SPLASH.duration),
+    exit: SPLASH_EXIT_IDS.includes(input.exit) ? input.exit : DEFAULT_SPLASH.exit,
+    title: typeof input.title === 'string' ? input.title.slice(0, 80) : DEFAULT_SPLASH.title,
+    subtitle: typeof input.subtitle === 'string' ? input.subtitle.slice(0, 120) : DEFAULT_SPLASH.subtitle,
+    skipOnClick: typeof input.skipOnClick === 'boolean' ? input.skipOnClick : DEFAULT_SPLASH.skipOnClick,
+  };
+  return { splash, sourceError: checked.ok ? null : checked.reason };
+}
+
+/** Pure GPU-composited stylesheet for the startup overlay. */
+const SPLASH_CSS = `
+#${SPLASH_OVERLAY_ID} {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-base, #0e1016);
+  color: var(--dsw-alias-label-primary, #f4f6fb);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-app-region: no-drag;
+  user-select: none;
+  will-change: transform, opacity, clip-path;
+  animation: cctSplashIn 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#${SPLASH_OVERLAY_ID} * { -webkit-app-region: no-drag; }
+@keyframes cctSplashIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+/* ---- Exit transitions (GPU-composited only) ---- */
+#${SPLASH_OVERLAY_ID}[data-exiting="true"][data-exit="fade"] {
+  transition: opacity 460ms cubic-bezier(0.4, 0, 0.2, 1);
+  opacity: 0;
+  pointer-events: none;
+}
+#${SPLASH_OVERLAY_ID}[data-exiting="true"][data-exit="zoom-blur"] {
+  transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1), transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0;
+  transform: scale(1.07);
+  pointer-events: none;
+}
+#${SPLASH_OVERLAY_ID}[data-exiting="true"][data-exit="curtain-up"] {
+  transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 480ms ease;
+  transform: translate3d(0, -100%, 0);
+  opacity: 0.92;
+  pointer-events: none;
+}
+#${SPLASH_OVERLAY_ID}[data-exiting="true"][data-exit="iris"] {
+  transition: clip-path 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 420ms ease 120ms;
+  clip-path: circle(0% at 50% 50%);
+  opacity: 0;
+  pointer-events: none;
+}
+#${SPLASH_OVERLAY_ID}[data-exit="iris"] {
+  clip-path: circle(120% at 50% 50%);
+}
+/* ---- Media backdrop (image / video) ---- */
+#${SPLASH_OVERLAY_ID} .cctSplashMedia {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: var(--splash-fit, cover);
+  object-position: center;
+  will-change: transform, opacity;
+  animation: cctSplashMediaIn 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes cctSplashMediaIn {
+  from { opacity: 0; transform: scale(1.04); }
+  to { opacity: 1; transform: scale(1); }
+}
+#${SPLASH_OVERLAY_ID} .cctSplashScrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 48%, rgba(0,0,0,0.12), rgba(0,0,0,0.48));
+  pointer-events: none;
+}
+/* ---- Built-in preset visuals ---- */
+#${SPLASH_OVERLAY_ID} .cctSplashBg {
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+#${SPLASH_OVERLAY_ID}[data-preset="aurora-emblem"] .cctSplashBg {
+  background:
+    radial-gradient(ellipse 55% 42% at 36% 42%, color-mix(in srgb, var(--dsw-alias-brand-primary, #5b8cff) 52%, transparent), transparent 68%),
+    radial-gradient(ellipse 48% 40% at 66% 56%, color-mix(in srgb, #9333ea 45%, transparent), transparent 70%),
+    radial-gradient(ellipse 42% 35% at 50% 34%, color-mix(in srgb, #22d3ee 32%, transparent), transparent 72%);
+  animation: cctSplashAurora 3600ms cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
+}
+@keyframes cctSplashAurora {
+  from { transform: translate3d(-2%, 1%, 0) scale(1); opacity: 0.82; }
+  to { transform: translate3d(2%, -2%, 0) scale(1.08); opacity: 1; }
+}
+#${SPLASH_OVERLAY_ID}[data-preset="liquid-curtain"] .cctSplashBg {
+  background:
+    linear-gradient(125deg,
+      color-mix(in srgb, var(--dsw-alias-bg-base, #11131a) 90%, #1d2438) 0%,
+      color-mix(in srgb, var(--dsw-alias-brand-primary, #6366f1) 24%, var(--dsw-alias-bg-base, #11131a)) 50%,
+      color-mix(in srgb, var(--dsw-alias-bg-base, #11131a) 92%, #0b0d14) 100%);
+}
+#${SPLASH_OVERLAY_ID}[data-preset="liquid-curtain"] .cctSplashBg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(108deg, transparent 30%, rgba(255,255,255,0.16) 50%, transparent 70%);
+  animation: cctSplashSheen 1800ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes cctSplashSheen {
+  from { transform: translate3d(-65%, 0, 0); }
+  to { transform: translate3d(65%, 0, 0); }
+}
+#${SPLASH_OVERLAY_ID}[data-preset="cyber-pulse"] .cctSplashBg {
+  background:
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--dsw-alias-brand-primary, #38bdf8) 28%, transparent) 0%, transparent 56%);
+}
+#${SPLASH_OVERLAY_ID}[data-preset="cyber-pulse"] .cctSplashRing {
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary, #38bdf8) 55%, transparent);
+  box-shadow: 0 0 28px color-mix(in srgb, var(--dsw-alias-brand-primary, #38bdf8) 32%, transparent);
+  animation: cctSplashPulse 1700ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  pointer-events: none;
+}
+@keyframes cctSplashPulse {
+  0% { transform: scale(0.55); opacity: 0.9; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+#${SPLASH_OVERLAY_ID}[data-preset="minimal-bloom"] .cctSplashBg {
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--dsw-alias-brand-primary, #7c8cff) 16%, transparent), transparent 62%);
+}
+#${SPLASH_OVERLAY_ID}[data-preset="linear-beam"] .cctSplashBg {
+  background:
+    radial-gradient(ellipse 65% 28% at 50% 50%, color-mix(in srgb, var(--dsw-alias-brand-primary, #6366f1) 34%, transparent), transparent 70%),
+    linear-gradient(180deg, transparent 48.5%, rgba(255,255,255,0.22) 50%, transparent 51.5%);
+  animation: cctSplashBeam 1600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes cctSplashBeam {
+  from { opacity: 0; transform: scaleX(0.35); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+#${SPLASH_OVERLAY_ID}[data-preset="spotlight-reveal"] .cctSplashBg {
+  background:
+    conic-gradient(from 160deg at 50% -12%, transparent 0deg, color-mix(in srgb, var(--dsw-alias-brand-primary, #7c8cff) 34%, rgba(255,255,255,0.22)) 20deg, transparent 40deg),
+    radial-gradient(ellipse 52% 38% at 50% 42%, color-mix(in srgb, var(--dsw-alias-brand-primary, #7c8cff) 20%, transparent), transparent 72%);
+  animation: cctSplashSpotlight 1800ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes cctSplashSpotlight {
+  from { opacity: 0; transform: translate3d(0, -8%, 0) scale(0.92); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+#${SPLASH_OVERLAY_ID}[data-preset="mac-hello"] .cctSplashBg {
+  background:
+    radial-gradient(ellipse 60% 45% at 25% 40%, rgba(244,114,182,0.34), transparent 68%),
+    radial-gradient(ellipse 55% 45% at 75% 45%, rgba(56,189,248,0.34), transparent 68%),
+    radial-gradient(ellipse 50% 45% at 50% 72%, rgba(167,139,250,0.34), transparent 68%);
+  animation: cctSplashAurora 3000ms ease-in-out infinite alternate;
+}
+#${SPLASH_OVERLAY_ID}[data-preset="mac-hello"] .cctSplashTitle {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  background: linear-gradient(95deg, #f472b6, #a78bfa 38%, #38bdf8 72%, #34d399);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+}
+#${SPLASH_OVERLAY_ID}[data-preset="terminal-boot"] {
+  background: #090b0f;
+  color: #a7f3d0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+#${SPLASH_OVERLAY_ID}[data-preset="terminal-boot"] .cctSplashBg {
+  background: radial-gradient(circle at 50% 50%, rgba(16,185,129,0.12), transparent 65%);
+}
+#${SPLASH_OVERLAY_ID}[data-preset="terminal-boot"] .cctSplashTerm {
+  position: relative;
+  z-index: 2;
+  margin-top: 8px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(52,211,153,0.28);
+  background: rgba(6, 12, 10, 0.72);
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #6ee7b7;
+  min-width: 280px;
+  box-shadow: 0 12px 36px rgba(0,0,0,0.45);
+}
+#${SPLASH_OVERLAY_ID}[data-preset="terminal-boot"] .cctSplashTermLine {
+  opacity: 0;
+  animation: cctSplashTextIn 320ms ease forwards;
+}
+#${SPLASH_OVERLAY_ID}[data-preset="neon-grid"] .cctSplashBg {
+  background:
+    radial-gradient(ellipse 60% 34% at 50% 42%, rgba(236,72,153,0.30), transparent 68%),
+    linear-gradient(rgba(56,189,248,0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56,189,248,0.14) 1px, transparent 1px);
+  background-size: 100% 100%, 44px 44px, 44px 44px;
+  transform: perspective(520px) rotateX(56deg) translateY(18%);
+  opacity: 0.72;
+  animation: cctSplashGrid 2400ms linear infinite;
+}
+@keyframes cctSplashGrid {
+  from { transform: perspective(520px) rotateX(56deg) translate3d(0, 14%, 0); }
+  to { transform: perspective(520px) rotateX(56deg) translate3d(0, 22%, 0); }
+}
+#${SPLASH_OVERLAY_ID}[data-preset="ink-wash"] .cctSplashBg {
+  background:
+    radial-gradient(circle at 46% 48%, color-mix(in srgb, var(--dsw-alias-label-primary, #1f242c) 26%, transparent) 0%, transparent 46%),
+    radial-gradient(circle at 58% 54%, color-mix(in srgb, var(--dsw-alias-brand-primary, #5b8cff) 18%, transparent) 0%, transparent 56%);
+  animation: cctSplashInk 1800ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes cctSplashInk {
+  from { opacity: 0; transform: scale(0.72); }
+  to { opacity: 0.92; transform: scale(1.06); }
+}
+/* ---- Center card / emblem + staggered typography ---- */
+#${SPLASH_OVERLAY_ID} .cctSplashCenter {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 36px;
+  text-align: center;
+  will-change: transform, opacity;
+  animation: cctSplashCenterIn 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+#${SPLASH_OVERLAY_ID}[data-preset="liquid-curtain"] .cctSplashCenter,
+#${SPLASH_OVERLAY_ID}[data-preset="linear-beam"] .cctSplashCenter {
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #181b24) 48%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgba(255,255,255,0.20);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.40),
+    inset 1px 0 0 rgba(186,230,253,0.18),
+    inset -1px 0 0 rgba(245,208,254,0.16),
+    0 24px 64px rgba(0,0,0,0.38);
+}
+@keyframes cctSplashCenterIn {
+  from { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.95); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+#${SPLASH_OVERLAY_ID} .cctSplashEmblem {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  border-radius: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--dsw-alias-brand-primary, #5b8cff), #9333ea);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.52),
+    0 12px 32px color-mix(in srgb, var(--dsw-alias-brand-primary, #5b8cff) 46%, transparent);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  animation: cctSplashEmblemIn 620ms cubic-bezier(0.16, 1, 0.3, 1) 70ms both;
+}
+@keyframes cctSplashEmblemIn {
+  from { opacity: 0; transform: scale(0.76) translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
+}
+#${SPLASH_OVERLAY_ID} .cctSplashTitle {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  text-shadow: 0 2px 18px rgba(0,0,0,0.28);
+  animation: cctSplashTextIn 540ms cubic-bezier(0.16, 1, 0.3, 1) 160ms both;
+}
+#${SPLASH_OVERLAY_ID} .cctSplashSubtitle {
+  font-size: 13px;
+  opacity: 0.78;
+  max-width: 420px;
+  line-height: 1.45;
+  animation: cctSplashTextIn 540ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both;
+}
+@keyframes cctSplashTextIn {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+/* ---- GPU-composited progress hairline ---- */
+#${SPLASH_OVERLAY_ID} .cctSplashBar {
+  position: relative;
+  width: 140px;
+  height: 2px;
+  margin-top: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255,255,255,0.14);
+}
+#${SPLASH_OVERLAY_ID} .cctSplashBarFill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--dsw-alias-brand-primary, #5b8cff), #c084fc);
+  will-change: transform;
+  animation: cctSplashProgress var(--splash-duration, 1800ms) cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
+}
+@keyframes cctSplashProgress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+#${SPLASH_OVERLAY_ID} .cctSplashSkip {
+  position: absolute;
+  right: 20px;
+  bottom: 18px;
+  z-index: 3;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.22);
+  background: rgba(0,0,0,0.28);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: rgba(255,255,255,0.86);
+  font-size: 12px;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  #${SPLASH_OVERLAY_ID},
+  #${SPLASH_OVERLAY_ID} .cctSplashBg,
+  #${SPLASH_OVERLAY_ID} .cctSplashBg::after,
+  #${SPLASH_OVERLAY_ID} .cctSplashRing,
+  #${SPLASH_OVERLAY_ID} .cctSplashCenter,
+  #${SPLASH_OVERLAY_ID} .cctSplashMedia {
+    animation: none !important;
+  }
+  #${SPLASH_OVERLAY_ID}[data-exiting="true"] {
+    transition: opacity 180ms ease !important;
+    transform: none !important;
+    clip-path: none !important;
+  }
+}
+`;
 
     // Slider visuals adapted from Bai-2008/dsh-better-panel (MIT).
 // See LICENSE for the upstream copyright notices.
@@ -5975,6 +6445,42 @@ const DICTIONARIES = {
     'dock.glass': '液态玻璃',
     'conflict.title': '检测到可能冲突的外观插件',
     'conflict.hint': '发现以下第三方外观层同时生效，可能互相覆盖样式：{list}',
+    'splash.title': '自定义开机动画',
+    'splash.hint': '启动 DeepSeek Harness 时播放丝滑入场动画：支持内置动效、静态/动态图片、本地或外链视频。仅使用 GPU 合成属性，不卡顿。',
+    'splash.enable': '启用自定义开机动画',
+    'splash.kind': '动画形式',
+    'splash.kindPreset': '内置动效（零加载）',
+    'splash.kindImage': '静态 / 动态图片',
+    'splash.kindVideo': '开场视频（MP4 / WebM）',
+    'splash.preset': '内置场景',
+    'splash.preset.aurora-emblem': '极光徽章',
+    'splash.preset.linear-beam': '星芒光束（Linear 风）',
+    'splash.preset.liquid-curtain': '液态玻璃幕布',
+    'splash.preset.spotlight-reveal': '聚光灯扫掠（Raycast 风）',
+    'splash.preset.mac-hello': '苹果流光 Hello（macOS 风）',
+    'splash.preset.terminal-boot': '极客终端启动（BIOS 风）',
+    'splash.preset.cyber-pulse': '脉冲星环',
+    'splash.preset.neon-grid': '赛博透视网格（Synthwave）',
+    'splash.preset.ink-wash': '东方水墨晕染（禅意）',
+    'splash.preset.minimal-bloom': '极简绽放',
+    'splash.exit': '退场过渡',
+    'splash.exit.zoom-blur': '景深放大淡出（推荐）',
+    'splash.exit.fade': '丝滑淡出',
+    'splash.exit.curtain-up': '幕布上拉',
+    'splash.exit.iris': '光圈收束',
+    'splash.duration': '停留时长',
+    'splash.headline': '主标题（留空隐藏）',
+    'splash.subheadline': '副标题（可选）',
+    'splash.urlPlaceholder': '粘贴图片或视频 URL 后回车',
+    'splash.localMedia': '已使用本地开机媒体（IndexedDB 持久化）',
+    'splash.pickMedia': '选择本地图片 / 视频（≤150MB）',
+    'splash.clear': '清除媒体',
+    'splash.skipOnClick': '允许点击屏幕或按 Esc 立即跳过',
+    'splash.skipBtn': '跳过 (Esc)',
+    'splash.preview': '立即预览开机动画',
+    'splash.pickOk': '已保存本地开机媒体到 IndexedDB。',
+    'splash.errMedia': '只支持图片（PNG/JPG/WebP/GIF/AVIF）或视频（MP4/WebM）。',
+    'splash.errTooLarge': '文件超过 150MB 限制。',
   },
   en: {
     nav: 'Custom theme',
@@ -6189,6 +6695,42 @@ const DICTIONARIES = {
     'dock.glass': 'Liquid glass',
     'conflict.title': 'Possible appearance plugin conflict',
     'conflict.hint': 'Other appearance layers are active and may override tokens: {list}',
+    'splash.title': 'Custom Startup Animation',
+    'splash.hint': 'Play a smooth GPU-composited entrance animation when DeepSeek Harness opens: built-in presets, static/animated images, or intro videos.',
+    'splash.enable': 'Enable custom startup animation',
+    'splash.kind': 'Animation type',
+    'splash.kindPreset': 'Built-in preset (instant)',
+    'splash.kindImage': 'Static / animated image',
+    'splash.kindVideo': 'Intro video (MP4 / WebM)',
+    'splash.preset': 'Built-in scene',
+    'splash.preset.aurora-emblem': 'Aurora Emblem',
+    'splash.preset.linear-beam': 'Linear Light Beam',
+    'splash.preset.liquid-curtain': 'Liquid Glass Curtain',
+    'splash.preset.spotlight-reveal': 'Spotlight Reveal (Raycast)',
+    'splash.preset.mac-hello': 'Iridescent Hello (macOS)',
+    'splash.preset.terminal-boot': 'Hacker Terminal Boot',
+    'splash.preset.cyber-pulse': 'Cyber Pulse Rings',
+    'splash.preset.neon-grid': 'Synthwave Neon Grid',
+    'splash.preset.ink-wash': 'Zen Ink Wash',
+    'splash.preset.minimal-bloom': 'Minimal Bloom',
+    'splash.exit': 'Exit transition',
+    'splash.exit.zoom-blur': 'Zoom dissolve (recommended)',
+    'splash.exit.fade': 'Silk fade',
+    'splash.exit.curtain-up': 'Curtain lift',
+    'splash.exit.iris': 'Radial iris',
+    'splash.duration': 'Display duration',
+    'splash.headline': 'Title (leave empty to hide)',
+    'splash.subheadline': 'Subtitle (optional)',
+    'splash.urlPlaceholder': 'Paste image or video URL and press Enter',
+    'splash.localMedia': 'Using local startup media (IndexedDB)',
+    'splash.pickMedia': 'Choose local image / video (≤150MB)',
+    'splash.clear': 'Clear media',
+    'splash.skipOnClick': 'Allow click or Esc to skip immediately',
+    'splash.skipBtn': 'Skip (Esc)',
+    'splash.preview': 'Preview startup animation',
+    'splash.pickOk': 'Saved local startup media to IndexedDB.',
+    'splash.errMedia': 'Only images (PNG/JPG/WebP/GIF/AVIF) or videos (MP4/WebM) are supported.',
+    'splash.errTooLarge': 'File exceeds the 150MB limit.',
   },
 };
 
@@ -6351,6 +6893,7 @@ const DICTIONARIES = {
         savedThemes: [],
         options: { ...DEFAULT_OPTIONS },
         backdrop: { ...DEFAULT_BACKDROP },
+        splash: { ...DEFAULT_SPLASH },
       };
       let raw;
       try {
@@ -6387,6 +6930,7 @@ const DICTIONARIES = {
           savedThemes: normalizeSavedThemes(parsed.savedThemes),
           options,
           backdrop: normalizeBackdrop(parsed.backdrop).backdrop,
+          splash: normalizeSplash(parsed.splash).splash,
         };
       } catch {
         return fallback;
@@ -6449,7 +6993,10 @@ const DICTIONARIES = {
   color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px;
 }
 #dsh-custom-theme-dock {
-  position: fixed; right: 16px; bottom: 16px; z-index: 9998;
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  z-index: 9998;
   font-family: inherit; font-size: 12px; color: var(--dsw-alias-label-primary);
   -webkit-app-region: no-drag;
 }
@@ -7319,6 +7866,19 @@ const DICTIONARIES = {
       let disposed = false;
       let captionFill = null;
       let captionDrag = null;
+
+      /** Detect hardware/engine tier for automatic device adaptation across Windows/macOS/Web. */
+      const deviceProfile = (() => {
+        const nav = typeof navigator !== 'undefined' ? navigator : null;
+        const cores = typeof nav?.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : 8;
+        const mem = typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : 8;
+        const lowPower = cores <= 4 || mem <= 4;
+        const platform = typeof document !== 'undefined'
+          ? (document.documentElement?.getAttribute?.('data-platform')
+            ?? (document.documentElement?.hasAttribute?.('data-windows-titlebar') ? 'win32' : 'web'))
+          : 'node';
+        return { lowPower, maxShaderDpr: lowPower ? 1.0 : 1.5, platform };
+      })();
       let stopMotion = null;
 
       const applyMotion = () => {
@@ -7486,6 +8046,7 @@ const DICTIONARIES = {
           rect?.width ?? window.innerWidth ?? 1,
           rect?.height ?? window.innerHeight ?? 1,
           window.devicePixelRatio,
+          deviceProfile.maxShaderDpr,
         );
         canvas.width = size.width;
         canvas.height = size.height;
@@ -7523,7 +8084,7 @@ const DICTIONARIES = {
         if (host === null || host === undefined || typeof host.getBoundingClientRect !== 'function') return;
         const rect = host.getBoundingClientRect();
         if (rect.width < 1 || rect.height < 1) return;
-        const size = renderSizeFor(rect.width, rect.height, window.devicePixelRatio);
+        const size = renderSizeFor(rect.width, rect.height, window.devicePixelRatio, deviceProfile.maxShaderDpr);
         shaderRenderer.resize(size.width, size.height);
       };
 
@@ -7854,6 +8415,7 @@ const DICTIONARIES = {
             motion: state.motion,
             quickDock: state.quickDock === true,
             savedThemesCount: Array.isArray(state.savedThemes) ? state.savedThemes.length : 0,
+            device: deviceProfile,
             conflicts: detectPluginConflicts(),
             streamingFadeSupported: typeof window.Highlight === 'function' && !!window.CSS?.highlights,
             backdropFilterSupported: typeof window.CSS?.supports === 'function'
@@ -7894,7 +8456,15 @@ const DICTIONARIES = {
             }
             backdrop = normalized.backdrop;
           }
-          const next = { ...prev, ...patch, backdrop };
+          let splash = prev.splash ?? { ...DEFAULT_SPLASH };
+          if (patch.splash !== undefined) {
+            const normalizedSplash = normalizeSplash({ ...splash, ...patch.splash });
+            if (patch.splash.source !== undefined && normalizedSplash.sourceError !== null) {
+              return { count: lastCount, warnings: [], saveError: null, sourceError: normalizedSplash.sourceError };
+            }
+            splash = normalizedSplash.splash;
+          }
+          const next = { ...prev, ...patch, backdrop, splash };
           if (patch.options !== undefined) next.options = normalizeOptions(patch.options);
           let prepared;
           if (patch.css !== undefined && next.enabled) {
@@ -7966,19 +8536,237 @@ const DICTIONARIES = {
     // ---------------------------------------------------------------------
 
     /**
+     * One-shot / on-demand GPU-composited startup animation player.
+     *
+     * Plays at most once per page load when `splash.enabled` is true; calling
+     * `play(config, true)` previews it on demand from Settings.
+     */
+    function createSplashPlayer(t) {
+      let playedOnce = false;
+      let activeCleanup = null;
+
+      const stop = () => {
+        if (typeof activeCleanup === 'function') {
+          const fn = activeCleanup;
+          activeCleanup = null;
+          fn();
+        }
+      };
+
+      const play = (rawConfig, force = false) => {
+        if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') return false;
+        const { splash } = normalizeSplash(rawConfig);
+        if (!force && (splash.enabled !== true || playedOnce)) return false;
+        if (!force) playedOnce = true;
+        stop();
+
+        const reduced = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+          && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const holdMs = reduced ? Math.min(400, splash.duration) : splash.duration;
+
+        const overlay = document.createElement('div');
+        overlay.id = SPLASH_OVERLAY_ID;
+        overlay.setAttribute('data-window-drag-exclude', '');
+        overlay.setAttribute('data-exit', splash.exit);
+        overlay.setAttribute('data-kind', splash.kind);
+        if (splash.kind === 'preset') overlay.setAttribute('data-preset', splash.preset);
+        if (typeof overlay.style?.setProperty === 'function') {
+          overlay.style.setProperty('--splash-fit', splash.fit);
+          overlay.style.setProperty('--splash-duration', `${holdMs}ms`);
+        }
+
+        let objectUrl = null;
+        let holdTimer = 0;
+        let removeTimer = 0;
+        let exiting = false;
+
+        const schedule = (fn, ms) => (typeof setTimeout === 'function' ? setTimeout(fn, ms) : 0);
+        const unschedule = (id) => { if (id && typeof clearTimeout === 'function') clearTimeout(id); };
+
+        const cleanup = () => {
+          unschedule(holdTimer); holdTimer = 0;
+          unschedule(removeTimer); removeTimer = 0;
+          if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('keydown', onKey);
+          }
+          if (objectUrl !== null) {
+            try { URL.revokeObjectURL(objectUrl); } catch { /* noop */ }
+            objectUrl = null;
+          }
+          if (overlay.parentNode) overlay.remove();
+        };
+
+        const beginExit = () => {
+          if (exiting) return;
+          exiting = true;
+          unschedule(holdTimer); holdTimer = 0;
+          overlay.setAttribute('data-exiting', 'true');
+          removeTimer = schedule(() => {
+            if (activeCleanup === cleanup) activeCleanup = null;
+            cleanup();
+          }, reduced ? 200 : 580);
+          if (removeTimer === 0) {
+            if (activeCleanup === cleanup) activeCleanup = null;
+            cleanup();
+          }
+        };
+
+        const onKey = (event) => {
+          if ((event.key === 'Escape' || event.key === ' ' || event.key === 'Enter') && splash.skipOnClick) {
+            event.preventDefault?.();
+            event.stopPropagation?.();
+            beginExit();
+          }
+        };
+
+        if (splash.kind === 'preset') {
+          const bg = document.createElement('div');
+          bg.className = 'cctSplashBg';
+          overlay.appendChild(bg);
+          if (splash.preset === 'cyber-pulse') {
+            const ring1 = document.createElement('div');
+            ring1.className = 'cctSplashRing';
+            const ring2 = document.createElement('div');
+            ring2.className = 'cctSplashRing';
+            ring2.style.animationDelay = '650ms';
+            overlay.append(ring1, ring2);
+          }
+        } else if (splash.source !== '') {
+          const media = document.createElement(splash.kind === 'video' ? 'video' : 'img');
+          media.className = 'cctSplashMedia';
+          if (splash.kind === 'video') {
+            media.setAttribute('autoplay', '');
+            media.setAttribute('muted', '');
+            media.setAttribute('playsinline', '');
+            media.muted = true;
+            if (typeof media.addEventListener === 'function') {
+              media.addEventListener('ended', beginExit);
+              media.addEventListener('error', () => {
+                media.remove();
+                overlay.setAttribute('data-preset', 'aurora-emblem');
+                const fallbackBg = document.createElement('div');
+                fallbackBg.className = 'cctSplashBg';
+                overlay.prepend(fallbackBg);
+              });
+            }
+          } else {
+            media.setAttribute('alt', '');
+            if (typeof media.addEventListener === 'function') {
+              media.addEventListener('error', () => {
+                media.remove();
+                overlay.setAttribute('data-preset', 'aurora-emblem');
+                const fallbackBg = document.createElement('div');
+                fallbackBg.className = 'cctSplashBg';
+                overlay.prepend(fallbackBg);
+              });
+            }
+          }
+          if (isIdbMediaSource(splash.source)) {
+            const key = splash.source.slice(IDB_MEDIA_PREFIX.length);
+            mediaStore.get(key).then((blob) => {
+              if (!blob || !overlay.isConnected) return;
+              objectUrl = URL.createObjectURL(blob);
+              media.setAttribute('src', objectUrl);
+              if (splash.kind === 'video') {
+                try { const p = media.play(); if (p && p.catch) p.catch(() => {}); } catch { /* noop */ }
+              }
+            }).catch(() => {});
+          } else {
+            media.setAttribute('src', splash.source);
+          }
+          overlay.appendChild(media);
+          const scrim = document.createElement('div');
+          scrim.className = 'cctSplashScrim';
+          overlay.appendChild(scrim);
+        }
+
+        if (splash.title.trim() !== '' || splash.subtitle.trim() !== '' || (splash.kind === 'preset' && splash.preset === 'terminal-boot')) {
+          const center = document.createElement('div');
+          center.className = 'cctSplashCenter';
+          if (splash.kind === 'preset' && splash.preset !== 'mac-hello' && splash.preset !== 'terminal-boot') {
+            const emblem = document.createElement('div');
+            emblem.className = 'cctSplashEmblem';
+            emblem.textContent = splash.preset === 'ink-wash' ? '墨' : '✦';
+            center.appendChild(emblem);
+          }
+          if (splash.title.trim() !== '') {
+            const titleEl = document.createElement('div');
+            titleEl.className = 'cctSplashTitle';
+            titleEl.textContent = splash.title;
+            center.appendChild(titleEl);
+          }
+          if (splash.subtitle.trim() !== '') {
+            const subEl = document.createElement('div');
+            subEl.className = 'cctSplashSubtitle';
+            subEl.textContent = splash.subtitle;
+            center.appendChild(subEl);
+          }
+          if (splash.kind === 'preset' && splash.preset === 'terminal-boot') {
+            const term = document.createElement('div');
+            term.className = 'cctSplashTerm';
+            const lines = [
+              '[OK] Loading DeepSeek Harness runtime...',
+              '[OK] Mounting custom theme tokens & WCAG 2.1 guard',
+              '[OK] Initializing GPU backdrop & liquid glass',
+              '[READY] Workspace online _',
+            ];
+            lines.forEach((text, i) => {
+              const row = document.createElement('div');
+              row.className = 'cctSplashTermLine';
+              row.style.animationDelay = `${i * 150}ms`;
+              row.textContent = text;
+              term.appendChild(row);
+            });
+            center.appendChild(term);
+          }
+          const bar = document.createElement('div');
+          bar.className = 'cctSplashBar';
+          const barFill = document.createElement('div');
+          barFill.className = 'cctSplashBarFill';
+          bar.appendChild(barFill);
+          center.appendChild(bar);
+          overlay.appendChild(center);
+        }
+
+        if (splash.skipOnClick) {
+          if (typeof overlay.addEventListener === 'function') overlay.addEventListener('click', beginExit);
+          const skipBtn = document.createElement('button');
+          skipBtn.type = 'button';
+          skipBtn.className = 'cctSplashSkip';
+          skipBtn.textContent = t('splash.skipBtn');
+          skipBtn.onclick = (e) => { e.stopPropagation(); beginExit(); };
+          overlay.appendChild(skipBtn);
+          if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('keydown', onKey);
+          }
+        }
+
+        document.body.appendChild(overlay);
+        activeCleanup = cleanup;
+        holdTimer = schedule(beginExit, holdMs);
+        return true;
+      };
+
+      return { play, stop };
+    }
+
+    /**
      * Build the settings section component.
      *
      * @param t - the bound translate function.
      * @param controller - the theme controller.
+     * @param splashPlayer - optional startup animation player.
      * @returns the React component.
      */
-    function makeSection(t, controller) {
+    function makeSection(t, controller, splashPlayer) {
       return function CustomThemeSection() {
         const [, bump] = useState(0);
         const [draft, setDraft] = useState(() => controller.get().css);
         const [status, setStatus] = useState(null);
         const [showDetail, setShowDetail] = useState(false);
         const [backdropStatus, setBackdropStatus] = useState(null);
+        const [splashStatus, setSplashStatus] = useState(null);
+        const [splashUrlDraft, setSplashUrlDraft] = useState(null);
         const [urlDraft, setUrlDraft] = useState(null);
         const [darkUrlDraft, setDarkUrlDraft] = useState(null);
         const [galleryQuery, setGalleryQuery] = useState('');
@@ -8115,6 +8903,55 @@ const DICTIONARIES = {
         }, [updateBackdrop, t]);
 
         const bd = state.backdrop;
+        const sp = state.splash ?? DEFAULT_SPLASH;
+
+        const setSplash = useCallback((key, value) => {
+          const res = controller.update({ splash: { [key]: value } });
+          if (res.sourceError) {
+            setSplashStatus({ kind: 'err', text: format(t('bg.errUrl'), { reason: res.sourceError }) });
+            return false;
+          }
+          setSplashStatus(null);
+          return true;
+        }, [controller, t]);
+
+        const onPickSplashFile = useCallback((event) => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          const isImg = /^image\/(png|jpe?g|webp|gif|avif|bmp)$/i.test(file.type);
+          const isVid = /^video\/(mp4|webm|ogg)$/i.test(file.type);
+          if (!isImg && !isVid) {
+            setSplashStatus({ kind: 'err', text: t('splash.errMedia') });
+            return;
+          }
+          if (file.size > MAX_IDB_MEDIA_BYTES) {
+            setSplashStatus({ kind: 'err', text: t('splash.errTooLarge') });
+            return;
+          }
+          if (mediaStore.available()) {
+            const key = 'splash-media';
+            mediaStore.put(key, file).then(() => {
+              controller.update({ splash: { enabled: true, kind: isVid ? 'video' : 'image', source: `${IDB_MEDIA_PREFIX}${key}` } });
+              setSplashUrlDraft(null);
+              setSplashStatus({ kind: 'ok', text: t('splash.pickOk') });
+            }).catch((error) => {
+              setSplashStatus({ kind: 'err', text: `${t('bg.errRead')}: ${String(error)}` });
+            });
+            return;
+          }
+          if (isVid) { setSplashStatus({ kind: 'err', text: t('bg.errImageOnly') }); return; }
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string' && reader.result.length <= MAX_DATA_URL_BYTES) {
+              controller.update({ splash: { enabled: true, kind: 'image', source: reader.result } });
+              setSplashUrlDraft(null);
+              setSplashStatus({ kind: 'ok', text: t('splash.pickOk') });
+            } else {
+              setSplashStatus({ kind: 'err', text: t('bg.errTooLarge') });
+            }
+          };
+          reader.readAsDataURL(file);
+        }, [controller, t]);
 
         /**
          * A labelled range input PLUS a discrete-stop dropdown. Both are kept
@@ -8837,7 +9674,11 @@ const DICTIONARIES = {
               h('button', {
                 key: 'clear', type: 'button', className: 'cctButton',
                 'data-role': 'clear-source',
-                onClick: () => { setUrlDraft(null); setBackdrop('source', ''); },
+                onClick: () => {
+                  if (isIdbMediaSource(bd.source)) void mediaStore.remove(bd.source.slice(IDB_MEDIA_PREFIX.length)).catch(() => {});
+                  setUrlDraft(null);
+                  setBackdrop('source', '');
+                },
               }, t('bg.clear')),
             ]),
             backdropStatus === null ? null : h('div', {
@@ -8908,6 +9749,117 @@ const DICTIONARIES = {
             h('div', { className: 'cctHint', key: 'diagTitle' }, t('bg.diagTitle')),
             h('pre', { key: 'diag', className: 'cctDiag' },
               JSON.stringify(controller.diagnose(), null, 2)),
+          ]),
+
+          // ---- Custom Startup / Splash Animation -------------------------
+          h('div', { className: 'cctCard', key: 'splash' }, [
+            h('div', { className: 'cctTitle', key: 'title' }, t('splash.title')),
+            h('div', { className: 'cctHint', key: 'hint' }, t('splash.hint')),
+            h('label', { key: 'en', className: 'cctCheck' }, [
+              h('input', {
+                key: 'i', type: 'checkbox', checked: sp.enabled === true,
+                onChange: event => setSplash('enabled', event.target.checked),
+              }),
+              t('splash.enable'),
+            ]),
+            h('div', { className: 'cctRow', key: 'kindRow' }, [
+              h('label', { key: 'kl', className: 'cctInlineLabel' }, t('splash.kind')),
+              h('select', {
+                key: 'ks', className: 'cctSelect', 'data-role': 'splash-kind', value: sp.kind,
+                onChange: event => setSplash('kind', event.target.value),
+              }, [
+                h('option', { key: 'p', value: 'preset' }, t('splash.kindPreset')),
+                h('option', { key: 'i', value: 'image' }, t('splash.kindImage')),
+                h('option', { key: 'v', value: 'video' }, t('splash.kindVideo')),
+              ]),
+              sp.kind === 'preset' ? h('select', {
+                key: 'ps', className: 'cctSelect', 'data-role': 'splash-preset', value: sp.preset,
+                onChange: event => setSplash('preset', event.target.value),
+              }, SPLASH_PRESET_IDS.map(id => h('option', { key: id, value: id }, t(`splash.preset.${id}`))))
+                : h('select', {
+                  key: 'fs', className: 'cctSelect', 'data-role': 'splash-fit', value: sp.fit,
+                  onChange: event => setSplash('fit', event.target.value),
+                }, [
+                  h('option', { key: 'cover', value: 'cover' }, t('bg.fitCover')),
+                  h('option', { key: 'contain', value: 'contain' }, t('bg.fitContain')),
+                ]),
+            ]),
+            h('div', { className: 'cctRow', key: 'exitRow' }, [
+              h('label', { key: 'el', className: 'cctInlineLabel' }, t('splash.exit')),
+              h('select', {
+                key: 'es', className: 'cctSelect', 'data-role': 'splash-exit', value: sp.exit,
+                onChange: event => setSplash('exit', event.target.value),
+              }, SPLASH_EXIT_IDS.map(id => h('option', { key: id, value: id }, t(`splash.exit.${id}`)))),
+            ]),
+            sp.kind === 'preset' ? null : h('input', {
+              key: 'spUrl', className: 'cctInputSmall', type: 'text',
+              value: splashUrlDraft ?? (sp.source.startsWith('data:') || isIdbMediaSource(sp.source) ? '' : sp.source),
+              placeholder: t(isIdbMediaSource(sp.source) ? 'splash.localMedia' : 'splash.urlPlaceholder'),
+              spellCheck: false,
+              onChange: event => setSplashUrlDraft(event.target.value),
+              onBlur: () => {
+                if (splashUrlDraft !== null && setSplash('source', splashUrlDraft)) setSplashUrlDraft(null);
+              },
+              onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.blur(); },
+            }),
+            sp.kind === 'preset' ? null : h('div', { className: 'cctRow', key: 'spFileRow' }, [
+              h('label', { key: 'f', className: 'cctButton', htmlFor: 'cct-splash-file' }, t('splash.pickMedia')),
+              h('input', {
+                key: 'i', id: 'cct-splash-file', type: 'file',
+                accept: 'image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm',
+                style: { position: 'absolute', width: 1, height: 1, opacity: 0 },
+                onChange: onPickSplashFile,
+              }),
+              h('button', {
+                key: 'clr', type: 'button', className: 'cctButton',
+                onClick: () => {
+                  if (isIdbMediaSource(sp.source)) void mediaStore.remove(sp.source.slice(IDB_MEDIA_PREFIX.length)).catch(() => {});
+                  setSplashUrlDraft(null);
+                  setSplash('source', '');
+                },
+              }, t('splash.clear')),
+            ]),
+            h('div', { className: 'cctSlider', key: 'spDur' }, [
+              h('div', { className: 'cctSliderRow', key: 'r' }, [
+                h('label', { key: 'l', className: 'cctSliderLabel', htmlFor: 'cct-splash-dur' }, t('splash.duration')),
+                h('span', { key: 'v', className: 'cctSliderValue' }, `${(sp.duration / 1000).toFixed(1)}s`),
+              ]),
+              h('input', {
+                key: 's', id: 'cct-splash-dur', className: 'cctRange', type: 'range',
+                min: 600, max: 6000, step: 200, value: sp.duration,
+                onChange: event => setSplash('duration', Number(event.target.value)),
+              }),
+            ]),
+            h('div', { className: 'cctRow', key: 'spTextRow' }, [
+              h('input', {
+                key: 't1', className: 'cctInputSmall cctGrow', type: 'text',
+                value: sp.title, placeholder: t('splash.headline'),
+                onChange: event => setSplash('title', event.target.value),
+              }),
+              h('input', {
+                key: 't2', className: 'cctInputSmall cctGrow', type: 'text',
+                value: sp.subtitle, placeholder: t('splash.subheadline'),
+                onChange: event => setSplash('subtitle', event.target.value),
+              }),
+            ]),
+            h('label', { key: 'skip', className: 'cctCheck' }, [
+              h('input', {
+                key: 'i', type: 'checkbox', checked: sp.skipOnClick !== false,
+                onChange: event => setSplash('skipOnClick', event.target.checked),
+              }),
+              t('splash.skipOnClick'),
+            ]),
+            h('div', { className: 'cctRow', key: 'spActions' }, [
+              h('button', {
+                key: 'preview', type: 'button', className: 'cctButton',
+                'data-role': 'splash-preview',
+                onClick: () => { splashPlayer?.play(controller.get().splash, true); },
+              }, t('splash.preview')),
+            ]),
+            splashStatus === null ? null : h('div', {
+              key: 'spStatus', role: 'status',
+              className: `cctStatus ${splashStatus.kind === 'ok' ? 'cctStatusOk' : 'cctStatusErr'}`,
+            }, splashStatus.text),
           ]),
 
           h('div', { className: 'cctCard', key: 'paste' }, [
@@ -9161,7 +10113,7 @@ const DICTIONARIES = {
         const tag = document.createElement('style');
         tag.dataset.plugin = PLUGIN_ID;
         tag.dataset.pluginCss = `${PLUGIN_ID}/section`;
-        tag.textContent = CSS + REASONING_CSS + CONVERSATION_MANAGEMENT_CSS;
+        tag.textContent = CSS + REASONING_CSS + CONVERSATION_MANAGEMENT_CSS + SPLASH_CSS;
         document.head.appendChild(tag);
         return () => tag.remove();
       }, 'custom-theme: section stylesheet');
@@ -9190,12 +10142,35 @@ const DICTIONARIES = {
       };
 
       const controller = createController(resolveTheme);
+      const splashPlayer = createSplashPlayer(t);
 
-      /** Mount/unmount the optional floating quick-tweak dock. */
+      /** Mount/unmount the optional floating quick-tweak dock (updates controls in-place so dragging never breaks). */
       const syncQuickDock = (() => {
         let root = null;
         let open = false;
-        const remove = () => { if (root !== null) { root.remove(); root = null; } };
+        let builtOpen = null;
+        let builtThemesSig = '';
+        let refs = null;
+
+        const remove = () => {
+          if (root !== null) { root.remove(); root = null; }
+          builtOpen = null;
+          builtThemesSig = '';
+          refs = null;
+        };
+
+        const syncValues = (st) => {
+          if (refs === null) return;
+          if (refs.themeCb) refs.themeCb.checked = st.enabled && st.suspended !== true;
+          if (refs.bgCb) refs.bgCb.checked = st.backdrop.enabled;
+          if (refs.glassCb) refs.glassCb.checked = st.backdrop.glass;
+          for (const [key, entry] of Object.entries(refs.ranges)) {
+            const val = st.backdrop[key] ?? 0;
+            entry.label.textContent = `${entry.title} (${val})`;
+            if (entry.input.value !== String(val)) entry.input.value = String(val);
+          }
+        };
+
         const render = () => {
           if (typeof document === 'undefined' || !document.body) return;
           const st = controller.get();
@@ -9206,11 +10181,20 @@ const DICTIONARIES = {
             root.setAttribute('data-window-drag-exclude', '');
             document.body.appendChild(root);
           }
+          const themesSig = (st.savedThemes ?? []).map(x => `${x.id}:${x.name}`).join('|');
+          if (builtOpen === open && builtThemesSig === themesSig && refs !== null) {
+            syncValues(st);
+            return;
+          }
+          builtOpen = open;
+          builtThemesSig = themesSig;
+          refs = { ranges: {} };
           root.textContent = '';
+
           if (open) {
             const panel = document.createElement('div');
             panel.className = 'cctDockPanel';
-            const addToggle = (label, checked, onChange) => {
+            const addToggle = (refKey, label, checked, onChange) => {
               const row = document.createElement('label');
               row.className = 'cctDockRow';
               const span = document.createElement('span');
@@ -9219,16 +10203,17 @@ const DICTIONARIES = {
               inp.type = 'checkbox';
               inp.checked = checked;
               inp.onchange = () => onChange(inp.checked);
+              refs[refKey] = inp;
               row.append(span, inp);
               panel.appendChild(row);
             };
-            addToggle(t('dock.theme'), st.enabled && st.suspended !== true, (v) => {
+            addToggle('themeCb', t('dock.theme'), st.enabled && st.suspended !== true, (v) => {
               controller.update({ suspended: !v });
             });
-            addToggle(t('dock.bg'), st.backdrop.enabled, (v) => {
+            addToggle('bgCb', t('dock.bg'), st.backdrop.enabled, (v) => {
               controller.update({ backdrop: { enabled: v } });
             });
-            addToggle(t('dock.glass'), st.backdrop.glass, (v) => {
+            addToggle('glassCb', t('dock.glass'), st.backdrop.glass, (v) => {
               controller.update({ backdrop: { glass: v } });
             });
             if (Array.isArray(st.savedThemes) && st.savedThemes.length > 0) {
@@ -9254,17 +10239,18 @@ const DICTIONARIES = {
               row.append(span, sel);
               panel.appendChild(row);
             }
-            const addRange = (label, key, min, max, val) => {
+            const addRange = (title, key, min, max, val) => {
               const row = document.createElement('label');
               row.className = 'cctDockRow';
               const span = document.createElement('span');
-              span.textContent = `${label} (${val})`;
+              span.textContent = `${title} (${val})`;
               const inp = document.createElement('input');
               inp.type = 'range';
               inp.min = String(min);
               inp.max = String(max);
               inp.value = String(val);
               inp.oninput = () => controller.update({ backdrop: { [key]: Number(inp.value) } });
+              refs.ranges[key] = { title, label: span, input: inp };
               row.append(span, inp);
               panel.appendChild(row);
             };
@@ -9290,13 +10276,14 @@ const DICTIONARIES = {
       // service is already mounted and no retry loop is needed.
       ctx.effect(() => {
         controller.restore();
+        splashPlayer.play(controller.get().splash, false);
         syncQuickDock.render();
         const unsub = controller.subscribe(() => syncQuickDock.render());
-        return () => { unsub(); syncQuickDock.remove(); controller.dispose(); };
+        return () => { unsub(); syncQuickDock.remove(); splashPlayer.stop(); controller.dispose(); };
       }, 'custom-theme: saved theme layer');
 
 
-      const Section = makeSection(t, controller);
+      const Section = makeSection(t, controller, splashPlayer);
       if (typeof ctx.inject === 'function') {
         registerReasoningSlider(ctx, t, controller);
         registerConversationManagement(ctx, t, require);

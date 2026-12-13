@@ -3,6 +3,44 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.0] - 2026-12-14
+
+### Added
+
+- **Custom Startup / Splash Animation (`src/splash.js`)**:
+  - **10 built-in GPU-composited templates**: Aurora Emblem, Linear Light Beam,
+    Liquid Glass Curtain, Raycast Spotlight Reveal, macOS Iridescent Hello,
+    Hacker Terminal Boot, Cyber Pulse Rings, Synthwave Neon Grid, Zen Ink Wash,
+    and Minimal Bloom.
+  - **Custom static/animated image & MP4/WebM video intros** via URL or local
+    upload persisted in IndexedDB (up to 150 MB), with automatic aurora fallback
+    on broken media URLs.
+  - **4 GPU-composited exit transitions** (`zoom-blur`, `fade`, `curtain-up`,
+    `iris`), staggered entrance choreography, 2px GPU progress hairline, click /
+    `Esc` / `Space` / `Enter` instant skip, and one-click **Preview Now** in
+    Settings.
+- **Device & cross-platform adaptation**: automatic low-power hardware detection
+  (`deviceProfile`, capping WebGL DPR to `1.0` on ≤4-core/≤4GB devices),
+  `env(safe-area-inset-*)` dock margins, `MutationObserver` live dark-mode
+  wallpaper swapping, and `-webkit-app-region: no-drag` /
+  `data-window-drag-exclude` across Windows, macOS, and Web.
+
+### Improved
+
+- **Liquid glass optics (inspired by `PlugFox/g1455`)**: added Fresnel grazing
+  perimeter lighting and subtle opposite-edge cyan/violet chromatic dispersion
+  using pure GPU-composited CSS layers (zero SVG filter readback overhead).
+- **Floating quick dock interaction**: updates slider labels and values in-place
+  so dragging never loses pointer capture mid-drag.
+- **Storage hygiene**: clearing wallpaper or splash media now removes orphaned
+  IndexedDB blobs automatically; pressing `Esc` on splash preview no longer
+  closes the underlying settings modal.
+
+### Tests
+
+- 167 unit assertions (94 core + 73 backdrop/splash/trash) + all 6 compatibility
+  and 42-preset sweep scripts pass.
+
 ## [2.0.0] - 2026-12-14
 
 ### Added
