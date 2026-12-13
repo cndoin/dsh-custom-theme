@@ -3,6 +3,40 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.10.0] - 2026-12-14
+
+### Fixed
+
+- **Timeline, jobs and status markers kept DSH's stock colours.** Status colours
+  were behind an opt-in switch that defaulted to off, so task levels, the "done"
+  and "blocked" words, running-work bars and completion dots stayed DSH blue and
+  green on a themed window. Measured on the shipped fixtures the raw values were
+  also far too faint to see (1.47:1 for `warn`, 1.84:1 for `done` in light;
+  t3-chat's error marker hit 1.05:1 in dark). Every status marker is now emitted
+  by default and raised to the 3:1 non-text floor.
+- **JSON payloads were unreadable on a dark theme.** `json-tree-*` ships as fixed
+  literals chosen for a light JSON viewer (`#202124` punctuation, `#1c00cf` keys).
+  They are read inside `markdown-code-block`, a surface the theme recolours, so a
+  dark theme painted near-black punctuation on its own dark plate. The syntax
+  palette now derives from the theme and keeps the 3:1 floor on that plate while
+  still separating keys, strings and numbers.
+- **The toast action link was 1.52:1.** DSH hardcodes it to a mid blue, but the
+  toast plate is *inverted* (`foreground` in both schemes) and the theme recolours
+  it — so the "Retry"/"Undo" affordance was nearly invisible. It is now measured
+  against the inverted plate it actually sits on (claude: 5.11:1 in dark).
+
+### Changed
+
+- The readability audit grades **28** pairs, up from 17: the five status markers,
+  the five JSON syntax colours and the toast action link joined it.
+
+### Tests
+
+- 161 assertions (91 core + 70 backdrop/trash). New coverage pins that status
+  markers are emitted without opting in and clear 3:1, that a faint marker is
+  raised rather than shipped, and that the toast link clears 4.5:1 on the
+  inverted plate. All 42 presets still pass both schemes with zero failures.
+
 ## [1.9.1] - 2026-12-14
 
 ### Fixed

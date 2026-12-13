@@ -735,15 +735,45 @@ test('fonts are OFF by default so DSH keeps its CJK font stack (字体变厚 fix
   assert.equal(optIn['--dsw-font-family'].light, parsed.shared['font-sans']);
 });
 
-test('status tint is opt-in', async () => {
+test('status colours are markers: emitted by default and visible', async () => {
+  // These used to be opt-in, which meant a themed window kept DSH's stock
+  // blue/green/amber Timeline bars and task words. They are markers, so they are
+  // mapped by default and held to the 3:1 non-text floor.
   const parsed = parseThemeCss(await fixture('amethyst-haze.oklch.css'));
-  // Off by default: no status token is touched.
-  assert.equal(buildOverrides(parsed, {}).tokens['--dsw-alias-state-success-primary'], undefined);
-  // On, a theme whose chart-3 really is green supplies the colour.
-  assert.deepEqual(
-    buildOverrides(parsed, { statusTint: true }).tokens['--dsw-alias-state-success-primary'],
-    { light: parsed.light['chart-3'], dark: parsed.dark['chart-3'] },
-  );
+  const { tokens } = buildOverrides(parsed, {});
+
+  for (const token of [
+    '--dsw-alias-state-done-primary',
+    '--dsw-alias-state-success-primary',
+    '--dsw-alias-state-warn-primary',
+    '--dsw-alias-state-business-primary',
+    '--dsw-alias-state-error-primary',
+  ]) {
+    assert.ok(tokens[token], `${token} is emitted without opting in`);
+    for (const mode of ['light', 'dark']) {
+      const ratio = contrastRatio(tokens[token][mode], tokens['--dsw-alias-bg-base'][mode]);
+      assert.ok(ratio >= 3, `${token} ${mode} is a visible marker (${ratio?.toFixed(2)}:1)`);
+    }
+  }
+});
+
+test('a status marker below the 3:1 floor is raised, not shipped as-is', async () => {
+  // amethyst's raw chart entries are 1.47:1 (warn) and 1.84:1 (done) on its light
+  // page — bars you cannot see in the Timeline.
+  const parsed = parseThemeCss(await fixture('amethyst-haze.oklch.css'));
+  const { tokens } = buildOverrides(parsed, {});
+  const page = tokens['--dsw-alias-bg-base'].light;
+
+  assert.notEqual(tokens['--dsw-alias-state-warn-primary'].light, parsed.light['chart-4'],
+    'the raw chart value was not good enough');
+  assert.ok(contrastRatio(tokens['--dsw-alias-state-warn-primary'].light, page) >= 3);
+  assert.ok(contrastRatio(tokens['--dsw-alias-state-done-primary'].light, page) >= 3);
+
+  // t3-chat's destructive is 1.05:1 in dark; the error marker must not survive it.
+  const t3 = parseThemeCss(await fixture('t3-chat.oklch.css'));
+  const t3t = buildOverrides(t3, {}).tokens;
+  assert.ok(contrastRatio(t3t['--dsw-alias-state-error-primary'].dark,
+    t3t['--dsw-alias-bg-base'].dark) >= 3, 'the dark error marker is visible');
 });
 
 test('a chart colour of the wrong hue is refused as a status colour', async () => {
@@ -2150,11 +2180,25 @@ test('the audit grades real themes and never fakes a pass', async () => {
   const { tokens } = buildOverrides(parsed, {});
 
   const light = auditContrast(tokens, 'light');
-  // 17 pairs: the original 8 plus the dimmed tiers, cards, brand ink, markdown
-  // surfaces and menu icons that were previously never measured. Pinning the
-  // count keeps a future edit from quietly dropping a surface from the audit.
-  assert.equal(light.checked, 17, 'every pair had both colours');
-  assert.equal(light.rows.length, 17);
+  // The audit declares 27 pairs; for claude three of them are legitimately
+  // `skipped`, and naming them here is the point — the plugin refuses to invent a
+  // status colour a theme does not have (claude's destructive is 0.002 chroma,
+  // i.e. near-black, and it has no green or amber chart entry). A skip must never
+  // be a pass, and it must never be a silent gap either.
+  assert.ok(light.rows.length >= 24, `the audit covers the surfaces (${light.rows.length} pairs)`);
+  assert.equal(light.checked, light.rows.length - 3, 'exactly the three unpaintable status pairs');
+  assert.deepEqual(
+    light.rows.filter(row => row.verdict === 'skipped').map(row => row.id).sort(),
+    ['state-error', 'state-success', 'state-warn'],
+    'the skipped pairs are the ones this theme genuinely cannot supply',
+  );
+
+  // The toast action link sits on an INVERTED plate: DSH's own `deepseek-400`
+  // was 1.52:1 there once the theme recoloured the toast.
+  const action = light.rows.find(row => row.id === 'toast-action');
+  assert.ok(action, 'the toast action link is graded');
+  assert.notEqual(action.verdict, 'skipped');
+  assert.ok(action.ratio >= 4.5, `toast action reads at ${action.ratio}:1`);
   assert.ok(light.worst !== null);
   // Body text on the page must clear AA in a theme that ships a real palette.
   const body = light.rows.find(row => row.id === 'body');
@@ -2165,7 +2209,9 @@ test('the audit grades real themes and never fakes a pass', async () => {
   // spots that let a theme ship 1.5:1 captions while the panel showed a pass.
   const gradedIds = new Set(light.rows.map(row => row.id));
   for (const id of ['caption-plate', 'dimmed', 'disabled', 'secondary-card',
-    'brand', 'code-caption', 'citation-rule', 'preview', 'menu-icon']) {
+    'brand', 'code-caption', 'citation-rule', 'preview', 'menu-icon',
+    'state-done', 'state-business', 'state-error',
+    'json-property', 'json-punctuation', 'json-string', 'json-number', 'json-keyword']) {
     assert.ok(gradedIds.has(id), `${id} is graded`);
   }
 

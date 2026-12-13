@@ -2115,7 +2115,8 @@ export function buildOverrides(parsedInput, options = {}) {
     pair(parsed, mode => pick(parsed, mode, 'primary-foreground', 'background')));
   put('--dsw-alias-label-primary-bluish', pair(parsed, mode => pick(parsed, mode, 'primary')));
   put('--dsw-alias-state-business-primary',
-    pair(parsed, mode => pick(parsed, mode, 'ring', 'primary')));
+    // Also a marker: the "active" task colour in Timeline and the focus outline.
+    pair(parsed, mode => ensureContrast(pick(parsed, mode, 'ring', 'primary'), page(mode), 3)));
   put('--dsw-alias-state-business-tertiary',
     pair(parsed, mode => mixWith(pick(parsed, mode, 'primary'), page(mode), 18)));
 
@@ -2123,12 +2124,16 @@ export function buildOverrides(parsedInput, options = {}) {
   const errorPair = pair(parsed, mode => {
     const value = pick(parsed, mode, 'destructive');
     if (value === null) return null;
-    return isNearGrey(value) ? null : value;
+    if (isNearGrey(value)) return null;
+    // A status MARKER (error dot, failed-job bar, timeline level) needs the 3:1
+    // non-text floor against the page. t3-chat's destructive is 1.05:1 in dark —
+    // a red bar that is invisible exactly where failures are reported.
+    return ensureContrast(value, page(mode), 3);
   });
   if (errorPair !== null) {
     put('--dsw-alias-state-error-primary', errorPair);
     put('--dsw-alias-state-error-secondary',
-      pair(parsed, mode => stepColor(pick(parsed, mode, 'destructive'), 16, 'lighter')));
+      pair(parsed, mode => stepColor(errorPair[mode], 16, 'lighter')));
     put('--dsw-alias-interactive-bg-hover-danger',
       pair(parsed, mode => tintOverlay(pick(parsed, mode, 'destructive'), 12)));
   } else if (pick(parsed, 'light', 'destructive') !== null) {
@@ -2149,18 +2154,64 @@ export function buildOverrides(parsedInput, options = {}) {
   const success = mode => statusCandidate(mode, 'green');
   const warn = mode => statusCandidate(mode, 'amber');
 
-  if (settings.statusTint) {
-    // This stays opt-in rather than recolouring status by guess.
-    put('--dsw-alias-state-success-primary', pair(parsed, success));
-    put('--dsw-alias-state-success-secondary', pair(parsed, mode => stepColor(success(mode), 16, 'lighter')));
-    put('--dsw-alias-state-success-tertiary', pair(parsed, mode => mixWith(success(mode), page(mode), 18)));
-    put('--dsw-alias-state-warn-primary', pair(parsed, warn));
-    put('--dsw-alias-state-warn-secondary', pair(parsed, mode => stepColor(warn(mode), 16, 'lighter')));
-    put('--dsw-alias-state-warn-tertiary', pair(parsed, mode => mixWith(warn(mode), page(mode), 18)));
-    put('--dsw-alias-state-warn-label', pair(parsed, mode => stepColor(warn(mode), 24, 'darker')));
-    put('--dsw-alias-state-done-primary',
-      pair(parsed, mode => pick(parsed, mode, 'chart-5', 'chart-4')));
-  }
+  /* Status colours are MARKERS, not decoration: the Timeline draws its task
+     levels and status words with them, the jobs list marks running work, and the
+     chat rows show completion. Leaving them unmapped means a themed window keeps
+     DSH's stock blue/green/amber bars, which is the "some details are still the
+     wrong colour" report.
+
+     Two rules apply, and they are why this is no longer behind an opt-in switch:
+
+     1. A marker must be visible against the page it is drawn on. Measured on the
+        shipped fixtures the raw chart entries landed at 1.47:1 (`warn`, light) and
+        1.84:1 (`done`, light) — bars you cannot see — and t3-chat's `state-error`
+        hit 1.05:1 in dark. `ensureContrast` raises each marker to the 3:1 non-text
+        floor, which is the WCAG requirement for a graphical object.
+     2. A hue stand-in is only used when it really matches. Tweaks whose `chart-3`
+        is beige must not become "success", so the family check stays. When no
+        chart entry matches, success/warn still need *something*: falling back to
+        the theme's own ink is wrong (it would make a success tick look like body
+        text), so a hue-correct derivation from the matched hue is skipped and the
+        DSH value is left alone — an honest "this theme has no green". */
+  const markerPrimary = (mode, family) => {
+    const candidate = statusCandidate(mode, family);
+    if (candidate === null) return null;
+    return ensureContrast(candidate, page(mode), 3);
+  };
+  put('--dsw-alias-state-success-primary', pair(parsed, mode => markerPrimary(mode, 'green')));
+  put('--dsw-alias-state-success-secondary',
+    pair(parsed, mode => {
+      const ink = markerPrimary(mode, 'green');
+      return ink === null ? null : stepColor(ink, 16, 'lighter');
+    }));
+  put('--dsw-alias-state-success-tertiary',
+    pair(parsed, mode => {
+      const ink = markerPrimary(mode, 'green');
+      return ink === null ? null : mixWith(ink, page(mode), 18);
+    }));
+  put('--dsw-alias-state-warn-primary', pair(parsed, mode => markerPrimary(mode, 'amber')));
+  put('--dsw-alias-state-warn-secondary',
+    pair(parsed, mode => {
+      const ink = markerPrimary(mode, 'amber');
+      return ink === null ? null : stepColor(ink, 16, 'lighter');
+    }));
+  put('--dsw-alias-state-warn-tertiary',
+    pair(parsed, mode => {
+      const ink = markerPrimary(mode, 'amber');
+      return ink === null ? null : mixWith(ink, page(mode), 18);
+    }));
+  // `state-warn-label` is TEXT on a warn tertiary wash, so it needs the text
+  // floor, not the marker floor.
+  put('--dsw-alias-state-warn-label',
+    pair(parsed, mode => {
+      const ink = statusCandidate(mode, 'amber');
+      return ink === null ? null : ensureContrast(ink, page(mode), 4.5);
+    }));
+  put('--dsw-alias-state-done-primary',
+    pair(parsed, mode => {
+      const ink = pick(parsed, mode, 'chart-5', 'chart-4');
+      return ink === null ? null : ensureContrast(ink, page(mode), 3);
+    }));
 
   // --- surfaces added in DSH 0.2.2-rc.5 ---------------------------------
   // Placed here because these reuse `invertedPlate` (tooltips above) and
@@ -2171,6 +2222,58 @@ export function buildOverrides(parsedInput, options = {}) {
   // the same relationship `raised` already encodes, so they reuse that ladder.
   put('--dsw-alias-card-fill', pair(parsed, raised));
   put('--dsw-alias-card-fill-hover', pair(parsed, mode => liftFrom(raised(mode), page(mode), 6)));
+
+  /* JSON tree syntax palette.
+     DSH ships these as fixed literals (`#202124` punctuation, `#1c00cf` keys,
+     `#c41a16` strings) chosen for Google's light JSON viewer. They are read by
+     `JsonTree`, which every tool payload and every `JsonBlock` renders inside
+     `markdown-code-block` — a surface the theme DOES recolour. So a dark theme
+     leaves near-black punctuation on its own dark code plate: the payload is
+     unreadable. Keep the syntax *meaning* (keys distinguish from strings, which
+     distinguish from numbers) but derive each from the theme's own colours, and
+     hold each to the 3:1 marker floor against the code plate it is drawn on. */
+  const codePlate = mode => pick(parsed, mode, 'muted', 'card', 'background');
+  const syntax = (mode, ink, fallback) => {
+    const value = ink ?? fallback;
+    if (value === null) return null;
+    return ensureContrast(value, codePlate(mode), 3);
+  };
+  // Property keys and array indices: the theme's own label ink.
+  put('--dsw-alias-json-tree-property',
+    pair(parsed, mode => syntax(mode, pick(parsed, mode, 'muted-foreground', 'foreground'))));
+  // Punctuation and braces are structure, not data: the dimmest readable ink.
+  put('--dsw-alias-json-tree-punctuation',
+    pair(parsed, mode => syntax(mode, pick(parsed, mode, 'muted-foreground', 'foreground'))));
+  // The cursor/expander glyph.
+  put('--dsw-alias-json-tree-icon',
+    pair(parsed, mode => syntax(mode, pick(parsed, mode, 'muted-foreground', 'foreground'))));
+  // Strings, numbers and keywords keep distinct hues so the tree still parses at a
+  // glance; they fall back to the theme accent family when the palette has none.
+  put('--dsw-alias-json-tree-string',
+    pair(parsed, mode => syntax(mode, pick(parsed, mode, 'chart-1'), pick(parsed, mode, 'primary'))));
+  put('--dsw-alias-json-tree-number',
+    pair(parsed, mode => syntax(mode, pick(parsed, mode, 'chart-2'), pick(parsed, mode, 'primary'))));
+  put('--dsw-alias-json-tree-keyword',
+    pair(parsed, mode => syntax(mode, pick(parsed, mode, 'chart-3'), pick(parsed, mode, 'primary'))));
+  // Hover wash over a row.
+  put('--dsw-alias-json-tree-hover',
+    pair(parsed, mode => tintOverlay(pick(parsed, mode, 'foreground'), 6)));
+
+  /* Toast action link ("Retry", "Undo").
+     DSH hardcodes it to `deepseek-400`, a mid blue chosen for its own dark toast
+     plate. Two things make that wrong here: the theme recolours `toast-bg`, and
+     that plate is INVERTED — `foreground` in every scheme, so it is dark in light
+     mode and light in dark mode. Measuring the accent against the page (instead of
+     against the toast plate) produced 1.52:1 on claude. The link must be measured
+     against the plate it actually sits on: the inverted one. */
+  put('--dsw-alias-toast-action',
+    pair(parsed, mode => {
+      const plate = invertedPlate(mode);
+      if (plate === null) return null;
+      // The accent is the author's intent, but a saturated primary rarely carries
+      // text: push it away from the inverted plate until it reads.
+      return ensureContrast(pick(parsed, mode, 'primary', 'ring'), plate, 4.5);
+    }));
   // Shipped as `neutral-00` at 50% light / 5% dark: a wash, not a surface.
   put('--dsw-alias-card-tile-fill',
     pair(parsed, mode => tintOverlay(pick(parsed, mode, 'foreground'), isLightColor(page(mode)) ? 5 : 4)));
@@ -2591,6 +2694,23 @@ const CONTRAST_PAIRS = [
   // Document preview and menu icons are read as text in the sidebar.
   { id: 'preview', ink: '--dsw-alias-label-document-preview', plate: '--dsw-alias-bg-layer-1', min: 4.5 },
   { id: 'menu-icon', ink: '--dsw-alias-menu-icon', plate: '--dsw-alias-bg-layer-2', min: 3, large: true },
+  /* Status markers. The Timeline draws its task levels and status words with
+     these, so an invisible one is a broken surface, not a taste question. Held to
+     the 3:1 non-text floor. */
+  { id: 'state-done', ink: '--dsw-alias-state-done-primary', plate: '--dsw-alias-bg-base', min: 3, large: true },
+  { id: 'state-business', ink: '--dsw-alias-state-business-primary', plate: '--dsw-alias-bg-base', min: 3, large: true },
+  { id: 'state-error', ink: '--dsw-alias-state-error-primary', plate: '--dsw-alias-bg-base', min: 3, large: true },
+  { id: 'state-success', ink: '--dsw-alias-state-success-primary', plate: '--dsw-alias-bg-base', min: 3, large: true },
+  { id: 'state-warn', ink: '--dsw-alias-state-warn-primary', plate: '--dsw-alias-bg-base', min: 3, large: true },
+  /* JSON payload syntax, read inside the code plate the theme recolours. */
+  { id: 'json-property', ink: '--dsw-alias-json-tree-property', plate: '--dsw-alias-markdown-code-block', min: 3, large: true },
+  { id: 'json-punctuation', ink: '--dsw-alias-json-tree-punctuation', plate: '--dsw-alias-markdown-code-block', min: 3, large: true },
+  { id: 'json-string', ink: '--dsw-alias-json-tree-string', plate: '--dsw-alias-markdown-code-block', min: 3, large: true },
+  { id: 'json-number', ink: '--dsw-alias-json-tree-number', plate: '--dsw-alias-markdown-code-block', min: 3, large: true },
+  { id: 'json-keyword', ink: '--dsw-alias-json-tree-keyword', plate: '--dsw-alias-markdown-code-block', min: 3, large: true },
+  /* Text on the inverted toast plate — the "Retry"/"Undo" affordance. Measured
+     against `toast-bg` (the inverted fill), never the page. */
+  { id: 'toast-action', ink: '--dsw-alias-toast-action', plate: '--dsw-alias-toast-bg', min: 4.5 },
 ];
 
 /**
