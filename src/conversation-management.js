@@ -110,15 +110,31 @@ function registerConversationManagement(ctx, t, requireModule) {
         // you delete it cannot be moved until it closes, and nothing else would
         // wake this page up again — without the poll the user sees "waiting to
         // move" forever and concludes the delete did nothing.
+        //
+        // Bounded on purpose: a row that can never move (a permission error, a
+        // session held open elsewhere) must not turn into an endless 4-second
+        // request loop while this page is open. After the cap the row keeps its
+        // "waiting" label and the user can reload to try again.
+        const MAX_POLLS = 30;
         let timer = null;
+        let polls = 0;
+        let inFlight = false;
         const load = () => {
+          // Never overlap two list requests: a slow host plus a 4 s timer would
+          // otherwise queue up calls faster than they complete.
+          if (inFlight) return;
+          inFlight = true;
           conversationTrashRequest('list').then(rows => {
             if (!current) return;
             setTrash({ rows, status: 'ready', error: null });
-            if (rows.some(row => row.moved === false)) timer = setTimeout(load, 4000);
+            const waiting = rows.some(row => row.moved === false);
+            if (waiting && polls < MAX_POLLS) {
+              polls += 1;
+              timer = setTimeout(load, 4000);
+            }
           }).catch(cause => {
             if (current) setTrash({ rows: [], status: 'error', error: errorLabel(cause) });
-          });
+          }).finally(() => { inFlight = false; });
         };
         load();
         return () => { current = false; if (timer !== null) clearTimeout(timer); };
