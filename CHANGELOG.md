@@ -3,6 +3,28 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.2.0] - 2026-12-14
+
+### Improved
+
+- **Flagship Optical Liquid-Glass & Cosmic Prism Reasoning Slider (`src/reasoning.js`)**:
+  - **Liquid-glass lens droplet thumb**: crystal-dome frosted orb with Fresnel
+    cyan/orchid edge refraction and glowing energy core at rest, morphing
+    smoothly into an iOS-style stretched translucent refractive glass capsule
+    (`34×24px`) while dragging so the glowing fluid track shines right through.
+  - **Floating drag lens bubble**: frosted glass tooltip pops cleanly above the
+    thumb while dragging to show the snapped effort level with zero resting
+    clutter.
+  - **Recessed crystal channel & cylindrical fluid fill**: deeply recessed track
+    bevel, upper liquid refraction ridge, two-plane 24-star parallax starfield,
+    and oblique iridescent light sweep.
+  - **Living glass enclosure**: dual-mode light/dark frosted housing with a
+    moving ambient floor glow that tracks underneath the thumb, rotating 4-point
+    spark glyph, optical status pill with breathing indicator dot, and animated
+    prismatic conic-gradient border aura at the highest reasoning level (fully
+    respecting `prefers-reduced-motion`, `prefers-reduced-transparency`, and
+    `forced-colors`).
+
 ## [2.1.0] - 2026-12-14
 
 ### Added

@@ -1,108 +1,271 @@
-// Slider visuals adapted from Bai-2008/dsh-better-panel (MIT).
-// See LICENSE for the upstream copyright notices.
-const EFFORT_TRACK_INSET = 10;
+// Optical Liquid-Glass & Nebula Reasoning Effort Slider.
+// Track concept & starfield heritage adapted from Bai-2008/dsh-better-panel (MIT);
+// optical liquid-glass lens droplet, Fresnel prism rim, dynamic under-glow, and
+// iOS-style refractive drag morph crafted for dsh-custom-theme.
+// See LICENSE for upstream copyright notices.
+const EFFORT_TRACK_INSET = 11;
 const REASONING_CSS = `
-.cctEffort {
-  --effort-blue: #4d93f8;
-  --effort-violet: #9333ea;
-  --effort-highlight: var(--dsw-alias-brand-primary, #a881ff);
-  --effort-nebula: color-mix(in srgb, #ad49ea 78%, var(--effort-highlight));
-  --effort-ink: var(--dsw-alias-label-primary, CanvasText);
-  --effort-text-blue: #235daa;
-  --effort-text-violet: #6633a8;
-  margin: 6px 4px 4px;
-  padding: 10px 11px 4px;
-  border: 1px solid color-mix(in srgb, var(--effort-violet) 24%, transparent);
-  border-radius: 13px;
-  color: var(--effort-ink);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, #ffffff 6%, transparent), transparent 60%),
-    color-mix(in srgb, var(--effort-ink) 5%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 18%, transparent);
-  transition: border-color 220ms ease, box-shadow 220ms ease;
+@property --effort-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
 }
+.cctEffort {
+  --effort-cyan: #38bdf8;
+  --effort-blue: #4d93f8;
+  --effort-indigo: #6d5dfc;
+  --effort-violet: #9333ea;
+  --effort-orchid: #d946ef;
+  --effort-highlight: var(--dsw-alias-brand-primary, #a881ff);
+  --effort-nebula: color-mix(in srgb, #ad49ea 74%, var(--effort-highlight));
+  --effort-ink: var(--dsw-alias-label-primary, CanvasText);
+  --effort-text-blue: #1d58b8;
+  --effort-text-violet: #6d28d9;
+  --effort-tone: color-mix(in srgb, var(--effort-blue), var(--effort-violet) var(--effort-depth, 0%));
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  margin: 6px 4px 6px;
+  padding: 10px 12px 5px;
+  border-radius: 15px;
+  color: var(--effort-ink);
+  border: 1px solid color-mix(in srgb, var(--effort-ink) 12%, transparent);
+  background:
+    linear-gradient(165deg,
+      rgba(255,255,255,0.52) 0%,
+      rgba(255,255,255,0.18) 38%,
+      rgba(255,255,255,0.06) 100%),
+    color-mix(in srgb, var(--dsw-alias-bg-layer-1, #ffffff) 62%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255,255,255,0.82),
+    inset 1px 0 0.5px rgba(186,230,253,0.42),
+    inset -1px 0 0.5px rgba(233,213,255,0.38),
+    inset 0 -1px 0.5px rgba(15,23,42,0.06),
+    0 6px 20px -8px rgba(15,23,42,0.14);
+  transition: border-color 240ms ease, box-shadow 260ms ease, background 240ms ease;
+}
+/* Reactive ambient floor glow that glides beneath the active thumb. */
+.cctEffort::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 130px 52px at calc(12px + (100% - 24px) * var(--effort-pos, 0)) 78%,
+      color-mix(in srgb, var(--effort-tone) 26%, transparent) 0%,
+      transparent 74%);
+  transition: opacity 240ms ease;
+}
+.cctEffort[data-colored="true"]::before { opacity: 0.9; }
+.cctEffort[data-dragging="true"]::before { opacity: 1; }
+/* Max-level animated prismatic Fresnel perimeter aura. */
 .cctEffort[data-max="true"] {
   border-color: color-mix(in srgb, var(--effort-nebula) 46%, transparent);
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, #ffffff 24%, transparent),
-    0 0 14px -4px color-mix(in srgb, var(--effort-nebula) 34%, transparent);
+    inset 0 1px 0.5px rgba(255,255,255,0.88),
+    inset 1px 0 0.5px rgba(186,230,253,0.55),
+    inset -1px 0 0.5px rgba(245,208,254,0.55),
+    0 0 0 1px color-mix(in srgb, var(--effort-nebula) 24%, transparent),
+    0 10px 26px -8px color-mix(in srgb, var(--effort-nebula) 38%, transparent);
 }
+.cctEffort[data-max="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--effort-angle),
+    color-mix(in srgb, var(--effort-cyan) 65%, transparent),
+    color-mix(in srgb, var(--effort-indigo) 70%, transparent),
+    color-mix(in srgb, var(--effort-orchid) 75%, transparent),
+    color-mix(in srgb, var(--effort-cyan) 65%, transparent)
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.72;
+}
+/* Dark-mode obsidian liquid-glass calibration. */
 body[data-ds-dark-theme] .cctEffort {
-  --effort-text-blue: #78b2ff;
-  --effort-text-violet: #c5a3ff;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
+  --effort-text-blue: #8cc2ff;
+  --effort-text-violet: #d0b2ff;
+  border-color: rgba(255,255,255,0.12);
+  background:
+    linear-gradient(165deg,
+      rgba(255,255,255,0.10) 0%,
+      rgba(255,255,255,0.03) 40%,
+      rgba(0,0,0,0.12) 100%),
+    color-mix(in srgb, var(--dsw-alias-bg-layer-1, #181a22) 66%, transparent);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255,255,255,0.22),
+    inset 1px 0 0.5px rgba(186,230,253,0.16),
+    inset -1px 0 0.5px rgba(245,208,254,0.15),
+    inset 0 -1px 0.5px rgba(0,0,0,0.34),
+    0 10px 28px -10px rgba(0,0,0,0.48);
 }
 body[data-ds-dark-theme] .cctEffort[data-max="true"] {
+  border-color: color-mix(in srgb, var(--effort-nebula) 54%, transparent);
   box-shadow:
-    inset 0 1px 0 rgba(255,255,255,0.14),
-    0 0 18px -4px color-mix(in srgb, var(--effort-nebula) 45%, transparent);
+    inset 0 1px 0.5px rgba(255,255,255,0.30),
+    inset 1px 0 0.5px rgba(186,230,253,0.28),
+    inset -1px 0 0.5px rgba(245,208,254,0.28),
+    0 0 24px -6px color-mix(in srgb, var(--effort-nebula) 52%, transparent),
+    0 12px 30px -10px rgba(0,0,0,0.56);
 }
+/* ---- Header & Optical Status Pill ---- */
 .cctEffortHeader {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  width: 100%; padding: 0 1px; border: 0; background: transparent;
+  width: 100%; padding: 0 1px 2px; border: 0; background: transparent;
   text-align: start; color: inherit; font: inherit; font-size: 13px; font-weight: 500;
+  letter-spacing: -0.01em;
   cursor: pointer;
+}
+.cctEffortTitleGroup {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+}
+.cctEffortGlyph {
+  flex: 0 0 auto; width: 14px; height: 14px; display: block;
+  color: var(--dsw-alias-label-secondary, var(--effort-ink));
+  opacity: 0.78;
+  transform: rotate(calc(var(--effort-pos, 0) * 90deg)) scale(calc(0.92 + var(--effort-pos, 0) * 0.14));
+  transition: color 220ms ease, opacity 220ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1), filter 240ms ease;
+}
+.cctEffort[data-colored="true"] .cctEffortGlyph {
+  color: color-mix(in srgb, var(--effort-text-blue), var(--effort-text-violet) var(--effort-depth, 0%));
+  opacity: 1;
+}
+.cctEffort[data-max="true"] .cctEffortGlyph {
+  color: var(--effort-nebula);
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--effort-nebula) 70%, transparent));
 }
 .cctEffortHeader:focus-visible,
 .cctEffortRail:has(.cctEffortRange:focus-visible):not(:has(.cctEffortThumb)) {
-  outline: 2px solid var(--effort-text-blue); outline-offset: 2px; border-radius: 5px;
+  outline: 2px solid var(--effort-text-blue); outline-offset: 2px; border-radius: 6px;
 }
 .cctEffort:not([data-dragging="true"]) .cctEffortRail:has(.cctEffortRange:focus-visible) .cctEffortThumb {
   outline: 2px solid var(--effort-text-blue); outline-offset: 2px;
 }
 .cctEffortValue {
-  min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: 1px 8px; border-radius: 999px;
-  font-size: 12px; line-height: 18px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 5px;
+  min-width: 0; max-width: 62%;
+  padding: 2px 9px 2px 7px; border-radius: 999px;
+  font-size: 11.5px; line-height: 17px; font-weight: 600;
+  letter-spacing: -0.005em;
   color: var(--dsw-alias-label-secondary, var(--effort-ink));
   background: color-mix(in srgb, var(--effort-ink) 7%, transparent);
-  transition: color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--effort-ink) 11%, transparent);
+  transition: color 200ms ease, background 220ms ease, box-shadow 220ms ease;
+}
+.cctEffortValueText {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cctEffortValueDot {
+  flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%;
+  background: color-mix(in srgb, var(--effort-ink) 34%, transparent);
+  transition: background 200ms ease, box-shadow 200ms ease, transform 200ms ease;
 }
 .cctEffort[data-colored="true"] .cctEffortValue {
-  --effort-val-tone: color-mix(in srgb, var(--effort-text-blue), var(--effort-text-violet) var(--effort-depth));
+  --effort-val-tone: color-mix(in srgb, var(--effort-text-blue), var(--effort-text-violet) var(--effort-depth, 0%));
   color: var(--effort-val-tone);
-  background: color-mix(in srgb, var(--effort-val-tone) 13%, transparent);
+  background: color-mix(in srgb, var(--effort-val-tone) 12%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.28),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--effort-val-tone) 26%, transparent);
+}
+.cctEffort[data-colored="true"] .cctEffortValueDot {
+  background: var(--effort-tone);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--effort-tone) 70%, transparent);
 }
 .cctEffort[data-max="true"] .cctEffortValue {
-  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--effort-nebula) 45%, transparent);
+  color: #ffffff;
+  background: linear-gradient(105deg, #3b82f6, #7c3aed 54%, var(--effort-nebula));
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.42),
+    0 2px 10px -2px color-mix(in srgb, var(--effort-nebula) 62%, transparent);
 }
-.cctEffortRail { position: relative; height: 40px; }
+.cctEffort[data-max="true"] .cctEffortValueDot {
+  background: #ffffff;
+  box-shadow: 0 0 6px #ffffff;
+}
+/* ---- Rail, Recessed Crystal Channel & Liquid Energy Core ---- */
+.cctEffortRail { position: relative; height: 42px; }
 .cctEffortVisual {
   --effort-offset: calc(${EFFORT_TRACK_INSET}px + (100% - ${2 * EFFORT_TRACK_INSET}px) * var(--effort-position));
-  --effort-tone: color-mix(in srgb, var(--effort-blue), var(--effort-violet) var(--effort-depth));
   position: absolute; inset: 0 4px;
   pointer-events: none;
 }
 .cctEffortTrack {
-  position: absolute; inset: 50% 0 auto; height: 20px;
+  position: absolute; inset: 50% 0 auto; height: 22px;
   overflow: hidden; transform: translateY(-50%);
   border-radius: 999px; corner-shape: round;
-  background: color-mix(in srgb, var(--effort-ink) 11%, transparent);
+  background:
+    linear-gradient(180deg, rgba(0,0,0,0.10), rgba(0,0,0,0.03) 55%, rgba(255,255,255,0.08)),
+    color-mix(in srgb, var(--effort-ink) 10%, transparent);
   box-shadow:
-    inset 0 1px 2.5px rgba(0,0,0,0.16),
-    inset 0 0 0 0.5px color-mix(in srgb, var(--effort-ink) 12%, transparent);
+    inset 0 1.5px 3px rgba(0,0,0,0.18),
+    inset 0 -1px 0.5px rgba(255,255,255,0.22),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--effort-ink) 13%, transparent);
+}
+body[data-ds-dark-theme] .cctEffortTrack {
+  background:
+    linear-gradient(180deg, rgba(0,0,0,0.42), rgba(0,0,0,0.18) 55%, rgba(255,255,255,0.04)),
+    rgba(255,255,255,0.06);
+  box-shadow:
+    inset 0 2px 4px rgba(0,0,0,0.46),
+    inset 0 -1px 0.5px rgba(255,255,255,0.10),
+    inset 0 0 0 0.5px rgba(255,255,255,0.09);
 }
 .cctEffortFill {
   position: absolute; inset: 0 auto 0 0; width: var(--effort-offset);
   border-radius: 999px 0 0 999px;
-  background: linear-gradient(90deg, var(--effort-blue), var(--effort-tone));
+  background: linear-gradient(90deg, var(--effort-cyan) 0%, var(--effort-blue) 42%, var(--effort-tone) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255,255,255,0.42),
-    inset 0 -1px 1px rgba(0,0,0,0.14);
-  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    inset 0 1px 0 rgba(255,255,255,0.52),
+    inset 0 -1.5px 2px rgba(0,0,0,0.18),
+    0 0 14px -2px color-mix(in srgb, var(--effort-tone) 55%, transparent);
+  transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Cylindrical liquid-tube top refraction ridge inside the energy fill. */
+.cctEffortFill::before {
+  content: "";
+  position: absolute;
+  inset: 1.5px 2px auto 3px;
+  height: 44%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.50), rgba(255,255,255,0.06));
+  pointer-events: none;
 }
 .cctEffort[data-dragging="true"] .cctEffortFill { transition: none; }
 .cctEffort[data-max="true"] .cctEffortFill {
   width: 100%;
   border-radius: 999px;
   background:
-    radial-gradient(ellipse at 69% 56%, #e1b9ff70, transparent 54%),
-    linear-gradient(90deg, #3789f5, #6964fb 48%, var(--effort-nebula));
+    radial-gradient(ellipse 46% 90% at 74% 52%, rgba(244,210,255,0.52), transparent 64%),
+    radial-gradient(ellipse 40% 80% at 24% 45%, rgba(125,211,252,0.42), transparent 62%),
+    linear-gradient(90deg, #2563eb 0%, #4f46e5 38%, #7c3aed 72%, var(--effort-nebula) 100%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255,255,255,0.58),
+    inset 0 -1.5px 2px rgba(15,23,42,0.24),
+    0 0 18px color-mix(in srgb, var(--effort-nebula) 55%, transparent);
 }
 .cctEffort[data-colored="false"] .cctEffortFill { display: none; }
 .cctEffortStars, .cctEffortSweep { position: absolute; inset: 0; }
 .cctEffortSweep {
-  background: linear-gradient(105deg, transparent 18%, rgba(255,255,255,0.42) 50%, rgba(225,185,255,0.22) 64%, transparent 86%);
+  background: linear-gradient(108deg,
+    transparent 16%,
+    rgba(255,255,255,0.48) 48%,
+    rgba(196,226,255,0.26) 58%,
+    rgba(233,213,255,0.22) 66%,
+    transparent 86%);
   opacity: 0;
 }
 .cctEffortSpark { position: absolute; inset-inline: 0; height: 3px; opacity: 0; }
@@ -111,32 +274,82 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
   transform: translateX(-50%) scale(var(--effort-brightness));
   border-radius: 50%; corner-shape: round;
   background: #fff;
-  box-shadow: 0 0 6px color-mix(in srgb, #ede0ff 72%, var(--effort-highlight));
+  box-shadow: 0 0 6px color-mix(in srgb, #f5e8ff 76%, var(--effort-highlight));
   opacity: var(--effort-brightness);
 }
+.cctEffortSpark[data-plane="far"]::after {
+  width: 2px; height: 2px;
+  box-shadow: 0 0 4px rgba(186,230,253,0.85);
+}
+/* ---- Optical Detent Jewels ---- */
 .cctEffortStop {
   position: absolute; top: 50%; width: 4px; height: 4px;
   transform: translate(-50%, -50%); border-radius: 50%; corner-shape: round;
-  background: color-mix(in srgb, var(--effort-ink) 34%, transparent);
-  transition: background 180ms ease, box-shadow 180ms ease;
+  background: color-mix(in srgb, var(--effort-ink) 32%, transparent);
+  box-shadow: 0 0.5px 0 rgba(255,255,255,0.22);
+  transition: background 180ms ease, box-shadow 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .cctEffortStop[data-filled="true"] {
-  background: rgba(255,255,255,0.78);
-  box-shadow: 0 0 4px rgba(255,255,255,0.45);
+  background: rgba(255,255,255,0.86);
+  box-shadow: 0 0 5px rgba(255,255,255,0.58);
 }
 .cctEffort[data-max="true"] .cctEffortStop { visibility: hidden; }
+/* ---- Floating Liquid-Glass Lens Bubble (visible only while dragging) ---- */
+.cctEffortBubble {
+  position: absolute;
+  left: var(--effort-offset);
+  bottom: calc(100% - 2px);
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--effort-ink);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #1b1d26) 80%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+  backdrop-filter: blur(14px) saturate(180%);
+  border: 0.5px solid rgba(255,255,255,0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.45),
+    0 6px 18px rgba(0,0,0,0.28);
+  opacity: 0;
+  transform: translate(-50%, 6px) scale(0.88);
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.cctEffort[data-dragging="true"] .cctEffortBubble {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+/* ---- Apple iOS 26-Inspired Liquid-Glass Optical Lens Droplet Thumb ---- */
 .cctEffortThumb {
   position: absolute; top: 50%; left: var(--effort-offset);
-  width: 26px; height: 26px; box-sizing: border-box;
-  transform: translate(-50%, -50%) scale(1); border-radius: 50%; corner-shape: round;
-  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #f5f7fc 65%, #e6ecf7 100%);
+  width: 28px; height: 28px; box-sizing: border-box;
+  transform: translate(-50%, -50%) scale(1);
+  border-radius: 999px; corner-shape: round;
+  /* Translucent crystal dome with curved top specular & luminous rim */
+  background:
+    radial-gradient(ellipse 68% 46% at 38% 24%, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.32) 60%, transparent 100%),
+    radial-gradient(circle at 50% 65%, rgba(255,255,255,0.68) 0%, rgba(235,241,252,0.82) 100%);
+  -webkit-backdrop-filter: blur(5px) saturate(185%) brightness(1.06);
+  backdrop-filter: blur(5px) saturate(185%) brightness(1.06);
   box-shadow:
-    inset 0 1px 0.5px #fff,
-    inset 0 -1px 1.5px rgba(15,23,42,0.12),
-    0 2px 6px rgba(0,0,0,0.22),
-    0 0 0 1px rgba(0,0,0,0.08);
-  transition: left 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+    inset 0 1.5px 1px rgba(255,255,255,0.98),
+    inset 1px 0 1px rgba(186,230,253,0.65),
+    inset -1px 0 1px rgba(245,208,254,0.58),
+    inset 0 -1.5px 2px rgba(15,23,42,0.16),
+    0 3px 9px rgba(0,0,0,0.24),
+    0 0 0 0.75px rgba(15,23,42,0.10);
+  transition:
+    left 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 200ms ease,
+    box-shadow 220ms ease;
 }
+/* Luminous energy core jewel inside the glass droplet. */
 .cctEffortThumb::after {
   content: "";
   position: absolute;
@@ -145,55 +358,89 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
   height: 7px;
   border-radius: 50%;
   transform: translate(-50%, -50%) scale(0.75);
-  background: color-mix(in srgb, var(--effort-ink) 26%, transparent);
-  opacity: 0.45;
-  transition: background 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, box-shadow 180ms ease;
+  background: color-mix(in srgb, var(--effort-ink) 28%, transparent);
+  opacity: 0.42;
+  transition: background 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, box-shadow 200ms ease;
 }
 .cctEffort[data-colored="true"] .cctEffortThumb::after {
   background: var(--effort-tone);
-  opacity: 0.92;
+  opacity: 0.96;
   transform: translate(-50%, -50%) scale(1);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--effort-tone) 55%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--effort-tone) 75%, transparent);
 }
 .cctEffortRail:hover .cctEffortThumb {
-  transform: translate(-50%, -50%) scale(1.06);
+  transform: translate(-50%, -50%) scale(1.07);
 }
+/* Active drag: morphs into a crystal-clear refractive liquid-glass capsule! */
 .cctEffort[data-dragging="true"] .cctEffortThumb {
-  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease;
-  transform: translate(-50%, -50%) scale(1.12);
+  width: 34px;
+  height: 24px;
+  background:
+    radial-gradient(ellipse 75% 44% at 45% 22%, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.18) 65%, transparent 100%),
+    linear-gradient(180deg, rgba(255,255,255,0.34), rgba(255,255,255,0.14));
+  -webkit-backdrop-filter: blur(3px) saturate(210%) brightness(1.12) contrast(1.08);
+  backdrop-filter: blur(3px) saturate(210%) brightness(1.12) contrast(1.08);
+  transition:
+    width 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 150ms ease,
+    box-shadow 150ms ease;
+  transform: translate(-50%, -50%) scale(1.06);
   box-shadow:
-    inset 0 1px 0.5px #fff,
-    0 4px 12px rgba(0,0,0,0.26),
-    0 0 0 3px color-mix(in srgb, var(--effort-tone) 32%, transparent);
+    inset 0 1.5px 1px rgba(255,255,255,0.96),
+    inset 1.5px 0 1.5px rgba(186,230,253,0.78),
+    inset -1.5px 0 1.5px rgba(245,208,254,0.74),
+    inset 0 -1.5px 2px rgba(0,0,0,0.16),
+    0 5px 16px rgba(0,0,0,0.28),
+    0 0 0 2.5px color-mix(in srgb, var(--effort-tone) 34%, transparent);
+}
+.cctEffort[data-dragging="true"] .cctEffortThumb::after {
+  opacity: 0.28;
+  transform: translate(-50%, -50%) scale(0.65);
 }
 .cctEffort[data-max="true"] .cctEffortThumb {
   box-shadow:
-    inset 0 1px 0.5px #fff,
-    0 0 0 1px color-mix(in srgb, var(--effort-nebula) 45%, transparent),
-    0 0 12px color-mix(in srgb, var(--effort-nebula) 68%, transparent),
-    0 2px 6px rgba(0,0,0,0.22);
+    inset 0 1.5px 1px rgba(255,255,255,0.98),
+    inset 1px 0 1px rgba(186,230,253,0.78),
+    inset -1px 0 1px rgba(245,208,254,0.78),
+    0 0 0 1px color-mix(in srgb, var(--effort-nebula) 52%, transparent),
+    0 0 16px color-mix(in srgb, var(--effort-nebula) 72%, transparent),
+    0 3px 8px rgba(0,0,0,0.24);
 }
 .cctEffort[data-max="true"] .cctEffortThumb::after {
   background: var(--effort-nebula);
-  box-shadow: 0 0 8px var(--effort-nebula);
+  box-shadow: 0 0 10px var(--effort-nebula);
 }
 .cctEffortRange {
   position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box;
   margin: 0; appearance: none; background: transparent; outline: none;
   cursor: grab; touch-action: none;
 }
-.cctEffortRange::-webkit-slider-thumb { appearance: none; width: 26px; height: 26px; }
-.cctEffortRange::-moz-range-thumb { width: 26px; height: 26px; border: 0; background: transparent; }
+.cctEffortRange::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; }
+.cctEffortRange::-moz-range-thumb { width: 28px; height: 28px; border: 0; background: transparent; }
 .cctEffort[data-dragging="true"] .cctEffortRange { cursor: grabbing; }
 .cctEffortRange[aria-disabled="true"], .cctEffortHeader:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
-  .cctEffort, .cctEffortFill, .cctEffortThumb, .cctEffortThumb::after, .cctEffortValue, .cctEffortStop {
+  .cctEffort, .cctEffort::before, .cctEffortFill, .cctEffortThumb,
+  .cctEffortThumb::after, .cctEffortValue, .cctEffortValueDot,
+  .cctEffortStop, .cctEffortGlyph, .cctEffortBubble {
     transition: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cctEffortSweep { animation: cctEffortNebula 2200ms cubic-bezier(0.4, 0, 0.2, 1) infinite; opacity: 1; }
+  .cctEffort[data-max="true"]::after { animation: cctEffortPrismSpin 5400ms linear infinite; }
+  .cctEffort[data-max="true"] .cctEffortValueDot { animation: cctEffortPulseDot 1800ms ease-in-out infinite; }
+  .cctEffortSweep { animation: cctEffortNebula 2100ms cubic-bezier(0.4, 0, 0.2, 1) infinite; opacity: 1; }
   .cctEffortSpark { animation: cctEffortStarDrift linear infinite; }
+  @keyframes cctEffortPrismSpin {
+    from { --effort-angle: 0deg; }
+    to { --effort-angle: 360deg; }
+  }
+  @keyframes cctEffortPulseDot {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.38); opacity: 0.72; }
+  }
   @keyframes cctEffortNebula {
     from { transform: translateX(100%); }
     to { transform: translateX(-100%); }
@@ -204,27 +451,42 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
     100% { transform: translate3d(-100%,0,0); opacity: 0; }
   }
 }
+@media (prefers-reduced-transparency: reduce) {
+  .cctEffort, .cctEffortBubble, .cctEffortThumb {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .cctEffort { background: var(--dsw-alias-bg-layer-1, #1e2028); }
+  .cctEffortThumb { background: #ffffff; }
+}
 @media (forced-colors: active) {
   .cctEffortTrack, .cctEffortStop { forced-color-adjust: none; background: GrayText; }
   .cctEffortFill, .cctEffortThumb, .cctEffortStop[data-filled="true"] {
     forced-color-adjust: none; background: Highlight;
   }
   .cctEffortThumb { outline: 1px solid CanvasText; }
-  .cctEffortThumb::after { display: none; }
+  .cctEffortThumb::after, .cctEffortFill::before, .cctEffort::before, .cctEffort::after { display: none; }
   .cctEffortStars, .cctEffortSweep { display: none; }
 }
 `;
 
-// Distribute the upstream starfield over different heights, phases and speeds.
-const EFFORT_STARS = Array.from({ length: 22 }, (_, index) => {
+// Distribute a two-plane parallax starfield (near bright sparks + far micro stars).
+const EFFORT_STARS = Array.from({ length: 24 }, (_, index) => {
   const step = index + 1;
+  const plane = index % 3 === 0 ? 'far' : 'near';
   const phase = (step * 0.6180339887498949) % 1;
-  const height = 14 + ((step * 13) % 23) / 22 * 62;
-  const duration = 1.5 * (0.92 + ((step * 17) % 23) / 22 * 0.16);
-  const brightness = 0.5 + ((step * 7) % 23) / 44;
+  const height = 14 + ((step * 13) % 23) / 22 * 64;
+  const baseDur = plane === 'far' ? 2.2 : 1.45;
+  const duration = baseDur * (0.9 + ((step * 17) % 23) / 22 * 0.2);
+  const brightness = plane === 'far'
+    ? 0.38 + ((step * 5) % 17) / 48
+    : 0.55 + ((step * 7) % 23) / 44;
   return {
-    top: `${height}%`, animationDuration: `${duration}s`,
-    animationDelay: `${-phase * duration}s`, '--effort-brightness': brightness,
+    plane,
+    style: {
+      top: `${height}%`, animationDuration: `${duration}s`,
+      animationDelay: `${-phase * duration}s`, '--effort-brightness': brightness,
+    },
   };
 });
 
@@ -317,14 +579,24 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
 
   return h('div', {
     className: 'cctEffort', 'data-dragging': preview !== null, 'data-max': animate,
-    'data-colored': colored, style: { '--effort-depth': `${depth * 100}%` },
+    'data-colored': colored,
+    style: { '--effort-depth': `${depth * 100}%`, '--effort-pos': position },
   },
     h('button', {
       type: 'button', role: 'menuitem', className: 'cctEffortHeader', disabled: locked,
       onClick: () => range.current?.focus(),
     },
-    h('span', null, t('reasoning.label')),
-    h('span', { className: 'cctEffortValue', title: label }, label)),
+    h('span', { className: 'cctEffortTitleGroup' },
+      h('svg', {
+        className: 'cctEffortGlyph', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
+      }, h('path', {
+        d: 'M8 1.5L9.55 6.45L14.5 8L9.55 9.55L8 14.5L6.45 9.55L1.5 8L6.45 6.45L8 1.5Z',
+        fill: 'currentColor',
+      })),
+      h('span', null, t('reasoning.label'))),
+    h('span', { className: 'cctEffortValue', title: label },
+      h('span', { className: 'cctEffortValueDot', 'aria-hidden': 'true' }),
+      h('span', { className: 'cctEffortValueText' }, label))),
     h('div', { className: 'cctEffortRail', dir: 'ltr' },
       h('div', {
         className: 'cctEffortVisual', 'aria-hidden': true,
@@ -333,8 +605,8 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
       h('div', { className: 'cctEffortTrack' },
         h('div', { className: 'cctEffortFill' },
           animate && h('span', { className: 'cctEffortSweep' }),
-          animate && h('div', { className: 'cctEffortStars' }, EFFORT_STARS.map((style, star) => h('span', {
-            key: star, className: 'cctEffortSpark', style,
+          animate && h('div', { className: 'cctEffortStars' }, EFFORT_STARS.map((item, star) => h('span', {
+            key: star, className: 'cctEffortSpark', 'data-plane': item.plane, style: item.style,
           }))))),
       choices.map((choice, step) => {
         const stop = step / max;
@@ -344,6 +616,7 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
           style: { left: `calc(${stop * 100}% + ${(1 - 2 * stop) * EFFORT_TRACK_INSET}px)` },
         });
       }),
+      hasPosition && h('span', { className: 'cctEffortBubble' }, label),
       hasPosition && h('span', { className: 'cctEffortThumb' })),
       h('input', {
         ref: range, className: 'cctEffortRange', type: 'range', min: 0, max, step: 1, value: index,
