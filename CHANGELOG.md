@@ -20,6 +20,9 @@ All notable changes to this project are documented here. The format follows
   exactly once — so after the chat closed nothing retried and the delete looked
   like it had silently failed. The page now polls while any row is still pending,
   which is what makes "close it and it finishes" actually true.
+- The poll is bounded (30 attempts) and never overlaps itself. A row that can
+  never move — a permission error, a chat held open elsewhere — must not become an
+  endless four-second request loop while the page stays open.
 
 ### Tests
 
