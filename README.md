@@ -21,7 +21,7 @@ Apple-style liquid-glass composer with a pointer-following specular highlight.
 | **Whole-UI coverage** | 156–180 design tokens per theme: alias layer, specific surfaces, sidebar glass and wash, onboarding, focus rings, radii, fonts, and 38 static colour ramps. Light and dark are delivered separately. |
 | **Master switch** | Turn the theme off without deleting it. Your CSS survives; the stock UI comes back; one click restores the look. |
 | **14-preset gallery** | Each preset drawn as a two-tone tile of its own light *and* dark palette. Click to load, Apply to commit. |
-| **WCAG 2.1 readability check** | Seventeen text/plate pairs graded in the scheme you are looking at, measured on the tokens actually emitted. Below-AA spots are named instead of hidden. |
+| **WCAG 2.1 readability check** | Twenty-eight text/plate pairs graded in the scheme you are looking at, measured on the tokens actually emitted. Below-AA spots are named instead of hidden. |
 | **Share codes** | One `dsct1:…` string carries the CSS *and* the mapping options, so someone else reproduces your theme exactly. |
 | **Paste-safety** | Only CSS custom-property *declarations* are read. Pasted content is never inserted as a stylesheet. `url()`, `@import`, `expression()`, `javascript:`, braces and semicolons are rejected. |
 | **Wallpaper, three ways** | Procedural **live scenes** (pure CSS, no assets, no network), an image URL or local file, or a looping video — with `blur` / `dim` / `tint` sliders. |
@@ -202,6 +202,10 @@ primary button, links and brand ink, error text, each dimmed tier (tertiary, cap
 disabled), markdown captions and citation rules, menu icons and document previews — each
 against the floor that applies to it (4.5:1 for body copy, 3:1 for the smallest and for
 non-text marks).
+
+**Twenty-eight** pairs in total, including the five status markers the Timeline draws its task
+levels and status words with, the JSON syntax palette read inside code blocks, and the toast
+action link (which sits on an *inverted* plate, so it is measured against that, never the page).
 
 The earlier version of this check measured eight pairs and only those. Everything else was
 never graded, which is how a theme could ship captions at **1.5:1** while the panel showed a
