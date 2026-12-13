@@ -118,8 +118,11 @@ Verify the download against the hash published in the release notes:
 
 ```bash
 sha256sum dsh-custom-theme-1.8.0.tgz
-# 03a52977e512d9838275cdf0412b20ea9fd18a30f75633c152e567d65a408d3f
+# compare with the value printed on the v1.8.0 release page
 ```
+
+The hash is deliberately not repeated here: `README.md` is itself inside the tarball, so a
+recorded hash would invalidate itself the moment the README changed.
 
 > **Not on npm.** The name `dsh-custom-theme` on the public registry belongs to a different
 > author (`Sparrived`, v0.10.0) and is unrelated to this project. This plugin is distributed

@@ -79,8 +79,10 @@ dsh plugin --profile web install
 
 ```bash
 sha256sum dsh-custom-theme-1.8.0.tgz
-# 03a52977e512d9838275cdf0412b20ea9fd18a30f75633c152e567d65a408d3f
+# 与 v1.8.0 Release 页面上公布的值比对
 ```
+
+这里特意不写死哈希：`README.md` 本身就在 tarball 里面，写死的值会在 README 一改动时就自我失效。
 
 > **没有发布到 npm。** npm 上 `dsh-custom-theme` 这个名字属于另一位作者
 > （`Sparrived`，v0.10.0），和本项目无关。本插件只通过 GitHub 分发；
