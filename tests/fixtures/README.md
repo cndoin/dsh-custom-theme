@@ -12,8 +12,8 @@ re-serialized in tweakcn's own variable order. Nothing is hand-invented.
 > third-party source code out of this MIT-licensed repository. Regenerate them only
 > when bumping the DSH or tweakcn version under test.
 >
-> The three DSH snapshots were last generated from **0.2.2-rc.5** (2026-11-19):
-> 619 declaration lines / 477 unique names / 288 usage rows. `dsh-token-defs.txt`
+> The three DSH snapshots were last generated from **0.3.0-rc.1** (2026-12-14):
+> 623 declaration lines / 480 unique names / 382 usage rows. `dsh-token-defs.txt`
 > keeps one line per distinct `--name:value` pair, so a light and a dark declaration
 > of the same property appear as two lines on purpose. `dsh-token-names.json` holds
 > the names without the leading `--`. `token-usage.json` counts `var(--name)` reads in

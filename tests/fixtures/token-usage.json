@@ -1,198 +1,290 @@
 [
   [
     "--dsw-alias-label-primary",
-    385
-  ],
-  [
-    "--dsw-alias-label-tertiary",
-    385
+    523
   ],
   [
     "--dsw-alias-label-secondary",
-    358
+    507
   ],
   [
-    "--dsw-alias-interactive-bg-hover",
-    231
+    "--dsw-alias-label-tertiary",
+    507
   ],
   [
     "--dsw-alias-state-business-primary",
-    219
+    316
+  ],
+  [
+    "--dsw-alias-interactive-bg-hover",
+    294
   ],
   [
     "--dsw-alias-state-error-primary",
-    150
-  ],
-  [
-    "--dsw-alias-border-l2",
-    117
+    202
   ],
   [
     "--dsw-radius-sm",
-    112
-  ],
-  [
-    "--dsh-content-font-delta",
-    107
-  ],
-  [
-    "--dsw-focus-ring-color",
-    106
+    158
   ],
   [
     "--dsw-radius-md",
-    100
+    157
   ],
   [
-    "--dsw-alias-label-caption",
-    88
+    "--dsw-focus-ring-color",
+    154
   ],
   [
-    "--dsw-alias-border-l3",
-    85
+    "--dsw-alias-border-l2",
+    144
+  ],
+  [
+    "--dsh-content-font-delta",
+    138
   ],
   [
     "--dsw-font-family",
-    76
+    136
   ],
   [
     "--dsw-alias-border-l1",
-    71
+    122
   ],
   [
-    "--ds-font-family-code",
-    67
+    "--dsw-alias-border-l3",
+    117
   ],
   [
-    "--dsw-alias-bg-layer-1",
-    61
-  ],
-  [
-    "--dsh-content-font-size-secondary",
-    59
+    "--dsw-alias-label-caption",
+    101
   ],
   [
     "--dsw-focus-ring-width",
-    58
+    98
+  ],
+  [
+    "--ds-font-family-code",
+    96
   ],
   [
     "--dsw-radius-lg",
-    57
+    91
   ],
   [
-    "--ds-ease-in-out",
-    47
-  ],
-  [
-    "--dsh-frame-overlay-top",
-    46
-  ],
-  [
-    "--dsw-alias-border-l4",
-    45
-  ],
-  [
-    "--dsw-alias-scrollbar-bg-l2",
-    43
-  ],
-  [
-    "--dsw-alias-scrollbar-hover-l2",
-    43
+    "--dsw-alias-bg-layer-1",
+    87
   ],
   [
     "--dsw-alias-bg-base",
-    42
+    75
   ],
   [
-    "--dsw-alias-bg-module-platform",
-    42
-  ],
-  [
-    "--dsw-alias-bg-layer-2",
-    40
+    "--dsh-content-font-size-secondary",
+    74
   ],
   [
     "--dsw-alias-state-success-primary",
-    37
+    74
   ],
   [
     "--dsw-radius-xs",
-    35
-  ],
-  [
-    "--dsw-font-xs-13",
-    30
-  ],
-  [
-    "--dsh-content-font-size",
-    26
-  ],
-  [
-    "--dsw-radius-xl",
-    25
-  ],
-  [
-    "--dsw-font-xxs-12",
-    24
-  ],
-  [
-    "--dsh-composer-dock-inset",
-    23
-  ],
-  [
-    "--dsw-alias-state-warn-primary",
-    23
-  ],
-  [
-    "--dsh-content-font-delta-secondary",
-    22
+    63
   ],
   [
     "--dsw-static-neutral-bluish-00",
-    21
+    59
+  ],
+  [
+    "--ds-ease-in-out",
+    58
+  ],
+  [
+    "--dsw-alias-border-l4",
+    54
+  ],
+  [
+    "--dsw-alias-scrollbar-bg-l2",
+    53
+  ],
+  [
+    "--dsw-alias-scrollbar-hover-l2",
+    53
+  ],
+  [
+    "--dsw-alias-bg-layer-2",
+    48
+  ],
+  [
+    "--dsw-alias-bg-module-platform",
+    48
+  ],
+  [
+    "--dsw-alias-state-warn-primary",
+    48
+  ],
+  [
+    "--dsh-frame-overlay-top",
+    47
+  ],
+  [
+    "--dsh-content-font-size",
+    46
+  ],
+  [
+    "--dsw-font-xs-13",
+    44
+  ],
+  [
+    "--dsw-alias-link",
+    38
+  ],
+  [
+    "--dsw-static-neutral-bluish-800",
+    36
+  ],
+  [
+    "--dsw-static-neutral-bluish-850",
+    34
+  ],
+  [
+    "--dsw-radius-xl",
+    31
+  ],
+  [
+    "--dsw-static-neutral-bluish-400",
+    30
+  ],
+  [
+    "--dsw-static-neutral-bluish-50",
+    30
+  ],
+  [
+    "--dsw-static-neutral-bluish-750",
+    30
+  ],
+  [
+    "--dsw-font-xxs-12",
+    29
+  ],
+  [
+    "--dsh-content-font-delta-secondary",
+    26
+  ],
+  [
+    "--dsh-composer-dock-inset",
+    25
+  ],
+  [
+    "--dsw-alias-markdown-code-block",
+    25
   ],
   [
     "--dsw-elevation-prominent",
-    19
+    25
+  ],
+  [
+    "--dsw-alias-brand-primary-new-colorprimary-new-color",
+    24
   ],
   [
     "--dsw-alias-state-warn-label",
-    18
+    23
   ],
   [
-    "--dsw-font-xxxs-11",
-    18
+    "--dsw-alias-label-primary-foreground",
+    22
+  ],
+  [
+    "--dsw-elevation-panel",
+    21
+  ],
+  [
+    "--dsw-static-deepseek-400",
+    21
+  ],
+  [
+    "--dsw-static-deepseek-500",
+    21
+  ],
+  [
+    "--dsw-static-neutral-bluish-100",
+    21
+  ],
+  [
+    "--dsw-static-neutral-bluish-700",
+    21
+  ],
+  [
+    "--dsw-alias-bg-layer-3",
+    20
+  ],
+  [
+    "--dsw-alias-state-warn-tertiary",
+    20
   ],
   [
     "--dsh-composer-side-clearance",
+    19
+  ],
+  [
+    "--dsw-alias-brand-primary",
+    19
+  ],
+  [
+    "--dsw-alias-interactive-bg-active",
+    19
+  ],
+  [
+    "--dsw-font-xxxs-11",
+    19
+  ],
+  [
+    "--dsw-specific-sidebar-fill",
     17
+  ],
+  [
+    "--dsh-chat-content-width",
+    16
+  ],
+  [
+    "--dsh-code-font-delta",
+    16
   ],
   [
     "--dsh-sidebar-paint-inset",
     16
   ],
   [
-    "--dsw-alias-state-warn-tertiary",
+    "--dsw-static-neutral-bluish-1000",
     16
-  ],
-  [
-    "--dsw-alias-brand-primary-new-colorprimary-new-color",
-    15
-  ],
-  [
-    "--dsw-alias-interactive-bg-active",
-    15
   ],
   [
     "--dsw-alias-label-dimmed",
     15
   ],
   [
-    "--dsh-chat-content-width",
-    14
+    "--dsw-font-markdown-code-block-small",
+    15
   ],
   [
-    "--dsw-alias-bg-layer-3",
+    "--dsw-static-neutral-00",
+    15
+  ],
+  [
+    "--dsw-static-neutral-bluish-60",
+    15
+  ],
+  [
+    "--dsw-static-red-400",
+    15
+  ],
+  [
+    "--dsw-static-violet-400",
+    15
+  ],
+  [
+    "--dsw-alias-bg-skeleton",
     14
   ],
   [
@@ -200,87 +292,127 @@
     14
   ],
   [
-    "--dsw-alias-markdown-code-block",
-    14
-  ],
-  [
-    "--dsw-specific-menu",
-    14
-  ],
-  [
-    "--dsw-elevation-panel",
+    "--ds-transition-duration-slow",
     13
   ],
   [
-    "--dsw-alias-brand-primary",
+    "--dsw-alias-interactive-bg-hover-danger",
+    13
+  ],
+  [
+    "--dsw-menu-backdrop-filter",
+    13
+  ],
+  [
+    "--dsw-specific-input-major",
+    13
+  ],
+  [
+    "--dsw-specific-menu",
+    13
+  ],
+  [
+    "--dsw-static-blue-500",
+    13
+  ],
+  [
+    "--dsw-static-neutral-bluish-300",
+    13
+  ],
+  [
+    "--dsh-menu-window-top",
     12
   ],
   [
-    "--dsw-font-markdown-code-block-small",
+    "--dsh-state-dot-inset",
     12
   ],
   [
-    "--dsw-static-neutral-bluish-800",
+    "--dsw-alias-label-primary-inverted",
     12
   ],
   [
-    "--dsw-static-neutral-bluish-850",
+    "--dsw-font-markdown-code-block",
     12
   ],
   [
-    "--ds-transition-duration-slow",
+    "--dsw-static-neutral-bluish-600",
+    12
+  ],
+  [
+    "--dsw-static-neutral-bluish-75",
+    12
+  ],
+  [
+    "--dsw-static-neutral-bluish-900",
+    12
+  ],
+  [
+    "--dsw-alias-button-floating-fill",
     11
   ],
   [
-    "--dsw-alias-bg-skeleton",
+    "--dsw-alias-button-ghost-active-fill",
     11
   ],
   [
-    "--dsw-alias-label-primary-foreground",
+    "--dsw-alias-button-primary-fill",
     11
   ],
   [
-    "--dsw-specific-sidebar-fill",
-    11
+    "--dsh-code-font-size",
+    10
   ],
   [
     "--dsh-sidebar-row-padding",
     10
   ],
   [
-    "--dsw-alias-interactive-bg-hover-danger",
+    "--dsw-radius-panel",
     10
   ],
   [
-    "--dsw-alias-interactive-bg-hover-solid",
-    10
-  ],
-  [
-    "--dsw-menu-backdrop-filter",
-    10
-  ],
-  [
-    "--dsw-static-neutral-bluish-400",
-    10
-  ],
-  [
-    "--dsw-static-neutral-bluish-50",
-    10
-  ],
-  [
-    "--dsw-static-neutral-bluish-750",
-    10
-  ],
-  [
-    "--dsw-alias-link",
+    "--ds-transition-duration",
     9
   ],
   [
-    "--dsh-code-font-delta",
-    8
+    "--dsh-composer-card-max-width",
+    9
   ],
   [
-    "--dsh-composer-card-max-width",
+    "--dsw-alias-border-l2-darkmode-thin",
+    9
+  ],
+  [
+    "--dsw-alias-card-fill",
+    9
+  ],
+  [
+    "--dsw-font-mono",
+    9
+  ],
+  [
+    "--dsw-static-neutral-1000",
+    9
+  ],
+  [
+    "--dsw-static-neutral-200",
+    9
+  ],
+  [
+    "--dsw-static-neutral-300",
+    9
+  ],
+  [
+    "--dsw-static-neutral-600",
+    9
+  ],
+  [
+    "--dsw-static-neutral-bluish-950",
+    9
+  ],
+  [
+    "--dsh-chat-end-inset",
     8
   ],
   [
@@ -288,15 +420,23 @@
     8
   ],
   [
-    "--dsw-alias-border-l2-darkmode-thin",
-    8
-  ],
-  [
-    "--dsw-specific-input-major",
-    8
-  ],
-  [
     "--dsh-windows-titlebar-height",
+    8
+  ],
+  [
+    "--dsw-alias-settings-card-stroke",
+    8
+  ],
+  [
+    "--dsw-alias-state-business-tertiary",
+    8
+  ],
+  [
+    "--dsh-frame-top-clearance",
+    7
+  ],
+  [
+    "--dsh-scrollbar-width",
     7
   ],
   [
@@ -304,31 +444,59 @@
     7
   ],
   [
-    "--dsw-alias-button-primary-fill",
+    "--dsw-alias-button-info-fill",
     7
   ],
   [
-    "--dsw-alias-card-fill",
+    "--dsw-alias-illustration-backing",
     7
   ],
   [
-    "--dsw-font",
+    "--dsw-alias-illustration-surface",
     7
   ],
   [
-    "--dsw-font-mono",
+    "--dsw-alias-interactive-bg-hover-solid",
     7
   ],
   [
-    "--dsw-static-deepseek-400",
+    "--dsw-alias-settings-card-fill",
     7
   ],
   [
-    "--dsw-static-neutral-bluish-100",
+    "--dsw-alias-state-done-primary",
     7
   ],
   [
-    "--dsh-frame-top-clearance",
+    "--dsw-alias-tooltip-bg",
+    7
+  ],
+  [
+    "--dsw-menu-surface-fill",
+    7
+  ],
+  [
+    "--dsw-static-amber-400",
+    7
+  ],
+  [
+    "--dsw-static-amber-500",
+    7
+  ],
+  [
+    "--dsw-static-deepseek-450",
+    7
+  ],
+  [
+    "--dsw-static-green-500",
+    7
+  ],
+  [
+    "--dsh-frame-chrome-top",
+    6
+  ],
+  [
+    "--dsh-frame-leading-clearance",
     6
   ],
   [
@@ -336,51 +504,99 @@
     6
   ],
   [
+    "--dsh-state-dot-phase",
+    6
+  ],
+  [
     "--dsh-warning-window-top",
     6
   ],
   [
-    "--dsw-alias-settings-card-fill",
+    "--dsw-alias-hovercard-label-secondary",
     6
-  ],
-  [
-    "--dsw-alias-settings-card-stroke",
-    6
-  ],
-  [
-    "--dsw-alias-state-business-tertiary",
-    6
-  ],
-  [
-    "--dsw-static-deepseek-500",
-    6
-  ],
-  [
-    "--dsw-static-neutral-bluish-1000",
-    6
-  ],
-  [
-    "--dsw-static-neutral-bluish-700",
-    6
-  ],
-  [
-    "--dsh-code-font-size",
-    5
-  ],
-  [
-    "--dsh-scrollbar-width",
-    5
-  ],
-  [
-    "--dsw-alias-button-info-fill",
-    5
   ],
   [
     "--dsw-alias-hovercard-label-tertiary",
+    6
+  ],
+  [
+    "--dsw-alias-label-primary-dimmed",
+    6
+  ],
+  [
+    "--dsw-elevation-stroke",
+    6
+  ],
+  [
+    "--dsw-font",
+    6
+  ],
+  [
+    "--dsw-static-amber-600",
+    6
+  ],
+  [
+    "--dsw-static-blue-450",
+    6
+  ],
+  [
+    "--dsw-static-blue-950",
+    6
+  ],
+  [
+    "--dsw-static-deepseek-100",
+    6
+  ],
+  [
+    "--dsw-static-green-400",
+    6
+  ],
+  [
+    "--dsw-static-neutral-50",
+    6
+  ],
+  [
+    "--dsw-static-neutral-700",
+    6
+  ],
+  [
+    "--dsw-static-neutral-800",
+    6
+  ],
+  [
+    "--dsw-static-neutral-850",
+    6
+  ],
+  [
+    "--dsw-static-neutral-bluish-150",
+    6
+  ],
+  [
+    "--dsw-static-neutral-bluish-310",
+    6
+  ],
+  [
+    "--dsw-static-neutral-bluish-500",
+    6
+  ],
+  [
+    "--dsh-composer-height",
     5
   ],
   [
-    "--dsw-alias-label-primary-inverted",
+    "--dsh-dockkit-strip-fade",
+    5
+  ],
+  [
+    "--dsw-alias-bg-document-preview",
+    5
+  ],
+  [
+    "--dsw-alias-bg-mask-1",
+    5
+  ],
+  [
+    "--dsw-alias-hovercard-label-primary",
     5
   ],
   [
@@ -388,27 +604,31 @@
     5
   ],
   [
+    "--dsw-alias-state-error-secondary",
+    5
+  ],
+  [
+    "--dsw-elevation-soft",
+    5
+  ],
+  [
     "--dsw-font-xs-strong-13",
     5
   ],
   [
-    "--dsw-static-neutral-bluish-60",
+    "--dsw-mask-blur",
     5
-  ],
-  [
-    "--dsw-static-red-400",
-    5
-  ],
-  [
-    "--dsw-static-violet-400",
-    5
-  ],
-  [
-    "--dsh-composer-height",
-    4
   ],
   [
     "--dsh-font-family-text-default",
+    4
+  ],
+  [
+    "--dsh-menu-row-height",
+    4
+  ],
+  [
+    "--dsh-sidebar-fullscreen-fill",
     4
   ],
   [
@@ -416,15 +636,19 @@
     4
   ],
   [
+    "--dsh-toast-hold",
+    4
+  ],
+  [
     "--dsh-width-handle-pointer-y",
     4
   ],
   [
-    "--dsw-alias-button-elevated-fill",
+    "--dsw-alias-bg-document-selection",
     4
   ],
   [
-    "--dsw-alias-button-floating-fill",
+    "--dsw-alias-button-primary-hover",
     4
   ],
   [
@@ -436,23 +660,27 @@
     4
   ],
   [
-    "--dsw-alias-fill-l1",
+    "--dsw-alias-file-diff-added-bg",
     4
   ],
   [
-    "--dsw-alias-hovercard-label-secondary",
+    "--dsw-alias-file-diff-added-marker",
     4
   ],
   [
-    "--dsw-alias-label-primary-dimmed",
+    "--dsw-alias-file-diff-deleted-bg",
     4
   ],
   [
-    "--dsw-alias-state-done-primary",
+    "--dsw-alias-file-diff-deleted-marker",
     4
   ],
   [
-    "--dsw-alias-state-error-secondary",
+    "--dsw-alias-state-success-secondary",
+    4
+  ],
+  [
+    "--dsw-alias-state-success-tertiary",
     4
   ],
   [
@@ -460,43 +688,47 @@
     4
   ],
   [
-    "--dsw-font-markdown-code-block",
+    "--dsw-shadow-lv3",
     4
   ],
   [
-    "--dsw-radius-panel",
+    "--dsw-specific-sidebar-glass-fill",
     4
   ],
   [
-    "--dsw-static-blue-500",
+    "--dsw-specific-sidebar-glass-hover",
     4
   ],
   [
-    "--dsw-static-neutral-00",
+    "--dsw-static-red-600",
     4
   ],
   [
-    "--dsw-static-neutral-bluish-300",
-    4
+    "--ds-transition-duration-fast",
+    3
   ],
   [
-    "--dsw-static-neutral-bluish-600",
-    4
-  ],
-  [
-    "--dsw-static-neutral-bluish-75",
-    4
-  ],
-  [
-    "--dsw-static-neutral-bluish-900",
-    4
+    "--dsh-chat-content-width-resolved",
+    3
   ],
   [
     "--dsh-font-family-code-default",
     3
   ],
   [
-    "--dsh-table-lead",
+    "--dsh-menu-above-inset",
+    3
+  ],
+  [
+    "--dsh-menu-wide-align",
+    3
+  ],
+  [
+    "--dsh-pairing-banner-color",
+    3
+  ],
+  [
+    "--dsh-sidebar-right-panel-width",
     3
   ],
   [
@@ -504,7 +736,7 @@
     3
   ],
   [
-    "--dsw-alias-bg-mask-1",
+    "--dsw-alias-bg-layer-4",
     3
   ],
   [
@@ -512,27 +744,31 @@
     3
   ],
   [
-    "--dsw-alias-button-ghost-active-fill",
+    "--dsw-alias-button-elevated-fill",
     3
   ],
   [
-    "--dsw-alias-file-diff-added-bg",
+    "--dsw-alias-button-ghost-active-border",
     3
   ],
   [
-    "--dsw-alias-file-diff-deleted-bg",
+    "--dsw-alias-chart-messages",
     3
   ],
   [
-    "--dsw-alias-hovercard-label-primary",
+    "--dsw-alias-hovercard-state-error",
     3
   ],
   [
-    "--dsw-alias-illustration-backing",
+    "--dsw-alias-illustration-background",
     3
   ],
   [
-    "--dsw-alias-illustration-surface",
+    "--dsw-alias-label-on-color",
+    3
+  ],
+  [
+    "--dsw-alias-markdown-code-block-banner",
     3
   ],
   [
@@ -540,31 +776,91 @@
     3
   ],
   [
-    "--dsw-alias-state-success-secondary",
+    "--dsw-alias-state-warn-secondary",
     3
   ],
   [
-    "--dsw-elevation-stroke",
+    "--dsw-font-markdown-small",
     3
   ],
   [
-    "--dsw-mask-blur",
+    "--dsw-static-amber-100",
     3
   ],
   [
-    "--dsw-static-neutral-200",
+    "--dsw-static-amber-900",
     3
   ],
   [
-    "--dsw-static-neutral-300",
+    "--dsw-static-blue-300",
     3
   ],
   [
-    "--dsw-static-neutral-600",
+    "--dsw-static-blue-900",
     3
   ],
   [
-    "--dsw-static-neutral-bluish-950",
+    "--dsw-static-deepseek-200",
+    3
+  ],
+  [
+    "--dsw-static-deepseek-50",
+    3
+  ],
+  [
+    "--dsw-static-deepseek-800",
+    3
+  ],
+  [
+    "--dsw-static-green-100",
+    3
+  ],
+  [
+    "--dsw-static-green-500-a08",
+    3
+  ],
+  [
+    "--dsw-static-green-500-a12",
+    3
+  ],
+  [
+    "--dsw-static-green-900",
+    3
+  ],
+  [
+    "--dsw-static-neutral-100",
+    3
+  ],
+  [
+    "--dsw-static-neutral-550",
+    3
+  ],
+  [
+    "--dsw-static-neutral-bluish-200",
+    3
+  ],
+  [
+    "--dsw-static-neutral-bluish-55",
+    3
+  ],
+  [
+    "--dsw-static-neutral-bluish-875",
+    3
+  ],
+  [
+    "--dsw-static-neutral-bluish-90",
+    3
+  ],
+  [
+    "--dsw-static-red-400-a12",
+    3
+  ],
+  [
+    "--dsw-static-red-600-a08",
+    3
+  ],
+  [
+    "--dsw-static-violet-600",
     3
   ],
   [
@@ -572,11 +868,15 @@
     2
   ],
   [
-    "--dsh-chat-flow-gap",
+    "--dsh-chat-aside-gutter",
     2
   ],
   [
-    "--dsh-compaction-header-height",
+    "--dsh-chat-end-reserve",
+    2
+  ],
+  [
+    "--dsh-composer-notice-edge",
     2
   ],
   [
@@ -588,7 +888,51 @@
     2
   ],
   [
-    "--dsh-frame-chrome-top",
+    "--dsh-conversation-viewport-height",
+    2
+  ],
+  [
+    "--dsh-conversation-viewport-width",
+    2
+  ],
+  [
+    "--dsh-dockkit-dock-layer",
+    2
+  ],
+  [
+    "--dsh-dockkit-float-height",
+    2
+  ],
+  [
+    "--dsh-dockkit-float-top",
+    2
+  ],
+  [
+    "--dsh-dockkit-float-width",
+    2
+  ],
+  [
+    "--dsh-file-type-violet",
+    2
+  ],
+  [
+    "--dsh-hairline-width",
+    2
+  ],
+  [
+    "--dsh-hover-card-gap",
+    2
+  ],
+  [
+    "--dsh-marquee-duration",
+    2
+  ],
+  [
+    "--dsh-marquee-range",
+    2
+  ],
+  [
+    "--dsh-menu-anchor",
     2
   ],
   [
@@ -600,15 +944,19 @@
     2
   ],
   [
+    "--dsh-segment-count",
+    2
+  ],
+  [
     "--dsh-sidebar-width",
     2
   ],
   [
-    "--dsh-subagent-menu-width",
+    "--dsh-state-dot-stroke",
     2
   ],
   [
-    "--dsh-table-spare",
+    "--dsh-subagent-menu-width",
     2
   ],
   [
@@ -624,10 +972,6 @@
     2
   ],
   [
-    "--dsw-alias-bg-document-preview",
-    2
-  ],
-  [
     "--dsw-alias-bg-l2",
     2
   ],
@@ -636,23 +980,7 @@
     2
   ],
   [
-    "--dsw-alias-border-selected",
-    2
-  ],
-  [
-    "--dsw-alias-button-ghost-active-border",
-    2
-  ],
-  [
-    "--dsw-alias-button-primary-hover",
-    2
-  ],
-  [
     "--dsw-alias-file-diff-added-gutter",
-    2
-  ],
-  [
-    "--dsw-alias-file-diff-added-marker",
     2
   ],
   [
@@ -660,23 +988,11 @@
     2
   ],
   [
-    "--dsw-alias-file-diff-deleted-marker",
+    "--dsw-alias-hovercard-state-done",
     2
   ],
   [
-    "--dsw-alias-fill-l2",
-    2
-  ],
-  [
-    "--dsw-alias-hovercard-state-error",
-    2
-  ],
-  [
-    "--dsw-alias-illustration-background",
-    2
-  ],
-  [
-    "--dsw-alias-label-on-color",
+    "--dsw-alias-interactive-bg-hover-accent",
     2
   ],
   [
@@ -692,15 +1008,23 @@
     2
   ],
   [
-    "--dsw-alias-state-success-tertiary",
+    "--dsw-alias-state-idle-primary",
     2
   ],
   [
-    "--dsw-alias-state-warn-secondary",
+    "--dsw-alias-toast-action",
     2
   ],
   [
-    "--dsw-alias-tooltip-bg",
+    "--dsw-alias-toast-bg",
+    2
+  ],
+  [
+    "--dsw-alias-toast-label",
+    2
+  ],
+  [
+    "--dsw-alias-tooltip-key-bg",
     2
   ],
   [
@@ -708,11 +1032,11 @@
     2
   ],
   [
-    "--dsw-elevation-soft",
+    "--dsw-elevation-stroke-color",
     2
   ],
   [
-    "--dsw-menu-surface-fill",
+    "--dsw-specific-bubble",
     2
   ],
   [
@@ -724,83 +1048,23 @@
     2
   ],
   [
-    "--dsw-specific-sidebar-glass-fill",
-    2
-  ],
-  [
-    "--dsw-specific-sidebar-glass-hover",
-    2
-  ],
-  [
-    "--dsw-static-amber-400",
-    2
-  ],
-  [
-    "--dsw-static-amber-500",
-    2
-  ],
-  [
-    "--dsw-static-amber-600",
-    2
-  ],
-  [
-    "--dsw-static-blue-450",
-    2
-  ],
-  [
-    "--dsw-static-blue-950",
-    2
-  ],
-  [
-    "--dsw-static-deepseek-100",
-    2
-  ],
-  [
-    "--dsw-static-deepseek-450",
-    2
-  ],
-  [
-    "--dsw-static-green-400",
-    2
-  ],
-  [
-    "--dsw-static-green-500",
-    2
-  ],
-  [
-    "--dsw-static-neutral-50",
-    2
-  ],
-  [
-    "--dsw-static-neutral-700",
-    2
-  ],
-  [
-    "--dsw-static-neutral-800",
-    2
-  ],
-  [
-    "--dsw-static-neutral-850",
-    2
-  ],
-  [
-    "--dsw-static-neutral-bluish-150",
-    2
-  ],
-  [
-    "--dsw-static-neutral-bluish-310",
-    2
-  ],
-  [
-    "--ds-transition-duration",
-    1
-  ],
-  [
-    "--ds-transition-duration-fast",
-    1
-  ],
-  [
     "--dsh-answer-field-padding",
+    1
+  ],
+  [
+    "--dsh-button-outline-color",
+    1
+  ],
+  [
+    "--dsh-chat-end-inset-resolved",
+    1
+  ],
+  [
+    "--dsh-chat-end-reserve-max",
+    1
+  ],
+  [
+    "--dsh-chat-flow-gap",
     1
   ],
   [
@@ -824,7 +1088,35 @@
     1
   ],
   [
-    "--dsh-conversation-viewport-height",
+    "--dsh-dockkit-float-layer",
+    1
+  ],
+  [
+    "--dsh-dockkit-float-x",
+    1
+  ],
+  [
+    "--dsh-dockkit-float-y",
+    1
+  ],
+  [
+    "--dsh-dockkit-strip-fade-end",
+    1
+  ],
+  [
+    "--dsh-dockkit-strip-fade-start",
+    1
+  ],
+  [
+    "--dsh-dockkit-strip-inline-start",
+    1
+  ],
+  [
+    "--dsh-file-type-default-color",
+    1
+  ],
+  [
+    "--dsh-file-type-icon-color",
     1
   ],
   [
@@ -840,7 +1132,23 @@
     1
   ],
   [
-    "--dsh-frame-leading-clearance",
+    "--dsh-hover-preview-fade",
+    1
+  ],
+  [
+    "--dsh-menu-dismiss",
+    1
+  ],
+  [
+    "--dsh-menu-enter",
+    1
+  ],
+  [
+    "--dsh-menu-replace",
+    1
+  ],
+  [
+    "--dsh-menu-visible-rows",
     1
   ],
   [
@@ -860,11 +1168,39 @@
     1
   ],
   [
+    "--dsh-search-field-height",
+    1
+  ],
+  [
+    "--dsh-segment-index",
+    1
+  ],
+  [
+    "--dsh-session-panel-reserve-room",
+    1
+  ],
+  [
+    "--dsh-submenu-height",
+    1
+  ],
+  [
+    "--dsh-submenu-parent",
+    1
+  ],
+  [
+    "--dsh-submenu-row-offset",
+    1
+  ],
+  [
     "--dsh-windows-sidebar-width",
     1
   ],
   [
-    "--dsw-alias-bg-document-selection",
+    "--dsw-alias-appearance-selected-border",
+    1
+  ],
+  [
+    "--dsw-alias-appearance-selected-fill",
     1
   ],
   [
@@ -876,15 +1212,15 @@
     1
   ],
   [
-    "--dsw-alias-bg-layer-4",
-    1
-  ],
-  [
     "--dsw-alias-bg-mask-drop",
     1
   ],
   [
-    "--dsw-alias-bg-overlay",
+    "--dsw-alias-bg-presentation-stage",
+    1
+  ],
+  [
+    "--dsw-alias-border-selected",
     1
   ],
   [
@@ -892,7 +1228,11 @@
     1
   ],
   [
-    "--dsw-alias-chart-messages",
+    "--dsw-alias-button-tool-bar-fill",
+    1
+  ],
+  [
+    "--dsw-alias-button-tool-bar-hover",
     1
   ],
   [
@@ -904,11 +1244,19 @@
     1
   ],
   [
+    "--dsw-alias-code-diff-added",
+    1
+  ],
+  [
+    "--dsw-alias-code-diff-deleted",
+    1
+  ],
+  [
     "--dsw-alias-fill-tsp-secondary",
     1
   ],
   [
-    "--dsw-alias-hovercard-state-done",
+    "--dsw-alias-hovercard-bg",
     1
   ],
   [
@@ -920,7 +1268,31 @@
     1
   ],
   [
-    "--dsw-alias-interactive-bg-hover-accent",
+    "--dsw-alias-json-tree-hover",
+    1
+  ],
+  [
+    "--dsw-alias-json-tree-icon",
+    1
+  ],
+  [
+    "--dsw-alias-json-tree-keyword",
+    1
+  ],
+  [
+    "--dsw-alias-json-tree-number",
+    1
+  ],
+  [
+    "--dsw-alias-json-tree-property",
+    1
+  ],
+  [
+    "--dsw-alias-json-tree-punctuation",
+    1
+  ],
+  [
+    "--dsw-alias-json-tree-string",
     1
   ],
   [
@@ -932,7 +1304,7 @@
     1
   ],
   [
-    "--dsw-alias-label-document-preview",
+    "--dsw-alias-label-error",
     1
   ],
   [
@@ -940,11 +1312,23 @@
     1
   ],
   [
+    "--dsw-alias-label-shimmer",
+    1
+  ],
+  [
     "--dsw-alias-markdown-citation",
     1
   ],
   [
-    "--dsw-alias-markdown-code-block-banner",
+    "--dsw-alias-markdown-inline-code",
+    1
+  ],
+  [
+    "--dsw-alias-markdown-tag",
+    1
+  ],
+  [
+    "--dsw-alias-menu-group-header-fill",
     1
   ],
   [
@@ -964,6 +1348,14 @@
     1
   ],
   [
+    "--dsw-alias-switch-thumb",
+    1
+  ],
+  [
+    "--dsw-alias-tooltip-label",
+    1
+  ],
+  [
     "--dsw-alias-turn-trigger-bg",
     1
   ],
@@ -976,15 +1368,47 @@
     1
   ],
   [
-    "--dsw-elevation-stroke-color",
-    1
-  ],
-  [
     "--dsw-font-l-20",
     1
   ],
   [
-    "--dsw-font-markdown-small",
+    "--dsw-font-markdown-base",
+    1
+  ],
+  [
+    "--dsw-font-markdown-base-strong",
+    1
+  ],
+  [
+    "--dsw-font-markdown-code",
+    1
+  ],
+  [
+    "--dsw-font-markdown-code-font-family",
+    1
+  ],
+  [
+    "--dsw-font-markdown-h1",
+    1
+  ],
+  [
+    "--dsw-font-markdown-h2",
+    1
+  ],
+  [
+    "--dsw-font-markdown-h3",
+    1
+  ],
+  [
+    "--dsw-font-markdown-h4",
+    1
+  ],
+  [
+    "--dsw-font-markdown-table",
+    1
+  ],
+  [
+    "--dsw-font-markdown-table-head",
     1
   ],
   [
@@ -1005,10 +1429,6 @@
   ],
   [
     "--dsw-shadow-lv2",
-    1
-  ],
-  [
-    "--dsw-specific-bubble",
     1
   ],
   [
@@ -1060,95 +1480,51 @@
     1
   ],
   [
-    "--dsw-static-amber-100",
+    "--dsw-static-blue-400",
     1
   ],
   [
-    "--dsw-static-amber-900",
+    "--dsw-static-blue-600",
     1
   ],
   [
-    "--dsw-static-blue-300",
+    "--dsw-static-neutral-400",
     1
   ],
   [
-    "--dsw-static-blue-900",
+    "--shiki-background",
     1
   ],
   [
-    "--dsw-static-deepseek-200",
+    "--shiki-foreground",
     1
   ],
   [
-    "--dsw-static-deepseek-50",
+    "--shiki-token-comment",
     1
   ],
   [
-    "--dsw-static-deepseek-800",
+    "--shiki-token-constant",
     1
   ],
   [
-    "--dsw-static-green-100",
+    "--shiki-token-function",
     1
   ],
   [
-    "--dsw-static-green-500-a08",
+    "--shiki-token-keyword",
     1
   ],
   [
-    "--dsw-static-green-500-a12",
+    "--shiki-token-link",
     1
   ],
   [
-    "--dsw-static-green-900",
+    "--shiki-token-punctuation",
     1
   ],
   [
-    "--dsw-static-neutral-100",
-    1
-  ],
-  [
-    "--dsw-static-neutral-1000",
-    1
-  ],
-  [
-    "--dsw-static-neutral-550",
-    1
-  ],
-  [
-    "--dsw-static-neutral-bluish-200",
-    1
-  ],
-  [
-    "--dsw-static-neutral-bluish-500",
-    1
-  ],
-  [
-    "--dsw-static-neutral-bluish-55",
-    1
-  ],
-  [
-    "--dsw-static-neutral-bluish-875",
-    1
-  ],
-  [
-    "--dsw-static-neutral-bluish-90",
-    1
-  ],
-  [
-    "--dsw-static-red-400-a12",
-    1
-  ],
-  [
-    "--dsw-static-red-600",
-    1
-  ],
-  [
-    "--dsw-static-red-600-a08",
-    1
-  ],
-  [
-    "--dsw-static-violet-600",
+    "--shiki-token-string",
     1
   ]
 ]

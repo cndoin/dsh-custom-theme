@@ -1,6 +1,6 @@
 {
   "name": "dsh-custom-theme",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "Paste a tweakcn theme CSS into DeepSeek Harness and get light + dark palettes, with optional wallpaper and a liquid-glass composer",
   "type": "module",
   "main": "index.js",
@@ -58,7 +58,8 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=22.12.0"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "^0.2.2-rc.5 || ^0.3.0-rc.1"
   },
   "dsh": {
     "bundle": {

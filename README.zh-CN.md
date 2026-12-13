@@ -27,17 +27,30 @@
 ## 安装
 
 要求：有 CLI 管理的 profile（默认 `web`）。**`desktop` profile 归 Electron 应用独占，`dsh` CLI 会拒绝写入，
-请改用应用内的插件管理器安装。** Node.js ≥ 22.12.0（见 `package.json` 的 `engines`）。
+请改用应用内的插件管理器安装。** Node.js 24.22.3 或更新的 24.x，或 26.13.1 及以上
+（见 `package.json` 的 `engines.node`）。
 
-> **版本兼容性（2026-11-19 核对，安装版与 `nightly` 通道一致）**：当前为 **DSH 0.2.2-rc.5**。
-> 已逐一核对当前 `app.asar` 内部：`__ModuleLoader__.load({id, factory})`、
+> **版本兼容性（2026-12-14 核对，安装版 0.3.0-rc.1）**：同时兼容 **DSH 0.2.2-rc.5 与 0.3.0-rc.1**
+> （`engines.dsh` 为 `^0.2.2-rc.5 || ^0.3.0-rc.1`）。
+> 已逐一核对 `app.asar` 内部：`__ModuleLoader__.load({id, factory})` 的闭包工厂、
 > `ctx.theme.overrideTokens`（仍要求 `{ light, dark }` 成对）、`ctx.locale.register` / `bind`、
-> `ctx.slots.inject('settings.section')`（仍由 `sidebar.settings` 声明为
-> `{ kind: 'list', scope: 'root' }`，`label` 支持函数、`order` 排序）、`slots.inject` 依赖的
-> generator 形式 `ctx.effect`，以及 `body[data-ds-dark-theme]` / `html[data-windows-titlebar]` /
-> `[data-composer-card]` / `[data-window-drag]` 等稳定选择器 —— **均未改名**。
-> 有两处确实变了，本版已跟进：**令牌表新增 50 个令牌**（已映射其中 17 个）；
-> macOS Desktop 不再给任意内容全局的**窗口拖拽豁免**（见下文 `window-drag-regions` 说明）。
+> `ctx.slots.inject('settings.section')` / `settings.section.icon` /
+> `conversation.input.model.options` / `sidebar.workspaces.session.menu.item` 四个插槽、
+> `slots.inject` 依赖的 generator 形式 `ctx.effect`、`connection.fetch.register` 的
+> `{ path, methods, requestBody, fetch }` 精确路由契约，以及 `body[data-ds-dark-theme]` /
+> `html[data-windows-titlebar]` / `html[data-platform="darwin"]` / `[data-composer-card]` /
+> `[data-window-drag]` / `[data-window-drag-exclude]` 等稳定选择器 —— **均未改名**。
+> 0.3.0 确实改了三处，本版已跟进：
+> 1. **`SessionHeader.createdAt` 由 ISO 字符串改为 epoch 毫秒数字。** 回收站的「创建时间未变」校验
+>    之前是字符串全等比较，升级后会永远判为 `changed`，删对话直接失效；现在两种形态都接受，
+>    旧回收站记录仍能恢复。
+> 2. **`JsonlSessionPersistence` 不再暴露 `root`**，改为构造参数 `config.root`；宿主半边两处都读。
+> 3. **令牌表有增有减**：新增 `appearance-selected-fill` / `appearance-selected-border`
+>    （已映射到主题的 accent 与 ring），`bg-presentation-stage` 是 DSH 固定的近黑舞台底色，
+>    特意不映射，避免浅色主题把幻灯片舞台刷白。
+>
+> Windows 与 macOS 的窗口适配（Windows 标题栏拖拽修复、macOS 壁纸层的 `no-drag` 豁免）
+> 依赖的 `dataset.windowsTitlebar` / `dataset.platform` 两个标记仍由 preload 写入，逻辑未变。
 
 三条命令：
 

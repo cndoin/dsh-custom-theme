@@ -21,9 +21,10 @@ jobs:
       # One failing Node version should not hide the result of the other.
       fail-fast: false
       matrix:
-        # 22.12.0 is the floor declared in package.json "engines" (>=22.12.0);
-        # 24.x is the current release line users actually run.
-        node: ['22.12.0', '24.x']
+        # 24.22.3 is the floor declared in package.json "engines"
+        # (^24.22.3 || >=26.13.1), matching DSH 0.3's own runtime requirement;
+        # 26.x is the release line the current DSH build ships with.
+        node: ['24.22.3', '26.x']
     steps:
       - name: Check out
         uses: actions/checkout@v7

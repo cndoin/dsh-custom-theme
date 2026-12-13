@@ -1059,6 +1059,34 @@ test('the surfaces DSH 0.2.2-rc.5 added are mapped', async () => {
     'hover-card primary label is the page colour (inverted plate)');
 });
 
+test('the surfaces DSH 0.3.0 added are mapped', async () => {
+  // The Appearance picker's selected cell arrived with the 0.3 theme sheet and
+  // is read once per render; without an override it keeps DSH's stock neutral,
+  // which reads as "nothing selected" on a themed window.
+  const parsed = parseThemeCss(await fixture('amethyst-haze.oklch.css'));
+  const { tokens } = buildOverrides(parsed, {});
+
+  const fill = tokens['--dsw-alias-appearance-selected-fill'];
+  const border = tokens['--dsw-alias-appearance-selected-border'];
+  assert.ok(fill, 'appearance-selected-fill is mapped');
+  assert.ok(border, 'appearance-selected-border is mapped');
+  for (const [name, modes] of [['fill', fill], ['border', border]]) {
+    assert.equal(typeof modes.light, 'string', `${name} has a light value`);
+    assert.equal(typeof modes.dark, 'string', `${name} has a dark value`);
+    assert.ok(!/NaN|undefined/.test(modes.light + modes.dark), `${name} is a real CSS value`);
+  }
+  // The border is a selection ring: it tracks the theme's accent, exactly as
+  // `border-selected` does, so the two never disagree.
+  assert.equal(border.light, parsed.light.ring, 'the selection ring follows the theme ring');
+  assert.equal(border.dark, parsed.dark.ring, 'the selection ring follows the theme ring in dark');
+
+  // `--dsw-alias-bg-presentation-stage` stays DSH's own near-black plate. A
+  // light theme must not flood the slide stage white, and an unmapped token
+  // keeps an empty paste emitting nothing at all.
+  assert.equal(tokens['--dsw-alias-bg-presentation-stage'], undefined,
+    'the presentation stage is deliberately left to DSH');
+});
+
 test('the static ramps components bypass the alias layer with are rebuilt', async () => {
   // `deliverables`, `plan`, `schedule`, `sidebar-files` and `sidebar-right` paint
   // with `--dsw-static-neutral-*` directly. Without these, those panels keep the

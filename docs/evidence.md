@@ -9,7 +9,8 @@ mostly third-party code). Everything a contributor needs to re-verify the plugin
 ## DSH integration facts
 
 Verified against the locally installed DeepSeek Harness client bundles
-(`0.2.2-rc.5`, `desktop` profile), by reading the shipped JavaScript — not by guessing
+(`0.3.0-rc.1`, `desktop` profile; every 0.2.2-rc.5 finding below was re-checked against it,
+and the rows that changed are marked), by reading the shipped JavaScript — not by guessing
 selectors.
 
 | Fact | Where |
@@ -24,6 +25,11 @@ selectors.
 | `shell.overlay` is `list` / `root` / `replaceRisk: none` | slot manifest |
 | `[data-composer-card]` is the stable `InputBar` attribute | `dsh-client-ui-conversation.js` |
 | `[data-chat-running]`, `[data-streaming]`, `[data-holding]` | `dsh-client-ui-chat.js` |
+| `SessionHeader.createdAt` is `number` (epoch ms) from 0.3; it was an ISO string in 0.2 | `dsh-session/src/types.ts` |
+| `JsonlSessionPersistence` publishes `config.root`; the resolved `root` is private | `dsh-session-persistence-jsonl` |
+| `connection.fetch.register` takes `{ path, methods, requestBody, fetch }` and is owner-only | `dsh-client-connection/src/rpc-host.ts` |
+| Client packages run on React 19; this plugin uses no API React 19 removed | `dsh-client-ui-primitives` peer deps |
+| `data-platform` / `data-windows-titlebar` are written by the Electron preload, not the renderer | `lib/preload-app.cjs` |
 | `assistant/live-chunk` concatenates `chunk.text` and re-renders the whole Markdown block | `dsh-client-ui-chat.js` |
 | Only pacing is a triple `requestAnimationFrame` flush | `dsh-client-ui-conversation.js` |
 | `--dsw-alias-bg-layer-1` used 28 times by trajectory tables / cards | `dsh-client-ui-trajectory.js` |
@@ -34,8 +40,9 @@ rate. This is why the typing-speed feature was removed rather than faked.
 
 ### The 10 tokens DSH reads but never declares
 
-Measured on 0.2.2-rc.5 by scanning every `@deepseek-ai` bundle for `var(--name)` and then for
-a matching `--name:` declaration. A custom property that is never declared inherits, so these
+Measured on 0.2.2-rc.5 and re-verified on 0.3.0-rc.1 by scanning every `@deepseek-ai` bundle
+for `var(--name)` and then for a matching `--name:` declaration. A custom property that is
+never declared inherits, so these
 consumers otherwise paint with whatever colour they inherited:
 
 | Token | Consumer |
@@ -60,7 +67,7 @@ future DSH release that declares one fails the suite instead of silently rotting
 
 `src/core.js` is pure logic: no DOM, no imports, no `window`/`document`. It is exercised by
 
-- `tests/core.test.mjs` — 75 tests, including a VM end-to-end paste → tokens → DOM
+- `tests/core.test.mjs` — 87 tests, including a VM end-to-end paste → tokens → DOM
   injection check and a read-only in-memory rebuild of `client.js`.
 - `scripts/format-matrix.mjs` — 18 paste syntaxes.
 - `scripts/adversarial-probe.mjs` — 42 hostile / malformed inputs (blacklist bypasses,
@@ -78,9 +85,10 @@ angle brackets, backticks, backslashes, braces, semicolons and `var(--same-name)
 
 ## Wallpaper & glass
 
-`src/backdrop.js` generates CSS. `tests/backdrop.test.mjs` (33 tests) covers
-URL validation, clamping, token isolation, video attributes, reduced-motion / hidden-page
-pausing, the two window-region repairs, and a VM end-to-end DOM injection.
+`src/backdrop.js` generates CSS. `tests/backdrop.test.mjs` and
+`tests/conversation-trash.test.mjs` (67 tests together) cover URL validation, clamping, token
+isolation, video attributes, reduced-motion / hidden-page pausing, the two window-region
+repairs, a VM end-to-end DOM injection, and the trash's `createdAt` shapes on both platforms.
 
 Headless-Chrome rule checks (development fixtures, not shipped) confirmed:
 

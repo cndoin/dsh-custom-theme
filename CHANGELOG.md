@@ -3,6 +3,38 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.8.0] - 2026-12-14
+
+### Added
+
+- **DSH 0.3.0 support.** `engines.dsh` is now `^0.2.2-rc.5 || ^0.3.0-rc.1`, so one build
+  runs on both releases.
+- `--dsw-alias-appearance-selected-fill` / `-border` are mapped: the Appearance picker's
+  selected cell follows the theme's accent and ring instead of staying DSH's stock neutral.
+  `--dsw-alias-bg-presentation-stage` is deliberately **not** mapped — it is DSH's fixed
+  near-black slide stage, and a light theme would flood it white.
+
+### Fixed
+
+- **Chat deletion and restore stopped working on DSH 0.3.** `SessionHeader.createdAt` changed
+  from an ISO string to epoch milliseconds, and the trash's "unchanged" guard compared the two
+  as strings, so every request failed as `changed`. Both shapes are normalised to one unit;
+  nothing else in the trash protocol moved.
+- The trash reads the storage root from `persistence.config.root` as well as the legacy
+  `persistence.root`, because the JSONL backend stopped publishing the resolved path directly.
+
+### Changed
+
+- `engines.node` follows DSH 0.3's runtime floor: `^24.22.3 || >=26.13.1`.
+- The three frozen DSH token snapshots under `tests/fixtures/` were regenerated from
+  0.3.0-rc.1 (623 declaration lines / 480 names / 382 usage rows).
+
+### Tests
+
+- 154 assertions (87 core + 67 backdrop/trash), up from 149. New coverage: numeric-`createdAt`
+  trunks, `config.root` fallback, an ISO trash record read against a numeric header, and a
+  storage root containing spaces and CJK characters.
+
 ## [1.7.1] - 2026-12-06
 
 ### Fixed

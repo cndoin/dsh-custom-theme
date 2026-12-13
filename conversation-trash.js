@@ -9,6 +9,27 @@ class TrashError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
+/**
+ * Normalise a session creation instant to Unix epoch milliseconds.
+ *
+ * DSH 0.2 stored `header.createdAt` as an ISO string; from 0.3 the header is
+ * typed `createdAt: number` (safe-integer epoch milliseconds). Trash records
+ * written by an older build still carry the string form, so both shapes are
+ * accepted and compared in one unit. Anything else is not comparable and is
+ * reported as `unsupported` rather than silently treated as `changed`.
+ *
+ * @param value - the raw value from a session header or a stored trash record.
+ * @returns the instant in milliseconds, or null when it cannot be read.
+ */
+function createdAtOf(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
 function validProject(project) {
   return typeof project === 'string' && PROJECT_DIR.test(project)
     && !project.endsWith('.') && !project.endsWith(' ');
@@ -34,9 +55,12 @@ async function readEntry(path, id) {
   if (info === null) return null;
   if (!info.isFile() || info.isSymbolicLink() || info.size > 8192) throw new TrashError('unsupported');
   const entry = JSON.parse(await readFile(record, 'utf8'));
-  if (entry.id !== id || !validProject(entry.project) || typeof entry.createdAt !== 'string'
+  const createdAt = createdAtOf(entry?.createdAt);
+  if (entry?.id !== id || !validProject(entry?.project) || createdAt === null
     || typeof entry.title !== 'string' || typeof entry.queuedAt !== 'string') throw new TrashError('unsupported');
-  return entry;
+  // Hand back the normalised instant so every caller compares milliseconds,
+  // whichever build wrote the record.
+  return { id, project: entry.project, createdAt, title: entry.title, queuedAt: entry.queuedAt };
 }
 
 async function restoreRequested(path) {
@@ -50,8 +74,15 @@ async function restoreRequested(path) {
 }
 
 export function createConversationTrash({ persistence, workspaces, sessions, log }) {
-  const root = typeof persistence.root === 'string' && isAbsolute(persistence.root)
-    ? resolve(persistence.root) : null;
+  // `JsonlSessionPersistence` keeps its root on the concrete backend, which has
+  // been a public `config` object since 0.3 (`config.root`); older builds also
+  // exposed the resolved `root` directly. Read both, and stay unsupported when
+  // neither is an absolute path.
+  const configuredRoot = typeof persistence.root === 'string'
+    ? persistence.root
+    : (typeof persistence.config?.root === 'string' ? persistence.config.root : undefined);
+  const root = typeof configuredRoot === 'string' && isAbsolute(configuredRoot)
+    ? resolve(configuredRoot) : null;
   const trash = root === null ? null : join(dirname(root), basename(root) + '.custom-theme-trash');
   let jobs = Promise.resolve();
 
@@ -102,14 +133,14 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
       throw new TrashError('missing');
     }
     const before = await persistence.stat(id);
-    if (before?.header?.createdAt !== createdAt || projectOf(before, id) !== project) {
+    if (createdAtOf(before?.header?.createdAt) !== createdAt || projectOf(before, id) !== project) {
       throw new TrashError('changed');
     }
     const handle = await persistence.open(id, 'write');
     try {
       await assertNoDependent(id);
       const after = await persistence.stat(id);
-      if (handle.header.createdAt !== createdAt || after?.revision !== before.revision
+      if (createdAtOf(handle.header.createdAt) !== createdAt || after?.revision !== before.revision
         || projectOf(after, id) !== project || !workspaces.archivedSessionIds.includes(id)) {
         throw new TrashError('changed');
       }
@@ -150,8 +181,8 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
     const stored = await persistence.stat(id);
     if (!stored) throw new TrashError('missing');
     const project = projectOf(stored, id);
-    const { createdAt } = stored.header;
-    if (typeof createdAt !== 'string') throw new TrashError('unsupported');
+    const createdAt = createdAtOf(stored.header.createdAt);
+    if (createdAt === null) throw new TrashError('unsupported');
     if (entry !== null && (entry.createdAt !== createdAt || entry.project !== project)) throw new TrashError('changed');
     await assertNoDependent(id);
     const created = entry === null;
@@ -204,7 +235,7 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
       await rename(saved, target);
     }
     const current = await persistence.stat(id);
-    if (current?.header?.createdAt !== entry.createdAt || projectOf(current, id) !== entry.project) {
+    if (createdAtOf(current?.header?.createdAt) !== entry.createdAt || projectOf(current, id) !== entry.project) {
       throw new TrashError('changed');
     }
     await workspaces.unarchiveSession(id);

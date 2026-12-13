@@ -1856,6 +1856,17 @@ export function buildOverrides(parsedInput, options = {}) {
     pair(parsed, mode => liftFrom(pick(parsed, mode, 'muted', 'secondary'), page(mode), 8)));
   put('--dsw-alias-bg-skeleton',
     pair(parsed, mode => tintOverlay(pick(parsed, mode, 'foreground'), 5)));
+  // Selection ring of the Appearance picker (added in DSH 0.3). It is a border
+  // role, so it follows the theme's accent ring exactly as `border-selected`.
+  put('--dsw-alias-appearance-selected-fill',
+    pair(parsed, mode => pick(parsed, mode, 'accent', 'secondary', 'muted')));
+  put('--dsw-alias-appearance-selected-border',
+    pair(parsed, mode => pick(parsed, mode, 'ring', 'primary')));
+  // `--dsw-alias-bg-presentation-stage` is deliberately NOT mapped: DSH declares
+  // it as a fixed near-black backdrop behind slide decks and screenshots, reads
+  // it exactly once, and a theme has no role that improves on it. Mapping it
+  // would also emit one token for an empty paste, which the "reject before
+  // touching the live layer" path relies on not happening.
 
   // --- text -------------------------------------------------------------
   put('--dsw-alias-label-primary', pair(parsed, mode => pick(parsed, mode, 'foreground')));

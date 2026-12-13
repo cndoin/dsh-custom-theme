@@ -60,20 +60,35 @@ for CSS Custom Highlights. Wallpaper, glass and interaction effects start off.
 - DeepSeek Harness with a CLI-managed profile (`web` by default). The **desktop** profile is
   owned by the Electron app: the `dsh` CLI refuses to write it, so install there through the
   app's own plugin manager instead — see the note below.
-- Node.js ≥ 22 for development / rebuilding `client.js`. **Running the plugin needs no
-  build step**: the generated `client.js` is committed.
-- **Compatibility (verified 2026-11-19 against the installed build and the `nightly` feed):
-  DSH 0.2.2-rc.5.** Every runtime contract was re-checked inside the current `app.asar`: the
-  `__ModuleLoader__.load({ id, factory })` closure factory, `ctx.theme.overrideTokens` (still
-  requires a `{ light, dark }` pair), `ctx.locale.register` / `bind`,
-  `ctx.slots.inject('settings.section')` (still declared by the `sidebar.settings` factory as
-  `{ kind: 'list', scope: 'root' }`, with a function `label` and `order` sort), the generator
-  form of `ctx.effect` that `slots.inject` relies on, and the stable
-  `body[data-ds-dark-theme]` / `html[data-windows-titlebar]` / `[data-composer-card]` /
-  `[data-window-drag]` selectors.
-  Two things did change, and this release follows them: **50 tokens were added** to the theme
-  sheet (17 now mapped here) and macOS Desktop stopped granting a **global window-drag
-  exclusion** to arbitrary content (see the `window-drag-regions` note below).
+- Node.js 24.22.3 or a newer 24.x, or 26.13.1 and above (see `engines.node`), for development
+  and rebuilding `client.js`. **Running the plugin needs no build step**: the generated
+  `client.js` is committed.
+- **Compatibility (verified 2026-12-14 against the installed 0.3.0-rc.1 build): DSH
+  0.2.2-rc.5 and 0.3.0-rc.1** — `engines.dsh` is `^0.2.2-rc.5 || ^0.3.0-rc.1`. Every runtime
+  contract was re-checked inside the current `app.asar`: the `__ModuleLoader__.load({ id,
+  factory })` closure factory, `ctx.theme.overrideTokens` (still requires a `{ light, dark }`
+  pair), `ctx.locale.register` / `bind`, the four slots this plugin registers into
+  (`settings.section`, `settings.section.icon`, `conversation.input.model.options`,
+  `sidebar.workspaces.session.menu.item`), the generator form of `ctx.effect` that
+  `slots.inject` relies on, the `connection.fetch.register` exact-route contract
+  (`{ path, methods, requestBody, fetch }`), and the stable `body[data-ds-dark-theme]` /
+  `html[data-windows-titlebar]` / `html[data-platform="darwin"]` / `[data-composer-card]` /
+  `[data-window-drag]` / `[data-window-drag-exclude]` selectors — none were renamed.
+  Three things did change in 0.3.0, and this release follows them:
+  1. **`SessionHeader.createdAt` became epoch milliseconds instead of an ISO string.** The
+     trash's "the session has not changed" check compared strings, so after the upgrade every
+     delete would have been refused as `changed`. Both shapes are now accepted, and trash
+     records written by an older build still restore.
+  2. **`JsonlSessionPersistence` no longer exposes `root`**; the resolved path lives on the
+     constructor config as `config.root`. The host half reads either.
+  3. **The token sheet gained and lost entries**: `appearance-selected-fill` /
+     `appearance-selected-border` are new and now map to the theme's accent and ring;
+     `bg-presentation-stage` is DSH's fixed near-black slide stage and is deliberately left
+     alone so a light theme cannot flood it white.
+
+  The Windows and macOS window adapters (the Windows caption-drag repair, the macOS `no-drag`
+  exemption for the wallpaper layer) depend on the `dataset.windowsTitlebar` and
+  `dataset.platform` markers that the preload scripts still write, so their logic is unchanged.
 
 ### Three commands
 

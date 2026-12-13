@@ -7,26 +7,35 @@ import { conversationTrashRoute, createConversationTrash } from '../conversation
 
 const id = 'session-example';
 const createdAt = '2026-06-01T10:00:00.000Z';
+/** DSH 0.3 stores the same instant as epoch milliseconds (`SessionHeader.createdAt: number`). */
+const createdAtMs = Date.parse(createdAt);
 
-async function makeFixture(t, sessionId = id) {
+async function makeFixture(t, sessionId = id, options = {}) {
   const home = await mkdtemp(join(tmpdir(), 'custom-theme-trash-test-'));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const root = join(home, 'sessions');
+  // A root with spaces and non-ASCII characters is the normal case on both
+  // platforms (`%APPDATA%\…`, `/Users/<name>/…`); nothing may assume a plain
+  // `[A-Za-z0-9]` path or one separator style.
+  const root = join(home, options.rootName ?? 'sessions');
   const source = join(root, 'one-project', sessionId);
   const artifact = join(source, 'current.jsonl');
-  const moved = join(home, 'sessions.custom-theme-trash', sessionId, 'session', 'current.jsonl');
+  // The trash lives beside the root, named `<root basename>.custom-theme-trash`,
+  // so derive it instead of hardcoding the default name.
+  const moved = join(`${root}.custom-theme-trash`, sessionId, 'session', 'current.jsonl');
   const projectFile = join(home, 'project-notes.txt');
   await mkdir(source, { recursive: true });
   await writeFile(artifact, 'saved conversation');
   await writeFile(projectFile, 'project output');
   const archived = new Set();
   const state = { live: false, active: false, dependent: false, lease: false, failRestore: false };
-  const persistence = {
-    root,
+  // 0.2 exposed `persistence.root`; 0.3 keeps the resolved root private and
+  // publishes the constructor config instead, so the service must read both.
+  const stamp = options.numericCreatedAt === true ? createdAtMs : createdAt;
+  const base = {
     async stat() {
       try { await stat(artifact); }
       catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
-      return { header: { createdAt }, location: { path: artifact, kind: 'jsonl' }, revision: 'original' };
+      return { header: { createdAt: stamp }, location: { path: artifact, kind: 'jsonl' }, revision: 'original' };
     },
     async list() {
       return state.dependent ? [{ header: { isSeeded: true, parentSession: sessionId } }] : [];
@@ -36,9 +45,12 @@ async function makeFixture(t, sessionId = id) {
       assert.equal(access, 'write');
       assert.equal(state.lease, false);
       state.lease = true;
-      return { header: { createdAt }, async close() { state.lease = false; } };
+      return { header: { createdAt: stamp }, async close() { state.lease = false; } };
     },
   };
+  const persistence = options.configRoot === true
+    ? { config: { root }, ...base }
+    : { root, ...base };
   const workspaces = {
     get archivedSessionIds() { return [...archived]; },
     async archiveSession(target) {
@@ -53,7 +65,7 @@ async function makeFixture(t, sessionId = id) {
   const makeService = () => createConversationTrash({
     persistence, workspaces, sessions: { get: () => state.live ? {} : undefined },
   });
-  return { service: makeService(), makeService, state, archived, artifact, moved, projectFile };
+  return { service: makeService(), makeService, state, archived, artifact, moved, projectFile, root, home };
 }
 
 test('moves a closed conversation to recoverable trash and restores its exact files', async t => {
@@ -131,4 +143,58 @@ test('the owner-only host route requires the plugin request header and bounds it
   assert.equal((await send({ action: 'queue', id: id }, marker)).status, 400);
   assert.equal((await send({ action: 'list', large: 'x'.repeat(5000) }, marker)).status, 413);
   assert.deepEqual(await (await send({ action: 'list' }, marker)).json(), { value: [] });
+});
+
+test('trash a conversation whose header carries epoch milliseconds instead of an ISO string', async t => {
+  // DSH 0.3 typed `SessionHeader.createdAt` as a number, so an unchanged
+  // comparison against a stored ISO string would report `changed` forever and
+  // chat deletion would stop working. Both shapes must round-trip.
+  const { service, artifact, moved } = await makeFixture(t, id, { numericCreatedAt: true });
+  assert.deepEqual(await service.queue(id, 'Conversation'), { moved: true });
+  await assert.rejects(readFile(artifact), { code: 'ENOENT' });
+  assert.equal(await readFile(moved, 'utf8'), 'saved conversation');
+  assert.equal((await service.list())[0].moved, true);
+  await service.restore(id);
+  assert.equal(await readFile(artifact, 'utf8'), 'saved conversation');
+  assert.deepEqual(await service.list(), []);
+});
+
+test('reads the storage root from the 0.3 backend config when the legacy field is absent', async t => {
+  const { service, moved } = await makeFixture(t, id, { configRoot: true });
+  assert.deepEqual(await service.queue(id, 'Conversation'), { moved: true });
+  assert.equal(await readFile(moved, 'utf8'), 'saved conversation');
+  await service.restore(id);
+  assert.deepEqual(await service.list(), []);
+});
+
+test('a record written with an ISO instant still restores against a numeric header', async t => {
+  // Upgrading keeps the on-disk trash: those `entry.json` files hold a string.
+  // Reading them back must not degrade into "unsupported".
+  const { service, makeService, artifact, home } = await makeFixture(t, id, { numericCreatedAt: true });
+  await service.queue(id, 'Conversation');
+  const record = join(home, 'sessions.custom-theme-trash', id, 'entry.json');
+  const stored = JSON.parse(await readFile(record, 'utf8'));
+  assert.equal(stored.createdAt, createdAtMs);
+  await writeFile(record, JSON.stringify({ ...stored, createdAt }));
+  const rows = await makeService().list();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].moved, true);
+  await makeService().restore(id);
+  assert.equal(await readFile(artifact, 'utf8'), 'saved conversation');
+});
+
+test('a storage root with spaces and non-ASCII characters still round-trips on either separator', async t => {
+  // Windows profiles live under `C:\Users\<name>\…` and macOS ones under
+  // `/Users/<name>/…`; both routinely contain spaces and CJK characters. The
+  // project directory is derived from the artifact path, so the encoding must
+  // survive whatever the host passes in.
+  const { service, artifact, moved } = await makeFixture(t, id, {
+    rootName: 'sessions 目录',
+    numericCreatedAt: true,
+  });
+  assert.deepEqual(await service.queue(id, 'Conversation'), { moved: true });
+  assert.equal(await readFile(moved, 'utf8'), 'saved conversation');
+  await service.restore(id);
+  assert.equal(await readFile(artifact, 'utf8'), 'saved conversation');
+  assert.deepEqual(await service.list(), []);
 });
