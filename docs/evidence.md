@@ -71,6 +71,19 @@ recorded first below, and the older tables remain as historical evidence.
   no automated pixel-diff or GPU-profile pass was performed. The inline restoration was
   verified by component tests, reversible DOM-shim tests and live plugin recomposition.
 
+### Appearance Atelier settings redesign (v2.4.0)
+
+- The settings section now renders `.cctRoot.cctAtelier`: an editorial hero, a five-chapter
+  sticky rail and grouped `.cctGroup` sections inside `.cctWorkspace`. Existing controls and
+  their classes/roles are retained so the behavioural test harness continues to exercise the
+  real generated bundle.
+- The visual system is CSS-only and derived from DSH tokens (`--dsw-alias-*`, radius, code
+  font) through `color-mix`; no remote font, image, script or network request was added.
+- Design QA: the actual generated CSS was rendered in local headless Chrome against a static
+  representative DOM at 1280px dark, 1280px light and narrow widths. Reviewed hierarchy,
+  contrast, alignment, responsive rail and control styling. These are design previews using
+  sample palettes, not screenshots of the authenticated live DSH settings panel.
+
 | Fact | Where |
 | --- | --- |
 | `ctx.theme.overrideTokens(source, tokens)` replaces one named layer | `@deepseek-ai/dsh-client-ui-theme` |

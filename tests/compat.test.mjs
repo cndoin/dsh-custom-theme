@@ -14,7 +14,7 @@ const pkg = JSON.parse(await read('package.json'));
 const client = await read('client.js');
 
 test('manifest targets verified rc.4 and drops the internal primitives inject', () => {
-  assert.equal(pkg.version, '2.3.1');
+  assert.equal(pkg.version, '2.4.0');
   assert.equal(pkg.engines.dsh, '^0.3.0-rc.4',
     'only the 0.3 candidate line re-verified against the live rc.4 API is claimed');
   assert.ok(pkg.dsh.bundle.patch === './cordis.patch.yml');
@@ -40,4 +40,34 @@ test('bundle keeps the flagship slider inline and suppresses only the duplicate 
   assert.match(client, /data-cct-native-effort-hidden/);
   assert.match(client, /className: 'cctEffortHeader', disabled: locked/);
   assert.doesNotMatch(client, /subagentAddress\s*\(/, 'the private subagentAddress helper is no longer called');
+});
+
+test('the settings page carries the complete Atelier shell and its localized copy', async () => {
+  assert.match(client, /className: 'cctRoot cctAtelier'/);
+  assert.match(client, /className: 'cctHero'/);
+  assert.match(client, /className: 'cctWorkspace'/);
+  assert.match(client, /className: 'cctRail'/);
+  assert.match(client, /className: 'cctNav'/);
+  for (const id of ['cct-overview', 'cct-themes', 'cct-canvas', 'cct-motion', 'cct-precision']) {
+    assert.ok(client.includes(`'${id}'`), `missing studio chapter ${id}`);
+  }
+  for (const cls of ['cctGroupHead', 'cctQuickGrid', 'cctMasterIcon', 'cctCallout', 'cctMotionCard', 'cctCheckGrid']) {
+    assert.ok(client.includes(cls), `missing Atelier class ${cls}`);
+  }
+  assert.match(client, /ATELIER — a cohesive, editorial appearance studio/);
+  assert.match(client, /prefers-reduced-motion: reduce/);
+  assert.match(client, /\.cctHeroOrbA/);
+  assert.match(client, /\.cctAtelier input\[type='range'\]::-webkit-slider-thumb/);
+  // Dictionary key parity: every new studio string exists in both languages.
+  const vm = await import('node:vm');
+  const sandbox = {};
+  vm.runInNewContext(`${await read('src/dictionaries.js')}\nthis.__d = DICTIONARIES;`, sandbox);
+  const zh = Object.keys(sandbox.__d.zh).sort();
+  const en = Object.keys(sandbox.__d.en).sort();
+  assert.deepEqual(en, zh, 'zh/en dictionaries have identical key sets');
+  for (const key of ['hero.eyebrow', 'hero.title', 'hero.subtitle', 'hero.live', 'hero.paused', 'hero.empty', 'hero.tokens',
+    'nav.overview', 'nav.themes', 'nav.canvas', 'nav.motion', 'nav.precision',
+    'group.overview.title', 'group.themes.title', 'group.canvas.title', 'group.motion.title', 'group.precision.title']) {
+    assert.ok(zh.includes(key), `missing Atelier locale key ${key}`);
+  }
 });

@@ -6752,6 +6752,28 @@ function registerConversationManagement(ctx, t) {
 const DICTIONARIES = {
   zh: {
     nav: '自定义主题',
+    'hero.eyebrow': 'APPEARANCE ATELIER · 外观工坊',
+    'hero.title': '把每一次对话，调成你的颜色。',
+    'hero.subtitle': '主题、壁纸、液态玻璃与动效，都收进这一间属于你的外观工作室。',
+    'hero.live': '主题生效中',
+    'hero.paused': '主题已暂停',
+    'hero.empty': '等待第一套主题',
+    'hero.tokens': '{count} 个设计令牌',
+    'nav.overview': '概览',
+    'nav.themes': '主题',
+    'nav.canvas': '背景与玻璃',
+    'nav.motion': '动效与启动',
+    'nav.precision': '精调与诊断',
+    'group.overview.title': '体验开关',
+    'group.overview.hint': '一键掌控配色、星云思考滑条与随身调色浮窗。',
+    'group.themes.title': '主题工作室',
+    'group.themes.hint': '从 42 套策展配色中挑选，或用调色盘、CSS 与主题库创造自己的风格。',
+    'group.canvas.title': '氛围画布',
+    'group.canvas.hint': '让窗口成为一幅会呼吸的画，并给输入框一层恰到好处的玻璃质感。',
+    'group.motion.title': '动效与开场',
+    'group.motion.hint': '控制回复的呼吸感，以及每次启动 DSH 时第一眼的仪式感。',
+    'group.precision.title': '精调与诊断',
+    'group.precision.hint': '分享、映射、对比度与运行状态，把每一处细节都调到心安。',
     'conversation.nav': '对话与项目',
     'conversation.menu': '删除对话…',
     'conversation.trash': '对话回收站',
@@ -7002,6 +7024,28 @@ const DICTIONARIES = {
   },
   en: {
     nav: 'Custom theme',
+    'hero.eyebrow': 'APPEARANCE ATELIER',
+    'hero.title': 'Make every conversation feel like yours.',
+    'hero.subtitle': 'Themes, wallpapers, liquid glass and motion, gathered into one private studio for your Harness.',
+    'hero.live': 'Theme live',
+    'hero.paused': 'Theme paused',
+    'hero.empty': 'Waiting for your first theme',
+    'hero.tokens': '{count} design tokens',
+    'nav.overview': 'Overview',
+    'nav.themes': 'Themes',
+    'nav.canvas': 'Canvas & glass',
+    'nav.motion': 'Motion & startup',
+    'nav.precision': 'Precision & diagnostics',
+    'group.overview.title': 'Experience switches',
+    'group.overview.hint': 'One touch for colour, the nebula reasoning slider and your floating live-tweak dock.',
+    'group.themes.title': 'Theme atelier',
+    'group.themes.hint': 'Choose from 42 curated palettes, or shape your own with the palette studio, CSS and saved library.',
+    'group.canvas.title': 'Atmosphere canvas',
+    'group.canvas.hint': 'Turn the window into a living backdrop and give the composer a measured layer of liquid glass.',
+    'group.motion.title': 'Motion & opening',
+    'group.motion.hint': 'Set the breathing pace of replies and the first impression every time Harness opens.',
+    'group.precision.title': 'Precision & diagnostics',
+    'group.precision.hint': 'Sharing, mapping, contrast and live diagnostics for the moments you want every detail just right.',
     'conversation.nav': 'Chats and workspaces',
     'conversation.menu': 'Delete chat…',
     'conversation.trash': 'Chat trash',
@@ -7948,6 +7992,957 @@ const DICTIONARIES = {
   .cctButton { transition: none; }
   .cctTile { transition: none; }
   .cctSwitch, .cctSwitch::after { transition: none; }
+}
+
+/* =====================================================================
+   ATELIER — a cohesive, editorial appearance studio for the settings page.
+   Everything is derived from DSH theme tokens so light, dark and all 42
+   palettes keep their own character while sharing one refined material.
+   ===================================================================== */
+.cctAtelier {
+  --cct-line: color-mix(in srgb, var(--dsw-alias-border-l2) 78%, transparent);
+  --cct-line-strong: color-mix(in srgb, var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)) 78%, transparent);
+  --cct-accent: var(--dsw-alias-brand-primary, #7c8cff);
+  --cct-accent-soft: color-mix(in srgb, var(--cct-accent) 14%, transparent);
+  --cct-accent-ink: color-mix(in srgb, var(--cct-accent) 58%, var(--dsw-alias-label-primary));
+  --cct-radius: 22px;
+  --cct-shadow: 0 22px 48px -34px rgb(0 0 0 / 0.42), 0 2px 8px -4px rgb(0 0 0 / 0.10);
+  --cct-inset: inset 0 1px 0 rgb(255 255 255 / 0.10);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 2px 2px 34px;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+body[data-ds-dark-theme] .cctAtelier {
+  --cct-shadow: 0 26px 56px -34px rgb(0 0 0 / 0.78), 0 2px 10px -4px rgb(0 0 0 / 0.36);
+  --cct-inset: inset 0 1px 0 rgb(255 255 255 / 0.065);
+}
+
+/* ---- Hero ------------------------------------------------------------ */
+.cctHero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  box-sizing: border-box;
+  min-height: 188px;
+  padding: clamp(24px, 3.2vw, 36px);
+  display: flex;
+  align-items: center;
+  border-radius: 30px;
+  border: 1px solid color-mix(in srgb, var(--cct-accent) 24%, var(--cct-line));
+  background:
+    radial-gradient(100% 160% at 92% 0%, color-mix(in srgb, var(--cct-accent) 34%, transparent) 0%, transparent 58%),
+    radial-gradient(80% 150% at 68% 118%, color-mix(in srgb, var(--dsw-alias-state-business-primary, #38bdf8) 24%, transparent) 0%, transparent 62%),
+    linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-bg-layer-1) 96%, transparent), color-mix(in srgb, var(--dsw-alias-bg-layer-2) 86%, var(--cct-accent) 7%));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), var(--cct-shadow);
+}
+body[data-ds-dark-theme] .cctHero {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.10), var(--cct-shadow);
+}
+.cctHero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.55;
+  background-image: radial-gradient(color-mix(in srgb, var(--dsw-alias-label-primary) 28%, transparent) 0.65px, transparent 0.85px);
+  background-size: 19px 19px;
+  -webkit-mask-image: linear-gradient(100deg, transparent 8%, #000 48%, transparent 88%);
+  mask-image: linear-gradient(100deg, transparent 8%, #000 48%, transparent 88%);
+}
+.cctHeroMain {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: min(650px, 72%);
+}
+.cctHeroBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px 6px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--cct-accent) 26%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 55%, transparent);
+  color: var(--cct-accent-ink);
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12);
+}
+.cctHeroBadge::before {
+  content: '✦';
+  font-size: 10px;
+  line-height: 1;
+  color: var(--cct-accent);
+}
+.cctHeroTitle {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: clamp(27px, 3.5vw, 38px);
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.cctHeroSubtitle {
+  margin: 0;
+  max-width: 570px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13.5px;
+  line-height: 1.72;
+  letter-spacing: 0.002em;
+}
+.cctHeroMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.cctHeroStatus, .cctHeroTokens {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cct-line);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 62%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 550;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+.cctHeroStatusDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-tertiary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-label-tertiary) 14%, transparent);
+}
+.cctHeroStatus[data-state='live'] { color: var(--dsw-alias-label-primary); }
+.cctHeroStatus[data-state='live'] .cctHeroStatusDot {
+  background: var(--dsw-alias-state-success-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-success-primary) 18%, transparent);
+}
+.cctHeroStatus[data-state='paused'] .cctHeroStatusDot {
+  background: var(--dsw-alias-state-warn-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 18%, transparent);
+}
+.cctHeroTokens { font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 10.5px; letter-spacing: 0.01em; }
+.cctHeroArt {
+  position: absolute;
+  z-index: 1;
+  right: 10px;
+  top: 50%;
+  width: 310px;
+  height: 250px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.cctHeroOrb { position: absolute; display: block; border-radius: 50%; }
+.cctHeroOrbA {
+  width: 154px;
+  height: 154px;
+  right: 58px;
+  top: 32px;
+  background:
+    radial-gradient(circle at 32% 26%, rgb(255 255 255 / 0.82) 0%, rgb(255 255 255 / 0.10) 30%, transparent 48%),
+    conic-gradient(from 205deg, color-mix(in srgb, var(--cct-accent) 90%, #fff), color-mix(in srgb, var(--dsw-alias-state-business-primary, #38bdf8) 78%, transparent), color-mix(in srgb, var(--dsw-alias-chart-messages, #c084fc) 72%, transparent), color-mix(in srgb, var(--cct-accent) 90%, #fff));
+  box-shadow: inset -12px -14px 24px rgb(0 0 0 / 0.18), inset 10px 12px 24px rgb(255 255 255 / 0.24), 0 28px 52px -18px color-mix(in srgb, var(--cct-accent) 58%, transparent);
+  opacity: 0.88;
+}
+.cctHeroOrbB {
+  width: 82px;
+  height: 82px;
+  right: 186px;
+  top: 128px;
+  border: 1px solid rgb(255 255 255 / 0.38);
+  background: linear-gradient(145deg, rgb(255 255 255 / 0.38), rgb(255 255 255 / 0.05) 48%, color-mix(in srgb, var(--cct-accent) 20%, transparent));
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  backdrop-filter: blur(10px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.42), 0 16px 28px -14px rgb(0 0 0 / 0.32);
+}
+.cctHeroOrbC {
+  width: 44px;
+  height: 44px;
+  right: 38px;
+  top: 150px;
+  border: 1px solid color-mix(in srgb, var(--cct-accent) 48%, rgb(255 255 255 / 0.4));
+  background: radial-gradient(circle at 36% 30%, rgb(255 255 255 / 0.55), transparent 58%);
+  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--cct-accent) 52%, transparent);
+  opacity: 0.82;
+}
+body[data-dsh-custom-theme-motion] .cctHeroOrbA { animation: cctHeroFloatA 10s ease-in-out infinite alternate; }
+body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ease-in-out infinite alternate; }
+@keyframes cctHeroFloatA { from { transform: translate3d(0, -4px, 0) rotate(-2deg); } to { transform: translate3d(-7px, 7px, 0) rotate(3deg); } }
+@keyframes cctHeroFloatB { from { transform: translate3d(0, 3px, 0); } to { transform: translate3d(6px, -6px, 0); } }
+
+/* ---- Studio layout + sticky chapter rail ------------------------------- */
+.cctWorkspace {
+  display: grid;
+  grid-template-columns: 174px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.cctRail { position: sticky; top: 16px; z-index: 4; }
+.cctNav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px;
+  border-radius: 20px;
+  border: 1px solid var(--cct-line);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 72%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  backdrop-filter: blur(18px) saturate(145%);
+  box-shadow: 0 14px 32px -26px rgb(0 0 0 / 0.42), inset 0 1px 0 rgb(255 255 255 / 0.09);
+}
+.cctNavItem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  color: var(--dsw-alias-label-secondary);
+  text-decoration: none;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+.cctNavItem:hover {
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--cct-accent) 10%, transparent);
+  transform: translateX(2px);
+}
+.cctNavItem:focus-visible { outline: 2px solid var(--cct-accent); outline-offset: -2px; }
+.cctNavIndex {
+  flex: none;
+  font-family: var(--ds-font-family-code, ui-monospace, monospace);
+  font-size: 9px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  color: var(--dsw-alias-label-tertiary);
+}
+.cctNavItem:hover .cctNavIndex { color: var(--cct-accent); }
+.cctMain { display: flex; flex-direction: column; gap: 38px; min-width: 0; }
+.cctGroup { display: flex; flex-direction: column; gap: 14px; min-width: 0; scroll-margin-top: 22px; }
+.cctGroupHead { display: flex; flex-direction: column; gap: 3px; padding: 0 4px; }
+.cctGroupEyebrow {
+  font-family: var(--ds-font-family-code, ui-monospace, monospace);
+  font-size: 9.5px;
+  line-height: 14px;
+  letter-spacing: 0.16em;
+  font-weight: 600;
+  color: var(--cct-accent-ink);
+}
+.cctGroupTitle {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.cctGroupHint {
+  margin: 2px 0 0;
+  max-width: 660px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12.5px;
+  line-height: 1.68;
+}
+
+/* ---- Shared cards, typography, form controls -------------------------- */
+.cctAtelier .cctCard {
+  position: relative;
+  gap: 14px;
+  padding: 22px;
+  border-radius: var(--cct-radius);
+  border: 1px solid var(--cct-line);
+  background: linear-gradient(156deg,
+    color-mix(in srgb, var(--dsw-alias-bg-layer-1) 97%, transparent) 0%,
+    color-mix(in srgb, var(--dsw-alias-bg-layer-1) 91%, var(--dsw-alias-bg-layer-2)) 100%);
+  box-shadow: var(--cct-inset), var(--cct-shadow);
+}
+.cctAtelier .cctCard > .cctTitle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 15.5px;
+  line-height: 23px;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+}
+.cctAtelier .cctCard > .cctTitle::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 16px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--cct-accent), color-mix(in srgb, var(--cct-accent) 38%, transparent));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--cct-accent) 36%, transparent);
+}
+.cctAtelier .cctHint {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12.5px;
+  line-height: 1.7;
+  max-width: 76ch;
+}
+.cctAtelier .cctHint a { color: var(--dsw-alias-link); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.cctAtelier .cctTitle .cctGrow { flex: 1 1 auto; }
+.cctAtelier .cctRow { gap: 9px; }
+.cctAtelier .cctDivider {
+  height: 1px;
+  margin: 4px 0;
+  background: linear-gradient(90deg, transparent, var(--cct-line) 10%, var(--cct-line) 90%, transparent);
+}
+.cctAtelier .cctButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 7px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--cct-line);
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--dsw-alias-bg-layer-1) 96%, rgb(255 255 255 / 0.04)),
+    color-mix(in srgb, var(--dsw-alias-bg-layer-1) 91%, var(--dsw-alias-bg-layer-2)));
+  color: var(--dsw-alias-label-primary);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 550;
+  letter-spacing: -0.005em;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 1px 2px rgb(0 0 0 / 0.08);
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+.cctAtelier .cctButton:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--cct-accent) 30%, var(--cct-line));
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--dsw-alias-bg-layer-1) 90%, var(--cct-accent) 5%),
+    color-mix(in srgb, var(--dsw-alias-bg-layer-1) 86%, var(--cct-accent) 8%));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.10), 0 7px 16px -10px color-mix(in srgb, var(--cct-accent) 46%, transparent);
+}
+.cctAtelier .cctButton:active:not(:disabled) { transform: translateY(0); }
+.cctAtelier .cctButton:focus-visible { outline: 2px solid var(--cct-accent); outline-offset: 2px; }
+.cctAtelier .cctButton:disabled { opacity: 0.42; cursor: default; box-shadow: none; }
+.cctAtelier .cctButtonPrimary {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--dsw-alias-button-primary-fill), color-mix(in srgb, var(--dsw-alias-button-primary-fill) 78%, var(--cct-accent)));
+  color: var(--dsw-alias-label-primary-foreground);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 10px 22px -12px color-mix(in srgb, var(--cct-accent) 68%, transparent);
+}
+.cctAtelier .cctButtonPrimary:hover:not(:disabled) {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--dsw-alias-button-primary-fill), color-mix(in srgb, var(--dsw-alias-button-primary-fill) 72%, var(--cct-accent)));
+  filter: brightness(1.06) saturate(1.04);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.32), 0 12px 24px -10px color-mix(in srgb, var(--cct-accent) 72%, transparent);
+}
+.cctAtelier .cctButtonDanger {
+  color: var(--dsw-alias-state-error-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 26%, var(--cct-line));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dsw-alias-bg-layer-1));
+}
+.cctAtelier .cctButtonDanger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, var(--cct-line));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, var(--dsw-alias-bg-layer-1));
+  box-shadow: 0 7px 16px -12px color-mix(in srgb, var(--dsw-alias-state-error-primary) 48%, transparent);
+}
+.cctAtelier .cctInputSmall,
+.cctAtelier .cctSelect,
+.cctAtelier .cctStepSelect {
+  box-sizing: border-box;
+  border: 1px solid var(--cct-line);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 58%, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-label-primary);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.09);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+.cctAtelier .cctInputSmall { padding: 8px 12px; line-height: 18px; }
+.cctAtelier .cctSelect { padding: 7px 11px; line-height: 20px; min-height: 34px; }
+.cctAtelier .cctStepSelect { padding: 4px 7px; line-height: 18px; border-radius: 8px; }
+.cctAtelier .cctInputSmall:hover,
+.cctAtelier .cctSelect:hover,
+.cctAtelier .cctStepSelect:hover { border-color: color-mix(in srgb, var(--cct-accent) 24%, var(--cct-line)); }
+.cctAtelier .cctInputSmall:focus-visible,
+.cctAtelier .cctSelect:focus-visible,
+.cctAtelier .cctStepSelect:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--cct-accent) 62%, var(--cct-line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cct-accent) 16%, transparent), inset 0 1px 2px rgb(0 0 0 / 0.08);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 66%, var(--dsw-alias-bg-layer-1));
+}
+.cctAtelier input[type='search'].cctInputSmall {
+  width: 100%;
+  padding: 10px 16px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 12.5px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 62%, transparent);
+}
+.cctAtelier input::placeholder,
+.cctAtelier textarea::placeholder { color: var(--dsw-alias-label-tertiary); opacity: 1; }
+.cctAtelier .cctInput {
+  min-height: 236px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--cct-line);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--dsw-alias-bg-layer-2) 72%, transparent), color-mix(in srgb, var(--dsw-alias-bg-layer-1) 84%, var(--dsw-alias-bg-layer-2)));
+  box-shadow: inset 0 2px 8px rgb(0 0 0 / 0.12);
+  font-size: 12px;
+  line-height: 1.7;
+  tab-size: 2;
+  caret-color: var(--cct-accent);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.cctAtelier .cctInput:hover { border-color: color-mix(in srgb, var(--cct-accent) 24%, var(--cct-line)); }
+.cctAtelier .cctInput:focus-visible {
+  border-color: color-mix(in srgb, var(--cct-accent) 62%, var(--cct-line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cct-accent) 15%, transparent), inset 0 2px 8px rgb(0 0 0 / 0.12);
+}
+.cctAtelier .cctInlineLabel {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.cctAtelier .cctCheck {
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.cctAtelier .cctCheck input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  border-radius: 5.5px;
+  border: 1px solid var(--cct-line-strong);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 68%, var(--dsw-alias-bg-layer-1));
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.12);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.cctAtelier .cctCheck input[type='checkbox']:checked {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--cct-accent), color-mix(in srgb, var(--cct-accent) 74%, var(--dsw-alias-state-business-primary, #38bdf8)));
+  box-shadow: 0 3px 8px -3px color-mix(in srgb, var(--cct-accent) 56%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.26);
+}
+.cctAtelier .cctCheck input[type='checkbox']:checked::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--dsw-alias-label-on-color, #fff);
+  border-width: 0 2px 2px 0;
+  transform: rotate(42deg);
+}
+.cctAtelier .cctCheck input[type='checkbox']:focus-visible { outline: 2px solid var(--cct-accent); outline-offset: 2px; }
+.cctAtelier .cctCard > .cctCheck { font-weight: 550; font-size: 13px; }
+.cctAtelier .cctCheckGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(218px, 1fr));
+  gap: 8px 10px;
+}
+.cctAtelier .cctCheckGrid .cctCheck {
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 42%, transparent);
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.cctAtelier .cctCheckGrid .cctCheck:hover {
+  border-color: var(--cct-line);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 58%, transparent);
+}
+
+/* ---- Primary switches + quick cards ----------------------------------- */
+.cctQuickGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.cctAtelier .cctMaster {
+  position: relative;
+  align-items: flex-start;
+  min-height: 134px;
+  padding: 16px;
+  border-radius: 20px;
+  border: 1px solid var(--cct-line);
+  background:
+    radial-gradient(110% 130% at 100% 0%, color-mix(in srgb, var(--cct-accent) 10%, transparent), transparent 58%),
+    linear-gradient(150deg, color-mix(in srgb, var(--dsw-alias-bg-layer-1) 96%, transparent), color-mix(in srgb, var(--dsw-alias-bg-layer-2) 86%, var(--dsw-alias-bg-layer-1)));
+  box-shadow: var(--cct-inset), 0 14px 30px -26px rgb(0 0 0 / 0.44);
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+}
+.cctAtelier .cctMaster:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--cct-accent) 28%, var(--cct-line));
+  box-shadow: var(--cct-inset), 0 18px 32px -24px color-mix(in srgb, var(--cct-accent) 34%, transparent);
+}
+.cctAtelier .cctMasterText { gap: 5px; align-items: flex-start; }
+.cctMasterIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 5px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--cct-accent) 24%, transparent);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--cct-accent) 22%, transparent), color-mix(in srgb, var(--cct-accent) 7%, transparent));
+  color: var(--cct-accent-ink);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16);
+}
+.cctMasterIcon svg { width: 16px; height: 16px; display: block; }
+.cctAtelier .cctMasterTitle { font-size: 13.5px; line-height: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.cctAtelier .cctMasterHint { font-size: 11.5px; line-height: 1.65; color: var(--dsw-alias-label-secondary); }
+.cctAtelier .cctSwitch {
+  width: 46px;
+  height: 26px;
+  border: 1px solid var(--cct-line-strong);
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 16%, var(--dsw-alias-bg-layer-2));
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.16);
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.cctAtelier .cctSwitch[data-on='true'] {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--cct-accent), color-mix(in srgb, var(--cct-accent) 72%, var(--dsw-alias-state-business-primary, #38bdf8)));
+  box-shadow: 0 5px 12px -5px color-mix(in srgb, var(--cct-accent) 62%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.24);
+}
+.cctAtelier .cctSwitch::after {
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  background: radial-gradient(circle at 38% 30%, #ffffff, #f0f2f7 78%);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 0.28), 0 0 0 0.5px rgb(0 0 0 / 0.08);
+  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+.cctAtelier .cctSwitch[data-on='true']::after { transform: translateX(20px); }
+.cctAtelier .cctSwitch:disabled { opacity: 0.42; cursor: default; }
+.cctAtelier .cctConflict {
+  padding: 12px 15px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary, #d97706) 36%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #d97706) 10%, transparent);
+  color: var(--dsw-alias-label-primary);
+  line-height: 1.65;
+}
+
+/* ---- Curated gallery + scene cards ------------------------------------ */
+.cctAtelier .cctGallery { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 12px; }
+.cctAtelier .cctTile {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid var(--cct-line);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--dsw-alias-bg-layer-1) 96%, transparent), color-mix(in srgb, var(--dsw-alias-bg-layer-2) 78%, var(--dsw-alias-bg-layer-1)));
+  box-shadow: 0 7px 16px -13px rgb(0 0 0 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+}
+.cctAtelier .cctTile:hover {
+  transform: translateY(-3px) scale(1.012);
+  border-color: color-mix(in srgb, var(--cct-accent) 32%, var(--cct-line));
+  box-shadow: 0 16px 26px -16px color-mix(in srgb, var(--cct-accent) 38%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.1);
+}
+.cctAtelier .cctTile[data-active='true'] {
+  border-color: color-mix(in srgb, var(--cct-accent) 78%, var(--cct-line));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cct-accent) 22%, transparent), 0 16px 28px -18px color-mix(in srgb, var(--cct-accent) 48%, transparent);
+}
+.cctAtelier .cctTile:focus-visible { outline: 2px solid var(--cct-accent); outline-offset: 2px; }
+.cctAtelier .cctTileSwatch { position: relative; height: 68px; overflow: hidden; }
+.cctAtelier .cctTileSwatch::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.20), transparent 38%, rgb(0 0 0 / 0.10));
+}
+.cctAtelier .cctTileLabel {
+  padding: 10px 12px 11px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 550;
+  letter-spacing: -0.005em;
+}
+.cctAtelier .cctTile[data-active='true'] .cctTileLabel::after {
+  content: '✓';
+  float: right;
+  color: var(--cct-accent);
+  font-weight: 700;
+}
+.cctAtelier .cctLive { gap: 12px; }
+.cctAtelier .cctLiveGrid { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 10px; }
+.cctAtelier .cctSceneSwatch { height: 64px; }
+.cctAtelier .cctSceneBadge {
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-family: var(--ds-font-family-code, ui-monospace, monospace);
+  font-size: 8px;
+  line-height: 12px;
+  letter-spacing: 0.06em;
+  border: 1px solid var(--cct-line);
+  color: var(--dsw-alias-label-tertiary);
+  vertical-align: 1px;
+}
+.cctAtelier .cctSceneBadge[data-engine='gpu'] {
+  color: var(--dsw-alias-label-on-color);
+  background: linear-gradient(135deg, var(--cct-accent), color-mix(in srgb, var(--cct-accent) 70%, var(--dsw-alias-state-business-primary, #38bdf8)));
+  border-color: transparent;
+}
+
+/* ---- Sliders, numeric pills and live panels --------------------------- */
+.cctAtelier .cctCard > .cctSliderRow {
+  grid-template-columns: minmax(118px, 1fr) 96px minmax(110px, 2fr) 56px;
+  grid-template-areas: 'label select range value';
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.cctAtelier .cctCard > .cctSliderRow:hover {
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 46%, transparent);
+  border-color: color-mix(in srgb, var(--cct-line) 72%, transparent);
+}
+.cctAtelier .cctCard > .cctSliderRow > .cctSliderLabel { grid-area: label; }
+.cctAtelier .cctCard > .cctSliderRow > .cctStepSelect { grid-area: select; }
+.cctAtelier .cctCard > .cctSliderRow > input[type='range'] { grid-area: range; }
+.cctAtelier .cctCard > .cctSliderRow > .cctSliderValue { grid-area: value; }
+.cctAtelier .cctSliderLabel { font-size: 12px; line-height: 18px; font-weight: 500; }
+.cctAtelier .cctSliderValue {
+  padding: 3px 7px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--cct-accent) 16%, transparent);
+  background: color-mix(in srgb, var(--cct-accent) 10%, transparent);
+  color: var(--cct-accent-ink);
+  font-family: var(--ds-font-family-code, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 16px;
+  font-weight: 550;
+  text-align: center;
+  white-space: nowrap;
+}
+.cctAtelier .cctSlider { display: flex; flex-direction: column; gap: 7px; }
+.cctAtelier .cctSlider > .cctSliderRow { padding: 0; }
+.cctAtelier .cctRange { width: 100%; }
+.cctAtelier input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  accent-color: var(--cct-accent);
+  cursor: pointer;
+}
+.cctAtelier input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--cct-accent) 48%, var(--dsw-alias-bg-layer-2)), color-mix(in srgb, var(--cct-accent) 18%, var(--dsw-alias-bg-layer-2)));
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.18);
+}
+.cctAtelier input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--cct-accent) 38%, var(--cct-line));
+  background: radial-gradient(circle at 35% 30%, #ffffff, #eef0f7 74%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.28), 0 0 0 3px color-mix(in srgb, var(--cct-accent) 11%, transparent);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.cctAtelier input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.30), 0 0 0 4px color-mix(in srgb, var(--cct-accent) 18%, transparent);
+}
+.cctAtelier input[type='range']:focus-visible { outline: none; }
+.cctAtelier input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--cct-accent) 28%, transparent), 0 2px 6px rgb(0 0 0 / 0.28);
+}
+.cctAtelier input[type='range']::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cct-accent) 24%, var(--dsw-alias-bg-layer-2));
+}
+.cctAtelier input[type='range']::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--cct-accent) 38%, var(--cct-line));
+  background: #f7f8fc;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.28);
+}
+.cctAtelier .cctFlagRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 4px 2px;
+}
+.cctAtelier .cctPresetRow { gap: 10px; }
+.cctAtelier .cctPresetHint { font-size: 12px; line-height: 1.65; color: var(--dsw-alias-label-secondary); }
+.cctAtelier .cctDiag {
+  max-height: 220px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--cct-line);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--dsw-alias-bg-layer-2) 76%, transparent), color-mix(in srgb, var(--dsw-alias-bg-layer-2) 58%, var(--dsw-alias-bg-layer-1)));
+  box-shadow: inset 0 2px 8px rgb(0 0 0 / 0.10);
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+/* ---- Saved themes, palette studio, code/share ------------------------- */
+.cctAtelier .cctLibList { gap: 8px; }
+.cctAtelier .cctLibItem {
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--cct-line);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--dsw-alias-bg-layer-2) 56%, transparent), color-mix(in srgb, var(--dsw-alias-bg-layer-1) 78%, transparent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.cctAtelier .cctLibItem:hover { border-color: color-mix(in srgb, var(--cct-accent) 26%, var(--cct-line)); }
+.cctAtelier .cctLibName { font-size: 13px; font-weight: 550; letter-spacing: -0.008em; }
+.cctAtelier .cctVisualGrid { grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 10px; }
+.cctAtelier .cctColorField {
+  position: relative;
+  padding: 9px 11px;
+  border-radius: 13px;
+  border: 1px solid var(--cct-line);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 50%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+}
+.cctAtelier .cctColorField:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--cct-accent) 32%, var(--cct-line));
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 62%, transparent);
+}
+.cctAtelier .cctColorField input[type='color'] {
+  width: 36px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: 9px;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: 0 3px 8px -4px rgb(0 0 0 / 0.35);
+  cursor: pointer;
+}
+.cctAtelier .cctColorField input[type='color']::-webkit-color-swatch-wrapper { padding: 0; }
+.cctAtelier .cctColorField input[type='color']::-webkit-color-swatch { border: none; border-radius: 8px; }
+.cctAtelier .cctRow > input[type='color'] {
+  width: 38px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: 9px;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: 0 3px 8px -4px rgb(0 0 0 / 0.35);
+}
+.cctAtelier .cctShare { gap: 9px; }
+.cctAtelier .cctShareCode {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--cct-line);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 62%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10.5px;
+  line-height: 16px;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.cctAtelier .cctCallout {
+  background:
+    radial-gradient(100% 150% at 100% 0%, color-mix(in srgb, var(--cct-accent) 10%, transparent), transparent 62%),
+    linear-gradient(150deg, color-mix(in srgb, var(--dsw-alias-bg-layer-1) 94%, transparent), color-mix(in srgb, var(--dsw-alias-bg-layer-1) 88%, var(--cct-accent) 4%));
+  border-color: color-mix(in srgb, var(--cct-accent) 20%, var(--cct-line));
+}
+.cctAtelier .cctCallout > .cctTitle { font-size: 13.5px; }
+.cctAtelier .cctMotionCard {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.cctAtelier .cctMotionCard > .cctHint { flex: 1 1 320px; }
+
+/* ---- Readability dashboard + token swatches --------------------------- */
+.cctAtelier .cctAuditRow {
+  grid-template-columns: 104px 1fr 62px;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  transition: background 0.16s ease;
+}
+.cctAtelier .cctAuditRow:hover { background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 38%, transparent); }
+.cctAtelier .cctAuditName { font-size: 12px; font-weight: 500; }
+.cctAtelier .cctAuditBar {
+  height: 7px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 80%, var(--dsw-alias-bg-layer-1));
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.14);
+}
+.cctAtelier .cctAuditFill { box-shadow: 0 0 8px -2px currentColor; }
+.cctAtelier .cctAuditScore {
+  padding: 2px 5px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 46%, transparent);
+  font-size: 10.5px;
+  line-height: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+.cctAtelier .cctAuditRow[data-verdict='fail'] .cctAuditScore { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent); }
+.cctAtelier .cctBadge {
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 17px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 58%, transparent);
+  border: 1px solid var(--cct-line);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07);
+}
+.cctAtelier .cctBadge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-label-tertiary); }
+.cctAtelier .cctBadge[data-tone='good'] {
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 13%, var(--dsw-alias-bg-layer-1));
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 32%, transparent);
+}
+.cctAtelier .cctBadge[data-tone='good']::before { background: var(--dsw-alias-state-success-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-success-primary) 16%, transparent); }
+.cctAtelier .cctBadge[data-tone='bad'] {
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, var(--dsw-alias-bg-layer-1));
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent);
+}
+.cctAtelier .cctBadge[data-tone='bad']::before { background: var(--dsw-alias-state-error-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent); }
+.cctAtelier .cctSwatches { grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 10px; }
+.cctAtelier .cctSwatch {
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 13px;
+  border: 1px solid var(--cct-line);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 48%, transparent);
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+.cctAtelier .cctSwatch:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--cct-accent) 26%, var(--cct-line));
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 62%, transparent);
+}
+.cctAtelier .cctChip {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.22), 0 3px 6px -3px rgb(0 0 0 / 0.32);
+}
+.cctAtelier .cctSwatchName { font-size: 11.5px; line-height: 16px; font-weight: 550; }
+.cctAtelier .cctSwatchValue { font-size: 10px; line-height: 14px; }
+.cctAtelier .cctWarnList { line-height: 1.7; padding-left: 20px; }
+.cctAtelier .cctStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  line-height: 17px;
+  font-weight: 550;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.cctAtelier .cctStatus::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* ---- Responsive studio ------------------------------------------------ */
+@media (max-width: 980px) {
+  .cctWorkspace { grid-template-columns: 154px minmax(0, 1fr); gap: 18px; }
+  .cctNavItem { padding: 8px 9px; font-size: 12px; gap: 7px; }
+  .cctHeroArt { right: -16px; opacity: 0.84; }
+  .cctQuickGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .cctWorkspace { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .cctRail { top: 0; margin: 0 -2px; }
+  .cctNav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 6px;
+    border-radius: 999px;
+    scrollbar-width: none;
+  }
+  .cctNav::-webkit-scrollbar { display: none; }
+  .cctNavItem { flex: none; white-space: nowrap; padding: 7px 12px; border-radius: 999px; }
+  .cctNavItem:hover { transform: none; }
+  .cctNavIndex { display: none; }
+  .cctHeroMain { max-width: 78%; }
+  .cctHeroArt { right: -72px; opacity: 0.62; }
+}
+@media (max-width: 640px) {
+  .cctAtelier { gap: 20px; padding-bottom: 24px; }
+  .cctHero { min-height: 174px; padding: 22px; border-radius: 24px; }
+  .cctHeroMain { max-width: 100%; gap: 10px; }
+  .cctHeroTitle { font-size: 26px; letter-spacing: -0.03em; }
+  .cctHeroSubtitle { font-size: 12.5px; }
+  .cctHeroArt { right: -118px; opacity: 0.34; }
+  .cctMain { gap: 30px; }
+  .cctGroupTitle { font-size: 18px; }
+  .cctQuickGrid { grid-template-columns: minmax(0, 1fr); }
+  .cctAtelier .cctMaster { min-height: 0; }
+  .cctAtelier .cctCard { padding: 17px; border-radius: 18px; }
+  .cctAtelier .cctGallery { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+  .cctAtelier .cctTileSwatch { height: 58px; }
+  .cctAtelier .cctCard > .cctSliderRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'label value' 'range range' 'select select';
+    gap: 7px 10px;
+    padding: 9px 10px;
+  }
+  .cctAtelier .cctCard > .cctSliderRow > .cctStepSelect { max-width: 170px; justify-self: start; }
+  .cctAtelier .cctAuditRow { grid-template-columns: 82px 1fr 54px; gap: 8px; padding: 6px 4px; }
+  .cctAtelier .cctSwatches { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .cctAtelier .cctCheckGrid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cctAtelier *,
+  .cctAtelier *::before,
+  .cctAtelier *::after { animation: none !important; transition: none !important; }
+  .cctAtelier .cctMaster:hover,
+  .cctAtelier .cctTile:hover,
+  .cctAtelier .cctButton:hover:not(:disabled),
+  .cctAtelier .cctColorField:hover,
+  .cctAtelier .cctSwatch:hover { transform: none; }
 }
 `;
 
@@ -9884,32 +10879,90 @@ const DICTIONARIES = {
             : { kind: 'err', text: `${t('status.saveFailed')}: ${result.saveError}` });
         }, [controller, t]);
 
-        return h('div', { className: 'cctRoot' }, [
-          // ---- master switch --------------------------------------------
-          // Sits first because it is the answer to "turn this thing off for a
-          // moment", which previously required Reset and destroyed the CSS.
-          h('div', { className: 'cctMaster', key: 'master' }, [
-            h('div', { className: 'cctMasterText', key: 'text' }, [
-              h('div', { className: 'cctMasterTitle', key: 't' }, t('master.title')),
-              h('div', { className: 'cctMasterHint', key: 'h' }, applied === null
-                ? t('master.empty')
-                : (state.suspended === true ? t('master.suspended') : t('master.active'))),
+        const heroState = applied === null ? 'empty' : (state.suspended === true ? 'paused' : 'live');
+        const heroStatusKey = heroState === 'live' ? 'hero.live' : (heroState === 'paused' ? 'hero.paused' : 'hero.empty');
+        const groupHead = (index, titleKey, hintKey) => h('header', { className: 'cctGroupHead', key: `head-${index}` }, [
+          h('span', { className: 'cctGroupEyebrow', key: 'eyebrow' }, `0${index} · STUDIO`),
+          h('h3', { className: 'cctGroupTitle', key: 'title' }, t(titleKey)),
+          h('p', { className: 'cctGroupHint', key: 'hint' }, t(hintKey)),
+        ]);
+        const masterGlyph = (paths) => h('svg', {
+          viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.65',
+          'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
+        }, paths.map((d, index) => h('path', { key: index, d })));
+        const heroIcon = h('span', { className: 'cctMasterIcon', key: 'icon', 'aria-hidden': 'true' },
+          masterGlyph(['M12 2.8l1.9 6.1 6.3 2.1-6.3 2.1L12 19.2l-1.9-6.1L3.8 11l6.3-2.1L12 2.8Z']));
+        const reasoningIcon = h('span', { className: 'cctMasterIcon', key: 'icon', 'aria-hidden': 'true' },
+          masterGlyph(['M12 3.6l2.2 5.8 5.8 2.2-5.8 2.2L12 19.6l-2.2-5.8L4 11.6l5.8-2.2L12 3.6Z', 'M12 8.3l1.1 2.4 2.4 1.1-2.4 1.1L12 15.3l-1.1-2.4-2.4-1.1 2.4-1.1L12 8.3Z']));
+        const dockIcon = h('span', { className: 'cctMasterIcon', key: 'icon', 'aria-hidden': 'true' },
+          masterGlyph(['M4 8h9M17 8h3M4 16h3M11 16h9', 'M15 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM7 13.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z']));
+
+        return h('div', { className: 'cctRoot cctAtelier' }, [
+          h('section', { className: 'cctHero', key: 'hero', 'aria-labelledby': 'cctHeroTitle' }, [
+            h('div', { className: 'cctHeroMain', key: 'main' }, [
+              h('span', { className: 'cctHeroBadge', key: 'badge' }, t('hero.eyebrow')),
+              h('h2', { className: 'cctHeroTitle', key: 'title', id: 'cctHeroTitle' }, t('hero.title')),
+              h('p', { className: 'cctHeroSubtitle', key: 'subtitle' }, t('hero.subtitle')),
+              h('div', { className: 'cctHeroMeta', key: 'meta' }, [
+                h('span', { className: 'cctHeroStatus', key: 'status', 'data-state': heroState }, [
+                  h('span', { className: 'cctHeroStatusDot', key: 'dot', 'aria-hidden': 'true' }),
+                  h('span', { key: 'label' }, t(heroStatusKey)),
+                ]),
+                overrideRows.length === 0 ? null : h('span', { className: 'cctHeroTokens', key: 'tokens' },
+                  format(t('hero.tokens'), { count: overrideRows.length })),
+              ]),
             ]),
-            h('button', {
-              key: 'switch',
-              type: 'button',
-              className: 'cctSwitch',
-              role: 'switch',
-              'aria-checked': applied !== null && state.suspended !== true,
-              'aria-label': t('master.title'),
-              'data-on': applied !== null && state.suspended !== true ? 'true' : 'false',
-              disabled: applied === null,
-              onClick: onToggleTheme,
-            }),
+            h('div', { className: 'cctHeroArt', key: 'art', 'aria-hidden': 'true' }, [
+              h('span', { className: 'cctHeroOrb cctHeroOrbA', key: 'a' }),
+              h('span', { className: 'cctHeroOrb cctHeroOrbB', key: 'b' }),
+              h('span', { className: 'cctHeroOrb cctHeroOrbC', key: 'c' }),
+            ]),
           ]),
+
+          h('div', { className: 'cctWorkspace', key: 'workspace' }, [
+            h('aside', { className: 'cctRail', key: 'rail' }, [
+              h('nav', { className: 'cctNav', 'aria-label': t('nav') }, [
+                ['cct-overview', 'nav.overview'],
+                ['cct-themes', 'nav.themes'],
+                ['cct-canvas', 'nav.canvas'],
+                ['cct-motion', 'nav.motion'],
+                ['cct-precision', 'nav.precision'],
+              ].map(([id, key], index) => h('a', { key: id, className: 'cctNavItem', href: `#${id}` }, [
+                h('span', { className: 'cctNavIndex', key: 'index' }, `0${index + 1}`),
+                h('span', { key: 'label' }, t(key)),
+              ]))),
+            ]),
+            h('main', { className: 'cctMain', key: 'main' }, [
+              h('section', { className: 'cctGroup', id: 'cct-overview', key: 'overview' }, [
+                groupHead(1, 'group.overview.title', 'group.overview.hint'),
+                h('div', { className: 'cctQuickGrid', key: 'quick' }, [
+                  // ---- master switch ------------------------------------
+                  // Sits first because it is the answer to "turn this thing
+                  // off for a moment", which used to require destroying CSS.
+                  h('div', { className: 'cctMaster', key: 'master' }, [
+                    h('div', { className: 'cctMasterText', key: 'text' }, [
+                      heroIcon,
+                      h('div', { className: 'cctMasterTitle', key: 't' }, t('master.title')),
+                      h('div', { className: 'cctMasterHint', key: 'h' }, applied === null
+                        ? t('master.empty')
+                        : (state.suspended === true ? t('master.suspended') : t('master.active'))),
+                    ]),
+                    h('button', {
+                      key: 'switch',
+                      type: 'button',
+                      className: 'cctSwitch',
+                      role: 'switch',
+                      'aria-checked': applied !== null && state.suspended !== true,
+                      'aria-label': t('master.title'),
+                      'data-on': applied !== null && state.suspended !== true ? 'true' : 'false',
+                      disabled: applied === null,
+                      onClick: onToggleTheme,
+                    }),
+                  ]),
 
           h('div', { className: 'cctMaster', key: 'reasoning-slider' }, [
             h('div', { className: 'cctMasterText', key: 'text' }, [
+              reasoningIcon,
               h('div', { className: 'cctMasterTitle', key: 'title' }, t('reasoning.enable')),
               h('div', { className: 'cctMasterHint', key: 'hint' }, t('reasoning.hint')),
             ]),
@@ -9931,6 +10984,7 @@ const DICTIONARIES = {
 
           h('div', { className: 'cctMaster', key: 'quick-dock' }, [
             h('div', { className: 'cctMasterText', key: 'text' }, [
+              dockIcon,
               h('div', { className: 'cctMasterTitle', key: 'title' }, t('dock.enable')),
               h('div', { className: 'cctMasterHint', key: 'hint' }, t('dock.hint')),
             ]),
@@ -9947,18 +11001,21 @@ const DICTIONARIES = {
               },
             }),
           ]),
+                ]),
+                (() => {
+                  const conflicts = detectPluginConflicts();
+                  if (conflicts.length === 0) return null;
+                  return h('div', { className: 'cctConflict', key: 'conflicts', role: 'alert' }, [
+                    h('strong', { key: 't' }, `${t('conflict.title')}: `),
+                    format(t('conflict.hint'), { list: conflicts.join(', ') }),
+                  ]);
+                })(),
+              ]),
 
-          (() => {
-            const conflicts = detectPluginConflicts();
-            if (conflicts.length === 0) return null;
-            return h('div', { className: 'cctConflict', key: 'conflicts', role: 'alert' }, [
-              h('strong', { key: 't' }, `${t('conflict.title')}: `),
-              format(t('conflict.hint'), { list: conflicts.join(', ') }),
-            ]);
-          })(),
-
-          // ---- preset gallery -------------------------------------------
-          h('div', { className: 'cctCard', key: 'gallery' }, [
+              h('section', { className: 'cctGroup', id: 'cct-themes', key: 'themes' }, [
+                groupHead(2, 'group.themes.title', 'group.themes.hint'),
+                // ---- preset gallery -------------------------------------
+                h('div', { className: 'cctCard', key: 'gallery' }, [
             h('div', { className: 'cctTitle', key: 'title' }, t('gallery.title')),
             h('div', { className: 'cctHint', key: 'hint' }, t('gallery.hint')),
             h('input', {
@@ -10121,7 +11178,7 @@ const DICTIONARIES = {
             ]),
           ]),
 
-          h('div', { className: 'cctCard', key: 'intro' }, [
+          h('div', { className: 'cctCard cctCallout', key: 'intro' }, [
             h('div', { className: 'cctTitle', key: 'title' }, t('intro.title')),
             h('div', { className: 'cctHint', key: 'hint' }, [
               t('intro.hint1') + ' ',
@@ -10135,24 +11192,12 @@ const DICTIONARIES = {
             ]),
             h('div', { className: 'cctHint', key: 'rule' }, t('intro.rule')),
           ]),
+              ]),
 
-          h('div', { className: 'cctCard', key: 'motion' }, [
-            h('label', { key: 'toggle', className: 'cctCheck' }, [
-              h('input', {
-                key: 'input', type: 'checkbox', checked: state.motion,
-                onChange: event => {
-                  const { saveError } = controller.update({ motion: event.target.checked });
-                  setStatus(saveError === null ? null
-                    : { kind: 'err', text: `${t('status.saveFailed')}: ${saveError}` });
-                },
-              }),
-              t('motion.enable'),
-            ]),
-            h('div', { key: 'hint', className: 'cctHint' }, t('motion.hint')),
-          ]),
-
-          // ---- Wallpaper + liquid glass ------------------------------------
-          h('div', { className: 'cctCard', key: 'backdrop' }, [
+              h('section', { className: 'cctGroup', id: 'cct-canvas', key: 'canvas' }, [
+                groupHead(3, 'group.canvas.title', 'group.canvas.hint'),
+                // ---- Wallpaper + liquid glass --------------------------------
+                h('div', { className: 'cctCard', key: 'backdrop' }, [
             h('div', { className: 'cctTitle', key: 'title' }, t('bg.title')),
             h('div', { className: 'cctHint', key: 'hint' }, t('bg.hint')),
 
@@ -10327,7 +11372,7 @@ const DICTIONARIES = {
             slider('refract', t('bg.refract'), 0, 24, 1, ''),
             slider('refractFrequency', t('bg.refractFrequency'), 5, 30, 1, ''),
 
-            h('div', { className: 'cctRow', key: 'flags' }, [
+            h('div', { className: 'cctRow cctFlagRow', key: 'flags' }, [
               toggle('performance', t('bg.performance')),
               toggle('reducedMotion', t('bg.reducedMotion')),
             ]),
@@ -10339,10 +11384,27 @@ const DICTIONARIES = {
             h('div', { className: 'cctHint', key: 'diagTitle' }, t('bg.diagTitle')),
             h('pre', { key: 'diag', className: 'cctDiag' },
               JSON.stringify(controller.diagnose(), null, 2)),
-          ]),
+                ]),
+              ]),
 
-          // ---- Custom Startup / Splash Animation -------------------------
-          h('div', { className: 'cctCard', key: 'splash' }, [
+              h('section', { className: 'cctGroup', id: 'cct-motion', key: 'motion-group' }, [
+                groupHead(4, 'group.motion.title', 'group.motion.hint'),
+                h('div', { className: 'cctCard cctMotionCard', key: 'motion' }, [
+                  h('label', { key: 'toggle', className: 'cctCheck' }, [
+                    h('input', {
+                      key: 'input', type: 'checkbox', checked: state.motion,
+                      onChange: event => {
+                        const { saveError } = controller.update({ motion: event.target.checked });
+                        setStatus(saveError === null ? null
+                          : { kind: 'err', text: `${t('status.saveFailed')}: ${saveError}` });
+                      },
+                    }),
+                    t('motion.enable'),
+                  ]),
+                  h('div', { key: 'hint', className: 'cctHint' }, t('motion.hint')),
+                ]),
+                // ---- Custom Startup / Splash Animation ----------------------
+                h('div', { className: 'cctCard', key: 'splash' }, [
             h('div', { className: 'cctTitle', key: 'title' }, t('splash.title')),
             h('div', { className: 'cctHint', key: 'hint' }, t('splash.hint')),
             h('label', { key: 'en', className: 'cctCheck' }, [
@@ -10450,9 +11512,12 @@ const DICTIONARIES = {
               key: 'spStatus', role: 'status',
               className: `cctStatus ${splashStatus.kind === 'ok' ? 'cctStatusOk' : 'cctStatusErr'}`,
             }, splashStatus.text),
-          ]),
+                ]),
+              ]),
 
-          h('div', { className: 'cctCard', key: 'paste' }, [
+              h('section', { className: 'cctGroup', id: 'cct-precision', key: 'precision' }, [
+                groupHead(5, 'group.precision.title', 'group.precision.hint'),
+                h('div', { className: 'cctCard', key: 'paste' }, [
             h('div', { className: 'cctTitle', key: 'title' }, t('paste.title')),
             h('textarea', {
               key: 'input',
@@ -10524,7 +11589,7 @@ const DICTIONARIES = {
           h('div', { className: 'cctCard', key: 'mapping' }, [
             h('div', { className: 'cctTitle', key: 'title' }, t('mapping.title')),
             h('div', { className: 'cctHint', key: 'hint' }, t('mapping.hint')),
-            h('div', { className: 'cctRow', key: 'row' }, [
+            h('div', { className: 'cctRow cctCheckGrid', key: 'row' }, [
               h('label', { key: 'borders', className: 'cctCheck' }, [
                 h('input', {
                   key: 'i',
@@ -10681,6 +11746,9 @@ const DICTIONARIES = {
                 h('span', { key: 'v', className: 'cctSwatchValue' }, row.dark),
               ]),
             ]))),
+          ]),
+              ]),
+            ]),
           ]),
         ]);
       };

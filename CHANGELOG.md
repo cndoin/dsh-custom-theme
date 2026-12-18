@@ -3,6 +3,39 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.4.0] - 2026-12-18
+
+### Redesigned — Appearance Atelier settings studio
+
+- **A complete editorial redesign of `设置 → 自定义主题`.** The flat wall of
+  boxes is now a cohesive Atelier: a hero with live theme status and token
+  count, a theme-derived prism artwork, and a sticky five-chapter rail
+  (`概览 / 主题 / 背景与玻璃 / 动效与启动 / 精调与诊断`). All existing
+  controls, handlers, IDs, roles and persistence keys are preserved.
+- **One material language derived from the active DSH theme.** Layered
+  22–30px surfaces, hairline accent borders, inset highlights, soft ambient
+  shadows and accent-lit focus states follow the active light/dark palette
+  instead of hard-coding one look.
+- **Every control family redrawn:** three quick-switch cards with bespoke
+  glyphs, a polished iOS-like switch, custom checkboxes, glass range sliders
+  with a tinted numeric readout, rounded select/input/search fields, primary
+  gradient and tinted danger buttons, raised preset tiles with active check,
+  scene cards, palette chips and a readability dashboard with status pills.
+- **Clearer information architecture:** overview switches first; Theme Atelier
+  gathers gallery, saved library, visual palette studio and CSS import; the
+  wallpaper/liquid-glass workbench becomes Atmosphere Canvas; interaction and
+  startup animations share Motion & Opening; import/share/mapping/audit/
+  diagnostics live together under Precision. Mapping switches use a responsive
+  checkbox grid and the tweakcn guidance becomes a subtle callout.
+- **Responsive and respectful of motion:** desktop uses the sticky side rail;
+  below 860px it becomes a horizontal chapter bar, cards collapse to a single
+  column, quick switches stack, and slider rows become two-line controls.
+  `prefers-reduced-motion` disables every new transition/float animation.
+- Fully localized in 简体中文 and English; `tests/compat.test.mjs` pins the
+  Atelier shell, CSS presence and dictionary key parity. Checked with headless
+  Chrome static renders in dark, light and narrow layouts using the actual
+  generated stylesheet (design previews only, not shipped as UI screenshots).
+
 ## [2.3.1] - 2026-12-18
 
 ### Changed
