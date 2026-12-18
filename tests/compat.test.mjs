@@ -14,7 +14,7 @@ const pkg = JSON.parse(await read('package.json'));
 const client = await read('client.js');
 
 test('manifest targets verified rc.4 and drops the internal primitives inject', () => {
-  assert.equal(pkg.version, '2.3.0');
+  assert.equal(pkg.version, '2.3.1');
   assert.equal(pkg.engines.dsh, '^0.3.0-rc.4',
     'only the 0.3 candidate line re-verified against the live rc.4 API is claimed');
   assert.ok(pkg.dsh.bundle.patch === './cordis.patch.yml');
@@ -32,10 +32,12 @@ test('browser bundle never loads replaceable UI primitives and owns its dialog',
   assert.match(client, /addEventListener\('keydown', onKeyDown, true\)/);
 });
 
-test('bundle registers the rc.4 model-menu root row and keyed detail pane', () => {
+test('bundle keeps the flagship slider inline and suppresses only the duplicate native Effort row', () => {
   assert.match(client, /name: 'conversation\.input\.model\.options'/);
-  assert.match(client, /name: 'conversation\.input\.model\.pane'/);
-  assert.match(client, /'data-model-menu-pane': REASONING_PANE_KEY/);
-  assert.match(client, /scope\.slots\.inject\('conversation\.input\.model\.pane'/);
+  assert.doesNotMatch(client, /name: 'conversation\.input\.model\.pane'/);
+  assert.doesNotMatch(client, /'data-model-menu-pane'/);
+  assert.match(client, /hideDuplicateNativeEffort\(rootRef\.current\)/);
+  assert.match(client, /data-cct-native-effort-hidden/);
+  assert.match(client, /className: 'cctEffortHeader', disabled: locked/);
   assert.doesNotMatch(client, /subagentAddress\s*\(/, 'the private subagentAddress helper is no longer called');
 });

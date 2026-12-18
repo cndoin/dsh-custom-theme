@@ -3,6 +3,35 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.3.1] - 2026-12-18
+
+### Changed
+
+- **The flagship Optical Liquid-Glass & Cosmic Prism slider is inline again.**
+  The v2.3.0 compact `思考程度` row and fold-out detail pane were removed after
+  user feedback: the original full glass card with its lens thumb, fluid fill,
+  starfield and value pill now renders directly in the model menu again and is
+  draggable without an extra click.
+- **Only one reasoning control is shown.** While the inline slider is mounted,
+  the plugin marks the second direct native `menuitem` row (DSH rc.4's built-in
+  Effort / 推理等级 row) with `data-cct-native-effort-hidden` and disables it so
+  the host's Arrow/Tab navigation skips it. The plugin stylesheet hides only
+  that marked row. On unmount, plugin disable, or a model without a multi-level
+  reasoning catalog, the native row is restored untouched.
+- The inline header remains a real `button[role="menuitem"]`; Enter, Space,
+  Tab or ArrowUp/Down moves focus onto the range, whose Arrow/Home/End/Page keys
+  adjust effort directly. Drag coalescing, one measurement per gesture,
+  reduced-motion pausing and the DeepSeek `off` policy from v2.3.0 are kept.
+- The self-owned confirmation dialog, removal of the private UI primitives
+  import, `engines.dsh: ^0.3.0-rc.4`, and 2.3.0 performance optimizations remain
+  in place.
+
+### Tests
+
+- Updated component tests to require the range inline with no pane
+  registration, and added a DOM-shim regression proving only the native Effort
+  row is marked, disabled while mounted, and fully restored by cleanup.
+
 ## [2.3.0] - 2026-12-18
 
 ### Compatibility — DSH 0.3.0-rc.4

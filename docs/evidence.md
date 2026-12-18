@@ -33,9 +33,22 @@ recorded first below, and the older tables remain as historical evidence.
   `dsh-client-ui-model-selection` README and `ModelSelect.tsx` say root options must be
   `button[role=menuitem|menuitemradio|switch]` (Arrow/Tab visit only those), while rich
   plugin content belongs in the pane addressed by `openPane({key,title})` and
-  `data-model-menu-pane`. Both plugin registrations were active before migration; the
-  root inline range violated that new navigation contract. It is now a menuitem row opening
-  keyed pane `custom-theme-reasoning`.
+  `data-model-menu-pane`. v2.3.0 briefly followed that pane pattern. After direct user
+  feedback that the fold-out was less usable and that native Effort / 推理等级 and the
+  plugin's 思考程度 were duplicates, **v2.3.1 deliberately keeps the flagship slider inline**:
+  one control only. This is an explicit product deviation from the generic pane guidance,
+  not an unnoticed contract violation.
+- **Duplicate-row suppression (v2.3.1):** `MenuSurface.tsx` renders the two native rc.4
+  root rows as direct `button[role="menuitem"]` children (Model, Effort) before plugin
+  options. While the inline slider is mounted, `hideDuplicateNativeEffort` marks only the
+  second direct native button with `data-cct-native-effort-hidden="true"` and sets it
+  disabled, so the host's `button[role=menuitem]:not([disabled])` arrow-navigation query
+  skips it. The plugin CSS hides only that marked row. Cleanup removes the marker and
+  restores `disabled`; a model without a multi-level reasoning catalog is never marked.
+  The inline header stays a real `button[role="menuitem"]`; Enter/Space/Tab/ArrowUp/Down
+  moves focus onto the range, which owns Arrow/Home/End/Page keys. This relies on the
+  direct-child shape of rc.4's `ModelSelect` root, covered by tests and pinned to
+  `engines.dsh: ^0.3.0-rc.4`.
 - **Reasoning policy:** rc.4 `ModelSelect.tsx` hides `off` for `deepseek-account` and
   `deepseek-official` unless it is the model default, and accepts arbitrary adapter levels.
   `reasoningView` mirrors both behaviours and has regression tests.
@@ -55,7 +68,8 @@ recorded first below, and the older tables remain as historical evidence.
   also contains geometry/font/static names that `Theme.listTokens` does not enumerate; that
   snapshot remains frozen for the parser/audit tests rather than being silently rewritten.
 - **Verification limit:** live registration and source/runtime contracts were inspected;
-  no pixel-level screenshot or GPU-profile pass was performed in this audit.
+  no automated pixel-diff or GPU-profile pass was performed. The inline restoration was
+  verified by component tests, reversible DOM-shim tests and live plugin recomposition.
 
 | Fact | Where |
 | --- | --- |

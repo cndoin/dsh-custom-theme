@@ -13,7 +13,7 @@ import { renderSizeFor, MAX_SHADER_PIXELS } from '../src/shader.js';
 import {
   buildBackdropCss, normalizeBackdrop, SHADER_ACTIVE_ATTR, BACKDROP_LAYER_ID,
 } from '../src/backdrop.js';
-import { createLatestFrameBatcher, REASONING_CSS } from '../src/reasoning.js';
+import { createLatestFrameBatcher, REASONING_CSS, hideDuplicateNativeEffort } from '../src/reasoning.js';
 import { makeSectionHarness } from './harness.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -216,12 +216,12 @@ function findElement(node, predicate) {
   return findElement(node.props?.children, predicate);
 }
 
-function mountReasoningHarness(surface = 'pane') {
+function mountReasoningHarness() {
   const raf = makeControllableRaf();
   const renders = {};
   const runtime = makeMiniReact(renders);
   let capturedOption = null;
-  let capturedPane = null;
+  const registeredPanes = [];
   const injectedServices = [];
   const levels = ['low', 'medium', 'high', 'max'].map(id => ({ id, name: id }));
   const snapshot = {
@@ -287,7 +287,7 @@ function mountReasoningHarness(surface = 'pane') {
     },
     register(options, component) {
       if (options?.name === 'conversation.input.model.options') capturedOption = component;
-      if (options?.name === 'conversation.input.model.pane') capturedPane = component;
+      if (options?.name === 'conversation.input.model.pane') registeredPanes.push(options.key);
       return noop();
     },
   };
@@ -308,48 +308,70 @@ function mountReasoningHarness(surface = 'pane') {
     },
   });
   assert.equal(typeof capturedOption, 'function', 'root option slot was registered');
-  assert.equal(typeof capturedPane, 'function', 'detail pane slot was registered');
   assert.ok(injectedServices.some(names => names.includes('modelDirectories')));
   assert.equal(injectedServices.some(names => names.includes('sessions')), false,
     'reasoning no longer depends on the private sessions.subagentAddress helper');
-  const panes = [];
   const failures = [];
-  let tree = surface === 'pane'
-    ? runtime.mount(capturedPane, {
-      sessionId: 'session-1', locked: false, reportFailure: message => failures.push(message),
-    })
-    : runtime.mount(capturedOption, {
-      sessionId: 'session-1', locked: false, openPane: pane => panes.push(pane),
-    });
+  let tree = runtime.mount(capturedOption, {
+    sessionId: 'session-1', locked: false, reportFailure: message => failures.push(message),
+  });
   const input = () => findElement(tree, node => node.type === 'input' && node.props?.type === 'range');
   const rootControl = () => findElement(tree, node => node.props?.className === 'cctEffort');
   return {
-    raf, renders, runtime, selections, input, rootControl, panes, failures,
+    raf, renders, runtime, selections, input, rootControl, failures, registeredPanes,
     tree: () => tree, setTree: next => { tree = next; },
   };
 }
 
-test('the rc.4 model menu gets a standard menuitem that opens the reasoning detail pane', () => {
-  const harness = mountReasoningHarness('options');
-  const button = findElement(harness.tree(), node => node.type === 'button' && node.props?.role === 'menuitem');
-  assert.ok(button, 'root entry is a real menuitem button, reachable by host arrow/Tab navigation');
-  assert.equal(button.props['data-model-menu-pane'], 'custom-theme-reasoning');
-  assert.equal(button.props['aria-label'], 'reasoning.label: max');
-  assert.equal(button.props.disabled, false);
-  assert.equal(harness.input(), null, 'no non-menu range input is embedded in the role=menu root');
-  button.props.onClick();
-  assert.deepEqual(harness.panes.map(pane => ({ ...pane })), [
-    { key: 'custom-theme-reasoning', title: 'reasoning.label' },
-  ], 'activation requests the matching keyed pane');
+test('the flagship slider stays inline in the model menu with no fold-out pane', () => {
+  const harness = mountReasoningHarness();
+  assert.ok(harness.rootControl(), 'the full Optical Liquid-Glass card renders directly');
+  assert.ok(harness.input(), 'the range is directly draggable without opening another view');
+  assert.equal(harness.input().props.autoFocus, undefined, 'opening the model menu does not steal focus into the range');
+  assert.deepEqual(harness.registeredPanes, [], 'no detail-pane contribution is registered');
+  assert.equal(findElement(harness.tree(), node => node.props?.['data-model-menu-pane'] !== undefined), null);
+  const header = findElement(harness.tree(), node => node.props?.className === 'cctEffortHeader');
+  assert.equal(header.type, 'button');
+  assert.equal(header.props.role, 'menuitem', 'header participates in host arrow/Tab row navigation');
+  assert.match(REASONING_CSS, /button\[data-cct-native-effort-hidden="true"\]\s*\{\s*display:\s*none\s*!important;/);
+});
+
+test('duplicate native Effort row is suppressed only while inline slider is mounted and restored on cleanup', () => {
+  const makeRow = (role, tag = 'BUTTON') => {
+    const attrs = new Map([['role', role]]);
+    return {
+      tagName: tag,
+      disabled: false,
+      setAttribute(name, value) { attrs.set(name, String(value)); },
+      getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+      hasAttribute(name) { return attrs.has(name); },
+      removeAttribute(name) { attrs.delete(name); },
+    };
+  };
+  const modelRow = makeRow('menuitem');
+  const effortRow = makeRow('menuitem');
+  const material = makeRow(null, 'DIV');
+  const menu = { children: [material, modelRow, effortRow] };
+  const root = { closest: selector => (selector === '[data-model-menu][role="menu"]' ? menu : null) };
+  const restore = hideDuplicateNativeEffort(root);
+  assert.equal(effortRow.getAttribute('data-cct-native-effort-hidden'), 'true');
+  assert.equal(effortRow.disabled, true, 'disabled excludes it from the host arrow-key query');
+  assert.equal(modelRow.disabled, false, 'the native Model row stays available');
+  assert.equal(modelRow.getAttribute('data-cct-native-effort-hidden'), null);
+  restore();
+  assert.equal(effortRow.getAttribute('data-cct-native-effort-hidden'), null);
+  assert.equal(effortRow.disabled, false, 'native Effort row returns when the plugin slider unmounts');
+  assert.equal(effortRow.hasAttribute('disabled'), false);
+  // A model without native reasoning renders only the Model row: nothing is marked.
+  const single = { children: [makeRow(null, 'DIV'), makeRow('menuitem')] };
+  assert.doesNotThrow(() => hideDuplicateNativeEffort({ closest: () => single })());
+  assert.doesNotThrow(() => hideDuplicateNativeEffort(null)());
 });
 
 test('reasoning drag coalesces 1000 pointer moves into one render per frame and commits the final level', async () => {
-  const harness = mountReasoningHarness('pane');
+  const harness = mountReasoningHarness();
   const { raf, renders, runtime, selections, input, rootControl } = harness;
-  assert.ok(input(), 'reasoning range is mounted in its own detail pane');
-  assert.equal(input().props.autoFocus, true, 'pane gives the range initial focus');
-  assert.equal(findElement(harness.tree(), node => node.props?.role === 'menuitem'), null,
-    'the detail pane does not nest a second menuitem');
+  assert.ok(input(), 'reasoning range is mounted inline');
   const rectCalls = { count: 0 };
   const control = {
     focus() {}, setPointerCapture() {},

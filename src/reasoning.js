@@ -10,35 +10,12 @@ export const REASONING_CSS = `
   inherits: false;
   initial-value: 0deg;
 }
-/* Root model-menu entry: a regular role=menuitem row owned by the host menu.
-   rc.4 reaches only button[role=menuitem|menuitemradio|switch] with arrow keys
-   and Tab; the rich slider lives in the matching model-menu detail pane. */
-.cctEffortOption {
-  box-sizing: border-box;
-  display: flex; align-items: center; gap: 6px;
-  width: 100%; min-width: 100%; height: 34px; padding: 0 8px;
-  border: 0; border-radius: var(--dsw-radius-md, 8px);
-  background: transparent; color: var(--dsw-alias-label-primary, CanvasText);
-  font: inherit; font-size: 13px; font-weight: 400; line-height: 20px;
-  text-align: start; cursor: pointer; outline: none;
-}
-.cctEffortOption:disabled { opacity: 0.5; cursor: default; }
-.cctEffortOption:focus-visible { background: var(--dsw-alias-interactive-bg-hover, transparent); }
-@media (hover: hover) {
-  .cctEffortOption:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover, transparent); }
-}
-.cctEffortOptionGlyph {
-  flex: 0 0 auto; width: 14px; height: 14px; display: block;
-  color: var(--dsw-alias-label-secondary, currentColor);
-}
-.cctEffortOptionLabel { flex: 0 0 auto; white-space: nowrap; }
-.cctEffortOptionValue {
-  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; text-align: right; color: var(--dsw-alias-label-tertiary, currentColor);
-}
-.cctEffortOptionChevron {
-  flex: 0 0 auto; width: 12px; height: 12px; display: block;
-  color: var(--dsw-alias-label-tertiary, currentColor);
+/* The flagship slider is intentionally inline: it replaces the native Effort
+   row instead of hiding behind a fold-out pane. The plugin marks only that
+   duplicate host row with data-cct-native-effort-hidden, sets it disabled so
+   host arrow navigation skips it, and restores both on unmount. */
+[data-model-menu][role="menu"] > button[data-cct-native-effort-hidden="true"] {
+  display: none !important;
 }
 .cctEffort {
   --effort-cyan: #38bdf8;
@@ -55,7 +32,7 @@ export const REASONING_CSS = `
   position: relative;
   isolation: isolate;
   overflow: visible;
-  margin: 0;
+  margin: 6px 4px 6px;
   padding: 10px 12px 5px;
   border-radius: 15px;
   color: var(--effort-ink);
@@ -157,7 +134,7 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
   width: 100%; padding: 0 1px 2px; border: 0; background: transparent;
   text-align: start; color: inherit; font: inherit; font-size: 13px; font-weight: 500;
   letter-spacing: -0.01em;
-  cursor: default;
+  cursor: pointer;
 }
 .cctEffortTitleGroup {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0;
@@ -177,6 +154,7 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
   color: var(--effort-nebula);
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--effort-nebula) 70%, transparent));
 }
+.cctEffortHeader:focus-visible,
 .cctEffortRail:has(.cctEffortRange:focus-visible):not(:has(.cctEffortThumb)) {
   outline: 2px solid var(--effort-text-blue); outline-offset: 2px; border-radius: 6px;
 }
@@ -449,7 +427,7 @@ body[data-ds-dark-theme] .cctEffortTrack {
 .cctEffortRange::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; }
 .cctEffortRange::-moz-range-thumb { width: 28px; height: 28px; border: 0; background: transparent; }
 .cctEffort[data-dragging="true"] .cctEffortRange { cursor: grabbing; }
-.cctEffortRange[aria-disabled="true"] { cursor: default; }
+.cctEffortRange[aria-disabled="true"], .cctEffortHeader:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .cctEffort, .cctEffort::before, .cctEffortFill, .cctEffortThumb,
   .cctEffortThumb::after, .cctEffortValue, .cctEffortValueDot,
@@ -617,47 +595,35 @@ export function createLatestFrameBatcher(schedule, cancel) {
   };
 }
 
-const REASONING_PANE_KEY = 'custom-theme-reasoning';
+const NATIVE_EFFORT_ATTR = 'data-cct-native-effort-hidden';
 
 /**
- * Compact root-menu row. The host menu's arrow/Tab navigation intentionally
- * visits only button[role=menuitem|menuitemradio|switch]; the interactive
- * slider is opened in the matching detail pane instead of being embedded as a
- * non-menu input inside role=menu.
+ * Hide the host's duplicate native Effort row while the flagship inline
+ * slider is mounted. rc.4's ModelSelect renders two direct menuitem buttons
+ * (Model, Effort) before plugin options. We mark only the second direct host
+ * button: disabling it excludes it from the host's arrow-key row query, and
+ * the plugin stylesheet hides it. Everything is restored on unmount so turning
+ * the plugin slider off brings the native control back untouched.
+ *
+ * @param root - the mounted `.cctEffort` element (or null in minimal tests).
+ * @returns cleanup that restores the host button's original state.
  */
-function ReasoningOption({ openPane, locked, directory, t }) {
-  const { store } = directory;
-  const state = React.useSyncExternalStore(
-    listener => store.subscribe(listener),
-    () => store.getSnapshot(),
-  );
-  const view = reasoningView(state, t);
-  if (view === null) return null;
-  const { choices, selected, pendingIndex } = view;
-  const visibleIndex = pendingIndex >= 0 ? pendingIndex : selected;
-  const label = visibleIndex >= 0 ? choices[visibleIndex].label : view.current.reasoningEffort;
-  const title = t('reasoning.label');
-  return h('button', {
-    type: 'button', role: 'menuitem', className: 'cctEffortOption',
-    'data-model-menu-pane': REASONING_PANE_KEY,
-    'aria-label': `${title}: ${label}`,
-    disabled: locked === true || state.pending != null || typeof openPane !== 'function',
-    onClick: () => { openPane({ key: REASONING_PANE_KEY, title }); },
-  },
-  h('svg', {
-    className: 'cctEffortOptionGlyph', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
-  }, h('path', {
-    d: 'M8 1.5L9.55 6.45L14.5 8L9.55 9.55L8 14.5L6.45 9.55L1.5 8L6.45 6.45L8 1.5Z',
-    fill: 'currentColor',
-  })),
-  h('span', { className: 'cctEffortOptionLabel' }, title),
-  h('span', { className: 'cctEffortOptionValue', title: label }, label),
-  h('svg', {
-    className: 'cctEffortOptionChevron', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
-  }, h('path', {
-    d: 'M6 3.5L10.5 8L6 12.5', stroke: 'currentColor', 'stroke-width': '1.5',
-    'stroke-linecap': 'round', 'stroke-linejoin': 'round',
-  })));
+export function hideDuplicateNativeEffort(root) {
+  const menu = root?.closest?.('[data-model-menu][role="menu"]');
+  if (!menu) return () => {};
+  const nativeRows = Array.from(menu.children ?? []).filter(element => (
+    element.tagName === 'BUTTON' && element.getAttribute?.('role') === 'menuitem'
+  ));
+  if (nativeRows.length < 2) return () => {};
+  const effortRow = nativeRows[1];
+  const wasDisabled = effortRow.hasAttribute?.('disabled') === true || effortRow.disabled === true;
+  effortRow.setAttribute(NATIVE_EFFORT_ATTR, 'true');
+  effortRow.disabled = true;
+  return () => {
+    effortRow.removeAttribute(NATIVE_EFFORT_ATTR);
+    effortRow.disabled = wasDisabled;
+    if (!wasDisabled) effortRow.removeAttribute('disabled');
+  };
 }
 
 function ReasoningControl({ directory, locked, reportFailure, t }) {
@@ -675,6 +641,7 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
   const [preview, setPreview] = useState(null);
   const gesture = React.useRef(null);
   const range = React.useRef(null);
+  const rootRef = React.useRef(null);
   const saving = React.useRef(false);
   const previewFrame = React.useRef(null);
   if (previewFrame.current === null) {
@@ -684,6 +651,7 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
     );
   }
   React.useEffect(() => () => previewFrame.current?.cancel(), []);
+  React.useEffect(() => hideDuplicateNativeEffort(rootRef.current), []);
   const { choices, selected } = view;
   const max = choices.length - 1;
   const { position, index, hasPosition, depth, animate } = reasoningAppearance(view, preview, locked);
@@ -724,11 +692,22 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
   }
 
   return h('div', {
+    ref: rootRef,
     className: 'cctEffort', 'data-dragging': preview !== null, 'data-max': animate,
     'data-colored': colored,
     style: { '--effort-depth': `${depth * 100}%`, '--effort-pos': position },
   },
-    h('div', { className: 'cctEffortHeader' },
+    h('button', {
+      type: 'button', role: 'menuitem', className: 'cctEffortHeader', disabled: locked,
+      onClick: () => range.current?.focus(),
+      onKeyDown: event => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          event.stopPropagation();
+          range.current?.focus();
+        }
+      },
+    },
     h('span', { className: 'cctEffortTitleGroup' },
       h('svg', {
         className: 'cctEffortGlyph', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
@@ -763,7 +742,7 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
       hasPosition && h('span', { className: 'cctEffortThumb' })),
       h('input', {
         ref: range, className: 'cctEffortRange', type: 'range', min: 0, max, step: 1, value: index,
-        'aria-label': t('reasoning.label'), 'aria-valuetext': label, 'aria-disabled': locked, autoFocus: true,
+        'aria-label': t('reasoning.label'), 'aria-valuetext': label, 'aria-disabled': locked,
         onKeyDown: event => {
           if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
             event.stopPropagation();
@@ -816,28 +795,15 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
 function registerReasoningSlider(ctx, t, controller) {
   const getEnabled = () => controller.get().reasoningSlider;
   ctx.inject(['modelDirectories'], scope => {
-    // rc.4 model menu: one standard menuitem in the root menu opens the rich
-    // slider in the keyed detail pane. Both entries share the same session
-    // ModelDirectory, so pending/failed state stays in sync with native rows.
+    // Keep the flagship slider inline in the root menu (directly draggable, no
+    // fold-out pane). The mounted slider suppresses the duplicate native
+    // Effort row; disabling this option restores that native row immediately.
     scope.slots.inject('conversation.input.model.options', () => (
       scope.slots.register({
         name: 'conversation.input.model.options',
         id: 'custom-theme-reasoning',
         inject: sessionId => ({ sessionId }),
-      }, function ReasoningOptionSlot({ sessionId, openPane, locked }) {
-        const enabled = React.useSyncExternalStore(controller.subscribe, getEnabled);
-        if (!enabled || sessionId === undefined) return null;
-        return h(ReasoningOption, {
-          key: sessionId, openPane, locked, t, directory: scope.modelDirectories.directoryFor(sessionId),
-        });
-      })
-    ));
-    scope.slots.inject('conversation.input.model.pane', () => (
-      scope.slots.register({
-        name: 'conversation.input.model.pane',
-        key: REASONING_PANE_KEY,
-        inject: sessionId => ({ sessionId }),
-      }, function ReasoningPaneSlot({ sessionId, locked, reportFailure }) {
+      }, function ReasoningInlineSlot({ sessionId, locked, reportFailure }) {
         const enabled = React.useSyncExternalStore(controller.subscribe, getEnabled);
         if (!enabled || sessionId === undefined) return null;
         return h(ReasoningControl, {
