@@ -4,11 +4,41 @@
 // iOS-style refractive drag morph crafted for dsh-custom-theme.
 // See LICENSE for upstream copyright notices.
 const EFFORT_TRACK_INSET = 11;
-const REASONING_CSS = `
+export const REASONING_CSS = `
 @property --effort-angle {
   syntax: '<angle>';
   inherits: false;
   initial-value: 0deg;
+}
+/* Root model-menu entry: a regular role=menuitem row owned by the host menu.
+   rc.4 reaches only button[role=menuitem|menuitemradio|switch] with arrow keys
+   and Tab; the rich slider lives in the matching model-menu detail pane. */
+.cctEffortOption {
+  box-sizing: border-box;
+  display: flex; align-items: center; gap: 6px;
+  width: 100%; min-width: 100%; height: 34px; padding: 0 8px;
+  border: 0; border-radius: var(--dsw-radius-md, 8px);
+  background: transparent; color: var(--dsw-alias-label-primary, CanvasText);
+  font: inherit; font-size: 13px; font-weight: 400; line-height: 20px;
+  text-align: start; cursor: pointer; outline: none;
+}
+.cctEffortOption:disabled { opacity: 0.5; cursor: default; }
+.cctEffortOption:focus-visible { background: var(--dsw-alias-interactive-bg-hover, transparent); }
+@media (hover: hover) {
+  .cctEffortOption:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover, transparent); }
+}
+.cctEffortOptionGlyph {
+  flex: 0 0 auto; width: 14px; height: 14px; display: block;
+  color: var(--dsw-alias-label-secondary, currentColor);
+}
+.cctEffortOptionLabel { flex: 0 0 auto; white-space: nowrap; }
+.cctEffortOptionValue {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; text-align: right; color: var(--dsw-alias-label-tertiary, currentColor);
+}
+.cctEffortOptionChevron {
+  flex: 0 0 auto; width: 12px; height: 12px; display: block;
+  color: var(--dsw-alias-label-tertiary, currentColor);
 }
 .cctEffort {
   --effort-cyan: #38bdf8;
@@ -25,7 +55,7 @@ const REASONING_CSS = `
   position: relative;
   isolation: isolate;
   overflow: visible;
-  margin: 6px 4px 6px;
+  margin: 0;
   padding: 10px 12px 5px;
   border-radius: 15px;
   color: var(--effort-ink);
@@ -127,7 +157,7 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
   width: 100%; padding: 0 1px 2px; border: 0; background: transparent;
   text-align: start; color: inherit; font: inherit; font-size: 13px; font-weight: 500;
   letter-spacing: -0.01em;
-  cursor: pointer;
+  cursor: default;
 }
 .cctEffortTitleGroup {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0;
@@ -147,7 +177,6 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
   color: var(--effort-nebula);
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--effort-nebula) 70%, transparent));
 }
-.cctEffortHeader:focus-visible,
 .cctEffortRail:has(.cctEffortRange:focus-visible):not(:has(.cctEffortThumb)) {
   outline: 2px solid var(--effort-text-blue); outline-offset: 2px; border-radius: 6px;
 }
@@ -420,7 +449,7 @@ body[data-ds-dark-theme] .cctEffortTrack {
 .cctEffortRange::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; }
 .cctEffortRange::-moz-range-thumb { width: 28px; height: 28px; border: 0; background: transparent; }
 .cctEffort[data-dragging="true"] .cctEffortRange { cursor: grabbing; }
-.cctEffortRange[aria-disabled="true"], .cctEffortHeader:disabled { cursor: default; }
+.cctEffortRange[aria-disabled="true"] { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .cctEffort, .cctEffort::before, .cctEffortFill, .cctEffortThumb,
   .cctEffortThumb::after, .cctEffortValue, .cctEffortValueDot,
@@ -429,10 +458,20 @@ body[data-ds-dark-theme] .cctEffortTrack {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cctEffort[data-max="true"]::after { animation: cctEffortPrismSpin 5400ms linear infinite; }
-  .cctEffort[data-max="true"] .cctEffortValueDot { animation: cctEffortPulseDot 1800ms ease-in-out infinite; }
-  .cctEffortSweep { animation: cctEffortNebula 2100ms cubic-bezier(0.4, 0, 0.2, 1) infinite; opacity: 1; }
-  .cctEffortSpark { animation: cctEffortStarDrift linear infinite; }
+  /* The flagship top level is a resting control, not a video: keep its aura
+     visible but freeze the 27 continuous animations until the user actually
+     hovers, focuses or drags it. This removes idle compositor/raster work
+     without changing the animated appearance during interaction. */
+  .cctEffort[data-max="true"]::after { animation: cctEffortPrismSpin 5400ms linear infinite; animation-play-state: paused; }
+  .cctEffort[data-max="true"] .cctEffortValueDot { animation: cctEffortPulseDot 1800ms ease-in-out infinite; animation-play-state: paused; }
+  .cctEffortSweep { animation: cctEffortNebula 2100ms cubic-bezier(0.4, 0, 0.2, 1) infinite; opacity: 1; animation-play-state: paused; }
+  .cctEffortSpark { animation: cctEffortStarDrift linear infinite; animation-play-state: paused; }
+  .cctEffort[data-max="true"]:is(:hover, :focus-within, [data-dragging="true"])::after,
+  .cctEffort[data-max="true"]:is(:hover, :focus-within, [data-dragging="true"]) .cctEffortValueDot,
+  .cctEffort[data-max="true"]:is(:hover, :focus-within, [data-dragging="true"]) .cctEffortSweep,
+  .cctEffort[data-max="true"]:is(:hover, :focus-within, [data-dragging="true"]) .cctEffortSpark {
+    animation-play-state: running;
+  }
   @keyframes cctEffortPrismSpin {
     from { --effort-angle: 0deg; }
     to { --effort-angle: 360deg; }
@@ -497,9 +536,18 @@ export function reasoningView(state, t) {
     ?.models.find(entry => entry.id === current.model);
   const reasoning = model?.reasoning;
   if (!reasoning?.efforts.length) return null;
+  // DSH 0.3.0-rc.1+ hides "off" for DeepSeek's own routes unless the adapter
+  // made it that model's default: disabling thinking on those routes gives poor
+  // results. Match the native model menu so this slider never offers a level
+  // the host intentionally removed. Other providers and custom levels pass
+  // through unchanged.
+  const hideOff = current.provider === 'deepseek-account' || current.provider === 'deepseek-official';
+  const offered = hideOff
+    ? reasoning.efforts.filter(effort => effort.id !== 'off' || effort.id === reasoning.defaultEffort)
+    : reasoning.efforts;
   // DSH's adapter contract orders the explicit levels from least to greatest.
-  const lastLevel = reasoning.efforts.length - 1;
-  const choices = reasoning.efforts.map((effort, level) => ({
+  const lastLevel = offered.length - 1;
+  const choices = offered.map((effort, level) => ({
     id: effort.id, label: effort.name, depth: lastLevel === 0 ? 1 : level / lastLevel,
   }));
   if (reasoning.defaultEffort === undefined) {
@@ -525,9 +573,99 @@ export function reasoningAppearance({ choices, selected, pendingIndex }, preview
   return { position, index, hasPosition, depth, animate };
 }
 
+/**
+ * Latest-wins batching for high-frequency pointer samples.
+ *
+ * A 1000 Hz mouse can deliver many pointermove events between two displayed
+ * frames, but only the newest position can be seen. Keep one scheduled frame,
+ * remember the latest value, and hand that single value to its sink. If the
+ * environment has no scheduler, apply immediately (same result, no batching).
+ *
+ * @param schedule - rAF-like `(callback) => id`, or null.
+ * @param cancel - cancelAnimationFrame-like `(id) => void`, or null.
+ * @returns `{ push(value, sink), cancel() }`.
+ */
+export function createLatestFrameBatcher(schedule, cancel) {
+  let frame = null;
+  let latest;
+  let sink = null;
+
+  const run = () => {
+    frame = null;
+    if (sink === null) return;
+    const value = latest;
+    const apply = sink;
+    latest = undefined;
+    sink = null;
+    apply(value);
+  };
+
+  return {
+    push(value, apply) {
+      latest = value;
+      sink = apply;
+      if (frame !== null) return;
+      if (typeof schedule !== 'function') { run(); return; }
+      frame = schedule(run);
+    },
+    cancel() {
+      if (frame !== null && typeof cancel === 'function') cancel(frame);
+      frame = null;
+      latest = undefined;
+      sink = null;
+    },
+  };
+}
+
+const REASONING_PANE_KEY = 'custom-theme-reasoning';
+
+/**
+ * Compact root-menu row. The host menu's arrow/Tab navigation intentionally
+ * visits only button[role=menuitem|menuitemradio|switch]; the interactive
+ * slider is opened in the matching detail pane instead of being embedded as a
+ * non-menu input inside role=menu.
+ */
+function ReasoningOption({ openPane, locked, directory, t }) {
+  const { store } = directory;
+  const state = React.useSyncExternalStore(
+    listener => store.subscribe(listener),
+    () => store.getSnapshot(),
+  );
+  const view = reasoningView(state, t);
+  if (view === null) return null;
+  const { choices, selected, pendingIndex } = view;
+  const visibleIndex = pendingIndex >= 0 ? pendingIndex : selected;
+  const label = visibleIndex >= 0 ? choices[visibleIndex].label : view.current.reasoningEffort;
+  const title = t('reasoning.label');
+  return h('button', {
+    type: 'button', role: 'menuitem', className: 'cctEffortOption',
+    'data-model-menu-pane': REASONING_PANE_KEY,
+    'aria-label': `${title}: ${label}`,
+    disabled: locked === true || state.pending != null || typeof openPane !== 'function',
+    onClick: () => { openPane({ key: REASONING_PANE_KEY, title }); },
+  },
+  h('svg', {
+    className: 'cctEffortOptionGlyph', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
+  }, h('path', {
+    d: 'M8 1.5L9.55 6.45L14.5 8L9.55 9.55L8 14.5L6.45 9.55L1.5 8L6.45 6.45L8 1.5Z',
+    fill: 'currentColor',
+  })),
+  h('span', { className: 'cctEffortOptionLabel' }, title),
+  h('span', { className: 'cctEffortOptionValue', title: label }, label),
+  h('svg', {
+    className: 'cctEffortOptionChevron', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
+  }, h('path', {
+    d: 'M6 3.5L10.5 8L6 12.5', stroke: 'currentColor', 'stroke-width': '1.5',
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+  })));
+}
+
 function ReasoningControl({ directory, locked, reportFailure, t }) {
   const { store } = directory;
-  const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const state = React.useSyncExternalStore(
+    listener => store.subscribe(listener),
+    () => store.getSnapshot(),
+  );
   const view = reasoningView(state, t);
   if (view === null) return null;
   return h(ReasoningRange, { key: view.key, view, directory, locked: locked || state.pending != null, reportFailure, t });
@@ -538,6 +676,14 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
   const gesture = React.useRef(null);
   const range = React.useRef(null);
   const saving = React.useRef(false);
+  const previewFrame = React.useRef(null);
+  if (previewFrame.current === null) {
+    previewFrame.current = createLatestFrameBatcher(
+      typeof requestAnimationFrame === 'function' ? callback => requestAnimationFrame(callback) : null,
+      typeof cancelAnimationFrame === 'function' ? id => cancelAnimationFrame(id) : null,
+    );
+  }
+  React.useEffect(() => () => previewFrame.current?.cancel(), []);
   const { choices, selected } = view;
   const max = choices.length - 1;
   const { position, index, hasPosition, depth, animate } = reasoningAppearance(view, preview, locked);
@@ -566,14 +712,14 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
     }
   }
 
-  function pointerPosition(event) {
-    const rect = event.currentTarget.getBoundingClientRect();
+  function pointerPosition(clientX, rect) {
     const inset = EFFORT_TRACK_INSET + 4;
-    return Math.min(1, Math.max(0, (event.clientX - rect.left - inset) / Math.max(1, rect.width - 2 * inset)));
+    return Math.min(1, Math.max(0, (clientX - rect.left - inset) / Math.max(1, rect.width - 2 * inset)));
   }
 
   function cancelGesture() {
     gesture.current = null;
+    previewFrame.current?.cancel();
     setPreview(null);
   }
 
@@ -582,10 +728,7 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
     'data-colored': colored,
     style: { '--effort-depth': `${depth * 100}%`, '--effort-pos': position },
   },
-    h('button', {
-      type: 'button', role: 'menuitem', className: 'cctEffortHeader', disabled: locked,
-      onClick: () => range.current?.focus(),
-    },
+    h('div', { className: 'cctEffortHeader' },
     h('span', { className: 'cctEffortTitleGroup' },
       h('svg', {
         className: 'cctEffortGlyph', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
@@ -620,7 +763,7 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
       hasPosition && h('span', { className: 'cctEffortThumb' })),
       h('input', {
         ref: range, className: 'cctEffortRange', type: 'range', min: 0, max, step: 1, value: index,
-        'aria-label': t('reasoning.label'), 'aria-valuetext': label, 'aria-disabled': locked,
+        'aria-label': t('reasoning.label'), 'aria-valuetext': label, 'aria-disabled': locked, autoFocus: true,
         onKeyDown: event => {
           if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
             event.stopPropagation();
@@ -637,17 +780,28 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
           event.preventDefault();
           event.currentTarget.focus({ preventScroll: true });
           event.currentTarget.setPointerCapture(event.pointerId);
-          gesture.current = { pointerId: event.pointerId, selected };
-          setPreview(pointerPosition(event));
+          // Measure once per gesture: layout does not change while the pointer
+          // is captured, and every move can reuse the same track rectangle.
+          const rect = event.currentTarget.getBoundingClientRect();
+          gesture.current = { pointerId: event.pointerId, selected, rect };
+          setPreview(pointerPosition(event.clientX, rect));
         },
         onPointerMove: event => {
-          if (gesture.current?.pointerId === event.pointerId) setPreview(pointerPosition(event));
+          const active = gesture.current;
+          if (active?.pointerId !== event.pointerId) return;
+          // Coalesce the flood of high-polling-rate move events into at most
+          // one React render per animation frame; the final sample wins.
+          previewFrame.current?.push(event.clientX, clientX => {
+            if (gesture.current === active) setPreview(pointerPosition(clientX, active.rect));
+          });
         },
         onPointerUp: event => {
-          if (gesture.current?.pointerId !== event.pointerId) return;
-          const startedAt = gesture.current.selected;
+          const active = gesture.current;
+          if (active?.pointerId !== event.pointerId) return;
+          const startedAt = active.selected;
+          const nextIndex = Math.round(pointerPosition(event.clientX, active.rect) * max);
           cancelGesture();
-          void commit(Math.round(pointerPosition(event) * max), startedAt);
+          void commit(nextIndex, startedAt);
         },
         onPointerCancel: event => {
           if (gesture.current?.pointerId === event.pointerId) cancelGesture();
@@ -661,19 +815,36 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
 
 function registerReasoningSlider(ctx, t, controller) {
   const getEnabled = () => controller.get().reasoningSlider;
-  ctx.inject(['modelDirectories', 'sessions'], scope => {
-    scope.slots.inject('conversation.input.model.options', function* () {
-      yield scope.slots.register({
+  ctx.inject(['modelDirectories'], scope => {
+    // rc.4 model menu: one standard menuitem in the root menu opens the rich
+    // slider in the keyed detail pane. Both entries share the same session
+    // ModelDirectory, so pending/failed state stays in sync with native rows.
+    scope.slots.inject('conversation.input.model.options', () => (
+      scope.slots.register({
         name: 'conversation.input.model.options',
         id: 'custom-theme-reasoning',
         inject: sessionId => ({ sessionId }),
-      }, function ReasoningSlot({ sessionId, ...props }) {
+      }, function ReasoningOptionSlot({ sessionId, openPane, locked }) {
         const enabled = React.useSyncExternalStore(controller.subscribe, getEnabled);
-        if (!enabled || sessionId === undefined || scope.sessions.subagentAddress(sessionId) !== undefined) return null;
-        return h(ReasoningControl, {
-          ...props, key: sessionId, t, directory: scope.modelDirectories.directoryFor(sessionId),
+        if (!enabled || sessionId === undefined) return null;
+        return h(ReasoningOption, {
+          key: sessionId, openPane, locked, t, directory: scope.modelDirectories.directoryFor(sessionId),
         });
-      });
-    });
+      })
+    ));
+    scope.slots.inject('conversation.input.model.pane', () => (
+      scope.slots.register({
+        name: 'conversation.input.model.pane',
+        key: REASONING_PANE_KEY,
+        inject: sessionId => ({ sessionId }),
+      }, function ReasoningPaneSlot({ sessionId, locked, reportFailure }) {
+        const enabled = React.useSyncExternalStore(controller.subscribe, getEnabled);
+        if (!enabled || sessionId === undefined) return null;
+        return h(ReasoningControl, {
+          key: sessionId, locked: locked === true, reportFailure, t,
+          directory: scope.modelDirectories.directoryFor(sessionId),
+        });
+      })
+    ));
   });
 }

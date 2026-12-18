@@ -11,7 +11,51 @@ mostly third-party code). Everything a contributor needs to re-verify the plugin
 Verified against the locally installed DeepSeek Harness client bundles
 (`0.3.0-rc.1`, `desktop` profile; every 0.2.2-rc.5 finding below was re-checked against it,
 and the rows that changed are marked), by reading the shipped JavaScript — not by guessing
-selectors.
+selectors. The live runtime was re-verified on **0.3.0-rc.4** on 2026-12-18; that audit is
+recorded first below, and the older tables remain as historical evidence.
+
+### Live re-verification on DSH 0.3.0-rc.4 (2026-12-18)
+
+- **Version:** `cordis_inspect` Host `Runtime.getVersion` returned `0.3.0-rc.4`, matching the
+  packaged CLI manifest and the latest published `dsh-v0.3.0-rc.4` release (2026-12-17).
+  The Desktop executable/archive timestamps are 2026-12-17 20:00 local.
+- **Official upgrade guides:** the installed `docs/upgrade-guide/README.md` has sections for
+  rc.2 (Chat tools, Computer Use skill/default/native cleanup) and rc.1 (CUA bundle retired),
+  plus older releases. None renames a theme, settings, conversation-management or model-menu
+  surface used here. There are no rc.3/rc.4 guide directories in the packaged index; their
+  official release notes cover CUA and Bash compatibility only.
+- **Official plugin guidance:** `dsh-doc`'s `practices.md` / `ui-plugin.md` now explicitly say
+  not to `require('@deepseek-ai/dsh-client-ui-primitives')`; package internals are replaceable.
+  The plugin's only such import (Button/Modal for the confirmation dialog) was replaced with
+  its own token-styled dialog. `dsh.client.inject` no longer lists primitives.
+- **Model-menu API:** live Slots report `conversation.input.model.options` as
+  `list / session` and `conversation.input.model.pane` as `keyed / session`. The rc.4
+  `dsh-client-ui-model-selection` README and `ModelSelect.tsx` say root options must be
+  `button[role=menuitem|menuitemradio|switch]` (Arrow/Tab visit only those), while rich
+  plugin content belongs in the pane addressed by `openPane({key,title})` and
+  `data-model-menu-pane`. Both plugin registrations were active before migration; the
+  root inline range violated that new navigation contract. It is now a menuitem row opening
+  keyed pane `custom-theme-reasoning`.
+- **Reasoning policy:** rc.4 `ModelSelect.tsx` hides `off` for `deepseek-account` and
+  `deepseek-official` unless it is the model default, and accepts arbitrary adapter levels.
+  `reasoningView` mirrors both behaviours and has regression tests.
+- **Slots/services:** `settings.section` and `conversation.input.model.options` each list
+  `dsh-custom-theme` occupants as active. `shell.overlay` lists
+  `custom-theme-conversation-confirm`; `sidebar.workspaces.session.menu.item` lists
+  `custom-theme-trash-conversation`; `settings.section.icon` registration remains. Host
+  `connection`, `workspaceRegistry`, `sessionPersistence`, `sessions` and Client `theme`
+  (`overrideTokens(source,tokens)`) are present with compatible shapes. `modelDirectories`
+  is an internal Client service in rc.4's own `service.ts`; the plugin injects it directly
+  and no longer touches the private `sessions.subagentAddress` helper.
+- **Tokens:** live `Theme.listTokens` returned **194** registered tokens. Seven are absent
+  from the frozen rc.5 fixture's registered-token subset but already emitted by
+  `buildOverrides`: `--dsw-alias-bg-elevated`, `--dsw-alias-bg-l1`, `--dsw-alias-bg-l2`,
+  `--dsw-alias-bg-layer-4`, `--dsw-alias-label-error`, `--dsw-alias-label-quaternary`,
+  `--dsw-alias-separator-primary`. No new registered name was left unmapped. The old fixture
+  also contains geometry/font/static names that `Theme.listTokens` does not enumerate; that
+  snapshot remains frozen for the parser/audit tests rather than being silently rewritten.
+- **Verification limit:** live registration and source/runtime contracts were inspected;
+  no pixel-level screenshot or GPU-profile pass was performed in this audit.
 
 | Fact | Where |
 | --- | --- |

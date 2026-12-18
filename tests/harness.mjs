@@ -92,17 +92,19 @@ export function makeSectionHarness(source, seed, options = {}) {
   };
 
   const makeNode = (tag) => {
+    const attributes = new Map();
     const node = {
       tagName: String(tag).toUpperCase(),
       dataset: {},
       style: { cssText: '' },
       children: [],
       listeners: {},
-      setAttribute() {},
-      removeAttribute() {},
-      hasAttribute: () => false,
-      appendChild(child) { node.children.push(child); return child; },
-      remove() { node.removed = true; },
+      setAttribute(name, value) { attributes.set(name, String(value)); },
+      getAttribute(name) { return attributes.has(name) ? attributes.get(name) : null; },
+      removeAttribute(name) { attributes.delete(name); },
+      hasAttribute(name) { return attributes.has(name); },
+      appendChild(child) { node.children.push(child); child.parentElement = node; return child; },
+      remove() { node.removed = true; node.parentElement = null; },
       addEventListener(type, fn) { node.listeners[type] = fn; },
       getBoundingClientRect: () => ({ width: 1200, height: 800 }),
       // No WebGL by default: this harness must exercise the CSS fallback path,
@@ -116,6 +118,7 @@ export function makeSectionHarness(source, seed, options = {}) {
     return node;
   };
 
+  const documentListeners = new Map();
   const document = {
     createElement: makeNode,
     head: {
@@ -133,6 +136,13 @@ export function makeSectionHarness(source, seed, options = {}) {
     },
     documentElement: { hasAttribute: () => false, attrs: new Set() },
     hidden: false,
+    addEventListener(type, fn) {
+      if (!documentListeners.has(type)) documentListeners.set(type, new Set());
+      documentListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { documentListeners.get(type)?.delete(fn); },
+    emit(type, event = {}) { for (const fn of documentListeners.get(type) ?? []) fn(event); },
+    listenerCount(type) { return documentListeners.get(type)?.size ?? 0; },
   };
 
   const localStorage = {
@@ -147,6 +157,7 @@ export function makeSectionHarness(source, seed, options = {}) {
   };
 
   let factory;
+  const windowListeners = new Map();
   const win = {
     __ModuleLoader__: { load: (d) => { factory = d.factory; } },
     localStorage,
@@ -158,7 +169,13 @@ export function makeSectionHarness(source, seed, options = {}) {
     matchMedia: () => ({ matches: false }),
     CSS: { supports: () => true },
     navigator: { clipboard: { writeText: () => Promise.resolve() } },
+    addEventListener(type, fn) {
+      if (!windowListeners.has(type)) windowListeners.set(type, new Set());
+      windowListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { windowListeners.get(type)?.delete(fn); },
   };
+  Object.assign(win, options.window ?? {});
 
   const context = {
     window: win,
@@ -174,9 +191,14 @@ export function makeSectionHarness(source, seed, options = {}) {
 
   let Section;
   let slotCleanup = null;
+  const effectCleanups = [];
   const provided = factory(() => hooks.React);
   provided.apply({
-    effect: (cb) => cb(),
+    effect: (cb) => {
+      const cleanup = cb();
+      if (typeof cleanup === 'function') effectCleanups.push(cleanup);
+      return cleanup;
+    },
     on: () => () => {},
     get: () => themeService,
     theme: themeService,
@@ -199,6 +221,8 @@ export function makeSectionHarness(source, seed, options = {}) {
   if (Section === undefined) throw new Error('the plugin registered no settings.section');
 
   return {
+    document,
+    window: win,
     store,
     overrides,
     findAll,
@@ -224,6 +248,7 @@ export function makeSectionHarness(source, seed, options = {}) {
     /** Run the plugin's own teardown, the way an unmount would. */
     dispose() {
       if (typeof slotCleanup === 'function') slotCleanup();
+      while (effectCleanups.length > 0) effectCleanups.pop()();
     },
   };
 }

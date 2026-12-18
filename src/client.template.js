@@ -1207,6 +1207,15 @@ window.__ModuleLoader__.load({
           : 'node';
         return { lowPower, maxShaderDpr: lowPower ? 1.0 : 1.5, platform };
       })();
+      // Query the media list once and follow its change event. Calling
+      // window.matchMedia() from every animation frame creates a fresh
+      // MediaQueryList at display refresh even though the preference rarely
+      // changes.
+      const reducedMotionQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+      let reducedMotion = reducedMotionQuery?.matches === true;
+      let detachReducedMotion = () => {};
+      let detachShaderVisibility = () => {};
       let stopMotion = null;
 
       const applyMotion = () => {
@@ -1292,10 +1301,16 @@ window.__ModuleLoader__.load({
         return bd;
       };
 
-      /** True when the OS asks for reduced motion right now. */
-      const wantsReducedMotion = () => typeof window !== 'undefined'
-        && typeof window.matchMedia === 'function'
-        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      /** Cached OS reduced-motion preference, kept current by its change event. */
+      const wantsReducedMotion = () => reducedMotion;
+
+      /** Mark the CSS fallback as covered (or uncovered) by the live GL canvas. */
+      const setShaderActive = (active, canvas = shaderCanvas) => {
+        const host = canvas?.parentElement;
+        if (host === null || host === undefined) return;
+        if (active) host.setAttribute(SHADER_ACTIVE_ATTR, 'true');
+        else host.removeAttribute(SHADER_ACTIVE_ATTR);
+      };
 
       /** Stop the loop and release the GL context. Safe to call repeatedly. */
       const stopShader = () => {
@@ -1305,6 +1320,7 @@ window.__ModuleLoader__.load({
         shaderFrame = 0;
         shaderLast = Number.NaN;
         if (shaderRenderer !== null) {
+          setShaderActive(false);
           shaderRenderer.dispose();
           shaderRenderer = null;
         }
@@ -1329,6 +1345,10 @@ window.__ModuleLoader__.load({
           reducedMotion: wantsReducedMotion(),
           contextLost: shaderRenderer.isLost === true,
         });
+        // Hidden, reduced-motion and context-loss are wake-up driven: keep no
+        // idle rAF chain alive, resumeShader() re-arms it when the condition
+        // clears. The visibility listener also cancels a pending frame when
+        // hidden, so a suspended callback cannot leave the loop stuck.
         if (decision.render !== true) return;
         if (!shouldDrawFrame(shaderLast, timestamp)) {
           // Not this frame, but keep the loop alive.
@@ -1349,6 +1369,48 @@ window.__ModuleLoader__.load({
         }
         shaderFrame = window.requestAnimationFrame(shaderTick);
       };
+
+      /** Re-arm the draw loop after a pause, unless a pause condition still holds. */
+      const resumeShader = () => {
+        if (disposed || shaderRenderer === null || shaderRenderer.isLost === true) return;
+        if (reducedMotion || (typeof document !== 'undefined' && document.hidden === true)) return;
+        if (shaderFrame !== 0 || typeof window === 'undefined'
+          || typeof window.requestAnimationFrame !== 'function') return;
+        shaderLast = Number.NaN;
+        shaderFrame = window.requestAnimationFrame(shaderTick);
+      };
+
+      const onShaderMotionPreference = () => {
+        const next = reducedMotionQuery?.matches === true;
+        if (next === reducedMotion) return;
+        reducedMotion = next;
+        if (!reducedMotion) resumeShader();
+      };
+      const onShaderVisibility = () => {
+        if (typeof document === 'undefined') return;
+        if (document.hidden === true) {
+          if (shaderFrame !== 0 && typeof window !== 'undefined'
+            && typeof window.cancelAnimationFrame === 'function') {
+            try { window.cancelAnimationFrame(shaderFrame); } catch { /* already gone */ }
+          }
+          shaderFrame = 0;
+          return;
+        }
+        resumeShader();
+      };
+      if (reducedMotionQuery !== null) {
+        if (typeof reducedMotionQuery.addEventListener === 'function') {
+          reducedMotionQuery.addEventListener('change', onShaderMotionPreference);
+          detachReducedMotion = () => reducedMotionQuery.removeEventListener('change', onShaderMotionPreference);
+        } else if (typeof reducedMotionQuery.addListener === 'function') {
+          reducedMotionQuery.addListener(onShaderMotionPreference);
+          detachReducedMotion = () => reducedMotionQuery.removeListener(onShaderMotionPreference);
+        }
+      }
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', onShaderVisibility);
+        detachShaderVisibility = () => document.removeEventListener('visibilitychange', onShaderVisibility);
+      }
 
       /**
        * Mount, resize or tear down the GPU canvas for the current scene.
@@ -1385,9 +1447,14 @@ window.__ModuleLoader__.load({
         canvas.addEventListener('webglcontextlost', (event) => {
           event.preventDefault();
           shaderRenderer?.markLost();
+          if (shaderCanvas === canvas) setShaderActive(false, canvas);
         });
         canvas.addEventListener('webglcontextrestored', () => {
           shaderRenderer?.markRestored();
+          if (shaderRenderer?.isLost !== true && shaderCanvas === canvas) {
+            setShaderActive(true, canvas);
+            resumeShader();
+          }
         });
 
         const renderer = createShaderRenderer(canvas, sceneId);
@@ -1397,6 +1464,7 @@ window.__ModuleLoader__.load({
         shaderRenderer = renderer;
         shaderScene = sceneId;
         shaderCanvas = canvas;
+        setShaderActive(true, canvas);
         shaderStarted = typeof performance !== 'undefined' && typeof performance.now === 'function'
           ? performance.now()
           : Date.now();
@@ -1431,6 +1499,7 @@ window.__ModuleLoader__.load({
         // Release the GL context first: the canvas is about to be detached, and
         // a detached-but-live context still occupies one of Chromium's ~16 slots.
         stopShader();
+        if (themeAttrObserver !== null) { themeAttrObserver.disconnect(); themeAttrObserver = null; }
         revokeObjectUrl();
         if (captionDrag !== null) captionDrag.remove();
         captionDrag = null;
@@ -1594,8 +1663,9 @@ window.__ModuleLoader__.load({
           else if (dom.layer !== null) syncShader(dom.layer, bd.live);
         } else if (shaderRenderer !== null) {
           // Switched to a CSS scene, an image, a video, or the wallpaper is off.
+          const staleCanvas = shaderCanvas;
           stopShader();
-          if (shaderCanvas !== null) shaderCanvas.remove();
+          staleCanvas?.remove?.();
         }
 
         if (bd.enabled === true && (bd.kind === 'live' || bd.source !== '')) body.setAttribute(BACKDROP_ATTR, 'on');
@@ -1844,6 +1914,8 @@ window.__ModuleLoader__.load({
           clear();
           stopMotion?.();
           pointerGlass.disable();
+          detachReducedMotion();
+          detachShaderVisibility();
           // teardownDom() already calls stopShader(); repeated here so the GL
           // context is released even if the layer never mounted.
           stopShader();
@@ -3614,7 +3686,7 @@ window.__ModuleLoader__.load({
       const Section = makeSection(t, controller, splashPlayer);
       if (typeof ctx.inject === 'function') {
         registerReasoningSlider(ctx, t, controller);
-        registerConversationManagement(ctx, t, require);
+        registerConversationManagement(ctx, t);
       }
       // `inject` runs per render, so the page follows a language switch without
       // re-registering the slot.

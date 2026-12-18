@@ -281,11 +281,24 @@ export function shaderSourceFor(id) {
 }
 
 /**
- * Render size for the canvas, capped so a 4K display does not shade 8M pixels.
+ * Absolute ceiling for one wallpaper canvas, independent of display size/DPR.
+ *
+ * A DPR cap alone still grows the fragment count with the window: a 4K window
+ * at the 1.5 ceiling asked for 18.7M pixels, and the heaviest scenes evaluate
+ * 12 noise fields per pixel. Four million pixels is above 1080p @1.5
+ * (4.67M is reduced only slightly), keeps 1440p and 4K in the same bounded
+ * fill-rate class, and still looks smooth behind the scrim and blur.
+ */
+export const MAX_SHADER_PIXELS = 4_000_000;
+
+/**
+ * Render size for the canvas, capped by DPR and then by total pixel area.
  *
  * The wallpaper sits behind a scrim and is usually blurred, so it does not need
  * full devicePixelRatio. 1.5 is the point where a soft gradient stops showing
  * resampling artefacts; 2.0 doubles the fragment count for no visible gain.
+ * The second, absolute cap stops large/retina windows from multiplying that
+ * allowance into tens of millions of shaded pixels per frame.
  *
  * @param cssWidth - layout width in CSS pixels.
  * @param cssHeight - layout height in CSS pixels.
@@ -299,7 +312,17 @@ export function renderSizeFor(cssWidth, cssHeight, dpr, maxDpr = 1.5) {
     Number.isFinite(maxDpr) && maxDpr > 0 ? maxDpr : 1.5,
   );
   const px = (value) => Math.max(1, Math.round((Number.isFinite(value) ? value : 1) * ratio));
-  return { width: px(cssWidth), height: px(cssHeight) };
+  const width = px(cssWidth);
+  const height = px(cssHeight);
+  const pixels = width * height;
+  if (!Number.isFinite(pixels) || pixels <= MAX_SHADER_PIXELS) return { width, height };
+  // Preserve the aspect ratio and round down, so the product can never exceed
+  // the budget by a rounding pixel.
+  const scale = Math.sqrt(MAX_SHADER_PIXELS / pixels);
+  return {
+    width: Math.max(1, Math.floor(width * scale)),
+    height: Math.max(1, Math.floor(height * scale)),
+  };
 }
 
 /**

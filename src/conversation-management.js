@@ -13,7 +13,31 @@ const CONVERSATION_MANAGEMENT_CSS = `
 .cctConversationMenuAction:hover, .cctConversationMenuAction:focus-visible {
   background: var(--dsw-alias-interactive-bg-hover);
 }
-.cctConversationError { color: var(--dsw-alias-state-error-primary, #c53647); }
+.cctConversationError { margin: 8px 0 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-state-error-primary, #c53647); }
+.cctModalStatus { margin: 8px 0 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+/* Owned confirmation surface: DSH rc.4 documents ui-primitives as replaceable
+   internals that plugins must not import. These tokens keep the dialog native
+   in both schemes without depending on the primitive package's private API. */
+.cctModalBackdrop {
+  position: fixed; inset: 0; z-index: 2147482000;
+  display: flex; align-items: center; justify-content: center;
+  box-sizing: border-box; padding: 24px;
+  background: rgba(0, 0, 0, 0.46);
+  -webkit-app-region: no-drag;
+}
+.cctModal {
+  box-sizing: border-box; width: min(420px, 100%); max-height: calc(100vh - 48px); overflow: auto;
+  padding: 20px; border-radius: var(--dsw-radius-lg, 14px);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsw-elevation-prominent, 0 16px 48px rgba(0, 0, 0, 0.32));
+  outline: none;
+}
+.cctModalTitle { margin: 0 0 8px; color: var(--dsw-alias-label-primary); font-size: 16px; line-height: 24px; font-weight: 600; }
+.cctModalDescription { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.cctModalFooter { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.cctModalFooter .cctButton { min-width: 72px; }
 `;
 
 async function conversationTrashRequest(action, target = {}) {
@@ -29,10 +53,8 @@ async function conversationTrashRequest(action, target = {}) {
   return data.value;
 }
 
-function registerConversationManagement(ctx, t, requireModule) {
+function registerConversationManagement(ctx, t) {
   ctx.inject(['workspaces'], scope => {
-    const { Button, Modal } = requireModule('@deepseek-ai/dsh-client-ui-primitives');
-    if (Button === undefined || Modal === undefined) return;
     const listeners = new Set();
     let state = { request: null, revision: 0 };
     const subscribe = listener => {
@@ -55,11 +77,56 @@ function registerConversationManagement(ctx, t, requireModule) {
 
     function Confirm({ request }) {
       const inFlight = React.useRef(false);
+      const dialog = React.useRef(null);
+      const restoreFocus = React.useRef(null);
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState(null);
       const [result, setResult] = useState(null);
       const verb = request.action;
       const close = () => { if (!inFlight.current) show(null); };
+      useEffect(() => {
+        restoreFocus.current = typeof document !== 'undefined' ? document.activeElement : null;
+        const root = dialog.current;
+        const initial = root?.querySelector?.('[data-modal-autofocus]');
+        initial?.focus?.();
+        const onKeyDown = (event) => {
+          if (event.key === 'Escape') {
+            if (!inFlight.current) {
+              event.preventDefault();
+              event.stopPropagation();
+              show(null);
+            }
+            return;
+          }
+          if (event.key !== 'Tab' || root === null || root === undefined) return;
+          const focusable = Array.from(root.querySelectorAll?.(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ) ?? []).filter(element => !element.hidden);
+          if (focusable.length === 0) {
+            event.preventDefault();
+            root.focus?.();
+            return;
+          }
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          const active = document.activeElement;
+          if (event.shiftKey && (active === first || !root.contains?.(active))) {
+            event.preventDefault();
+            last.focus?.();
+          } else if (!event.shiftKey && (active === last || !root.contains?.(active))) {
+            event.preventDefault();
+            first.focus?.();
+          }
+        };
+        document.addEventListener('keydown', onKeyDown, true);
+        return () => {
+          document.removeEventListener('keydown', onKeyDown, true);
+          try { restoreFocus.current?.focus?.(); } catch { /* opener is gone */ }
+        };
+      }, []);
+      useEffect(() => {
+        if (result !== null) dialog.current?.querySelector?.('[data-modal-autofocus]')?.focus?.();
+      }, [result]);
       async function submit() {
         if (inFlight.current) return;
         inFlight.current = true;
@@ -78,21 +145,29 @@ function registerConversationManagement(ctx, t, requireModule) {
         } catch (cause) { setError(errorLabel(cause)); }
         finally { inFlight.current = false; setBusy(false); }
       }
-      return h(Modal, {
-        open: true, onClose: close, closeLabel: t('conversation.close'),
-        title: t(`conversation.action.${verb}`),
-        description: format(t(`conversation.confirm.${verb}`), { name: request.title }),
-        footer: h(React.Fragment, null,
-          h(Button, { variant: 'outline', disabled: busy, onClick: close, 'data-modal-autofocus': true },
-            t(result === null ? 'conversation.cancel' : 'conversation.close')),
-          result === null && h(Button, {
-            variant: 'outline', disabled: busy, onClick: submit,
-            className: verb === 'restore' ? undefined : 'cctButtonDanger',
-          }, t(`conversation.action.${verb}`))),
+      return h('div', {
+        className: 'cctModalBackdrop',
+        onMouseDown: (event) => { if (event.target === event.currentTarget) close(); },
       },
-      busy && h('p', { role: 'status' }, t('conversation.working')),
-      result !== null && h('p', { role: 'status' }, result),
-      error !== null && h('p', { role: 'alert', className: 'cctConversationError' }, error));
+      h('div', {
+        ref: dialog, className: 'cctModal', role: 'dialog', 'aria-modal': 'true',
+        'aria-labelledby': 'cctConfirmTitle', 'aria-describedby': 'cctConfirmDescription', tabIndex: -1,
+      },
+      h('h2', { id: 'cctConfirmTitle', className: 'cctModalTitle' }, t(`conversation.action.${verb}`)),
+      h('p', { id: 'cctConfirmDescription', className: 'cctModalDescription' },
+        format(t(`conversation.confirm.${verb}`), { name: request.title })),
+      busy && h('p', { role: 'status', className: 'cctModalStatus' }, t('conversation.working')),
+      result !== null && h('p', { role: 'status', className: 'cctModalStatus' }, result),
+      error !== null && h('p', { role: 'alert', className: 'cctConversationError' }, error),
+      h('div', { className: 'cctModalFooter' },
+        h('button', {
+          type: 'button', className: 'cctButton', disabled: busy, onClick: close,
+          'data-modal-autofocus': true,
+        }, t(result === null ? 'conversation.cancel' : 'conversation.close')),
+        result === null && h('button', {
+          type: 'button', disabled: busy, onClick: submit,
+          className: verb === 'restore' ? 'cctButton' : 'cctButton cctButtonDanger',
+        }, t(`conversation.action.${verb}`)))));
     }
 
     function Overlay() {

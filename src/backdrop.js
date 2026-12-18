@@ -47,6 +47,8 @@ export function isIdbMediaSource(source) {
 export const BACKDROP_LAYER_ID = 'dsh-custom-theme-backdrop';
 export const BACKDROP_ATTR = 'data-dsh-backdrop';
 export const GLASS_ATTR = 'data-dsh-glass';
+/** Set on the wallpaper layer while an opaque WebGL canvas covers the live CSS stack. */
+export const SHADER_ACTIVE_ATTR = 'data-dsh-shader-active';
 
 export const DEFAULT_BACKDROP = Object.freeze({
   enabled: false,
@@ -718,13 +720,21 @@ ${art ? '' : `  background-image: radial-gradient(circle at ${layer.from}, ${col
       : '';
 
   // A hard freeze under the OS preference, plus a switch the plugin itself can
-  // flip without touching the media query.
+  // flip without touching the media query. When WebGL is healthy its opaque
+  // canvas hides this CSS stack completely; leaving the transforms running
+  // underneath would make the compositor animate both wallpaper engines at
+  // once. Dropping will-change as well lets Chromium release the hidden
+  // backing layers until a context loss needs them again.
   const still = `
 @media (prefers-reduced-motion: reduce) {
   #${BACKDROP_LAYER_ID}-live > .dsh-live-layer { animation: none !important; }
 }
 @media (prefers-reduced-transparency: reduce) {
   #${BACKDROP_LAYER_ID}-live { opacity: 0.35; }
+}
+#${BACKDROP_LAYER_ID}[${SHADER_ACTIVE_ATTR}="true"] > #${BACKDROP_LAYER_ID}-live > .dsh-live-layer {
+  animation-play-state: paused !important;
+  will-change: auto;
 }
 `.trim();
 

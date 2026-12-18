@@ -1,6 +1,6 @@
 {
   "name": "dsh-custom-theme",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "All-in-one DeepSeek Harness appearance suite: tweakcn/VS Code/Base16 themes with 42 presets & WCAG 2.1 guard, IndexedDB image/video wallpapers, theme-synced WebGL shaders, Fresnel liquid glass, reasoning slider, and custom startup animations",
   "type": "module",
   "main": "index.js",
@@ -36,7 +36,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/core.test.mjs && node --test tests/backdrop.test.mjs tests/conversation-trash.test.mjs && node scripts/format-matrix.mjs && node scripts/adversarial-probe.mjs && node scripts/generator-parity.mjs && node scripts/import-placeholder.mjs && node scripts/audit-findings.mjs && node scripts/preset-sweep.mjs",
+    "test": "node --test tests/core.test.mjs && node --test tests/backdrop.test.mjs tests/conversation-trash.test.mjs tests/perf.test.mjs tests/compat.test.mjs && node scripts/format-matrix.mjs && node scripts/adversarial-probe.mjs && node scripts/generator-parity.mjs && node scripts/import-placeholder.mjs && node scripts/audit-findings.mjs && node scripts/preset-sweep.mjs",
     "check": "node scripts/build.mjs && node --check client.js && npm test"
   },
   "keywords": [
@@ -64,7 +64,7 @@
   "license": "MIT",
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": "^0.2.2-rc.5 || ^0.3.0-rc.1"
+    "dsh": "^0.3.0-rc.4"
   },
   "dsh": {
     "bundle": {
@@ -77,7 +77,6 @@
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-model-selection",
         "@deepseek-ai/dsh-api-workspace-controller",
-        "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-client-locale"
       ]
     }

@@ -3,6 +3,77 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.3.0] - 2026-12-18
+
+### Compatibility — DSH 0.3.0-rc.4
+
+- **Reasoning slider moved to the documented rc.4 model-menu contract.**
+  `conversation.input.model.options` now contributes one compact
+  `button[role="menuitem"]` summary with `data-model-menu-pane`; activating it
+  opens the starfield slider in the keyed
+  `conversation.input.model.pane` slot (`custom-theme-reasoning`). The slider
+  auto-focuses, keeps Escape/Shift+Tab return-to-root behaviour, and stays
+  pending/failure-synchronised through the shared session `ModelDirectory`.
+  It no longer embeds a non-menu `<input type="range">` inside the host's
+  `role="menu"` or depends on the private `sessions.subagentAddress` helper, so
+  local continuable subagents can use it too.
+- **No direct import of replaceable UI primitives.** Conversation confirmation
+  now uses the plugin's own token-styled dialog and buttons with dialog/alert
+  semantics, initial focus, Tab containment, Escape dismissal and opener focus
+  restoration. The runtime `require('@deepseek-ai/dsh-client-ui-primitives')`
+  and its `dsh.client.inject` ordering entry were removed.
+- **Reasoning choices mirror the rc.4 DeepSeek policy.** `off` is hidden on
+  `deepseek-account` / `deepseek-official` routes unless the adapter made it
+  that model's default. Third-party routes and arbitrary adapter-defined level
+  ids/names remain untouched.
+- **Compatibility range now names the tested runtime.** `engines.dsh` is
+  `^0.3.0-rc.4`; the unverified legacy `^0.2.2-rc.5` claim was dropped. Live
+  `Theme.listTokens` returned 194 registered tokens; all seven registered names
+  new to the older fixture (`bg-elevated`, `bg-l1/l2`, `bg-layer-4`,
+  `label-error`, `label-quaternary`, `separator-primary`) were already emitted.
+- **Verified official docs:** the installed rc.4 upgrade-guide index only lists
+  rc.1/rc.2 items (CUA, Chat tools, agent/session internals); none renames a
+  surface this theme uses. The rc.1 release notes and current plugin-development
+  guidance prompted the primitives decoupling, and the rc.4 model-selection
+  README/source prompted the menu-to-pane migration. Host services
+  `connection`, `workspaceRegistry`, `sessionPersistence`, `sessions` and the
+  live slots used by the plugin were all present at runtime.
+
+### Improved
+
+- **GPU wallpaper fill is now bounded in pixels, not just DPR.** `renderSizeFor`
+  applies a 4,000,000-pixel ceiling after the DPR cap, preserving aspect ratio.
+  A 4K canvas at DPR 1.5 drops from 5760×3240 (18.7M pixels) to 2666×1500
+  (4.0M), while 1080p@1.5 is only mildly reduced to 2666×1500. The canvas still
+  stretches over the full viewport behind the scrim.
+- **Only one wallpaper engine animates while WebGL is healthy.** The opaque GPU
+  canvas marks its host active, pausing the hidden CSS fallback layers and
+  releasing their `will-change`; context loss, frame errors, switching scenes or
+  teardown removes the marker so the fallback resumes. The shader loop also
+  stops polling while hidden, reduced-motion or context-lost and now genuinely
+  re-arms on visibility/preference restoration or `webglcontextrestored`.
+- **No per-frame `matchMedia()` allocation.** The shader caches one reduced-motion
+  `MediaQueryList` and follows its change event instead of creating a new query
+  on every display frame.
+- **Reasoning slider drag is frame-coalesced.** High-polling-rate pointer moves
+  keep only the newest sample per `requestAnimationFrame`, measure the track
+  once per gesture instead of per event, and cancel pending work on pointer
+  cancel/lost capture/unmount. The final pointer position still commits on
+  release. At the top effort level the 27 infinite decorative animations stay
+  frozen while the control is at rest and run only while hovered, focused or
+  dragged, keeping the animated appearance during interaction without idle
+  raster/compositor work.
+
+### Tests
+
+- Added `tests/perf.test.mjs` with pixel-budget, CSS fallback pause/restore,
+  reduced-motion wake-up, 1000-move drag coalescing, final-level commit and
+  cancellation/unmount coverage, plus `scripts/perf-probe.mjs` for repeatable
+  host-side before/after counts.
+- Added `tests/compat.test.mjs` and component-level checks for the rc.4
+  `menuitem` → keyed-pane flow, removal of private primitive imports, manifest
+  targeting and the DeepSeek `off` policy.
+
 ## [2.2.0] - 2026-12-14
 
 ### Improved

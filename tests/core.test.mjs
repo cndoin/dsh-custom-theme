@@ -93,6 +93,27 @@ test('reasoning color follows the model order and sparkles only at the confirmed
   assert.equal(reasoningAppearance(getView('removed'), null, false).hasPosition, false);
 });
 
+test('reasoning levels follow rc.4: hide off on DeepSeek routes unless default, keep custom levels', () => {
+  const levels = [
+    { id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'turbo-custom', name: 'Turbo' },
+  ];
+  const viewFor = (provider, defaultEffort, selected = defaultEffort) => reasoningView({
+    current: { provider, model: 'm', reasoningEffort: selected },
+    groups: [{ id: provider, models: [{ id: 'm', reasoning: { efforts: levels, defaultEffort } }] }],
+    routable: true, pending: null,
+  }, key => key);
+  for (const provider of ['deepseek-account', 'deepseek-official']) {
+    assert.deepEqual(viewFor(provider, 'low').choices.map(choice => choice.id), ['low', 'turbo-custom'],
+      `${provider}: off is hidden when it is not the adapter default`);
+    assert.deepEqual(viewFor(provider, 'off').choices.map(choice => choice.id), ['off', 'low', 'turbo-custom'],
+      `${provider}: an explicit off default remains available`);
+  }
+  assert.deepEqual(viewFor('third-party', 'low').choices.map(choice => choice.id), ['off', 'low', 'turbo-custom'],
+    'third-party routes keep every advertised level');
+  assert.equal(viewFor('third-party', 'low').choices.at(-1).label, 'Turbo',
+    'custom ids and names pass through without a hard-coded vocabulary');
+});
+
 // ---------------------------------------------------------------------------
 // Parsing
 // ---------------------------------------------------------------------------

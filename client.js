@@ -3376,6 +3376,8 @@ function isIdbMediaSource(source) {
 const BACKDROP_LAYER_ID = 'dsh-custom-theme-backdrop';
 const BACKDROP_ATTR = 'data-dsh-backdrop';
 const GLASS_ATTR = 'data-dsh-glass';
+/** Set on the wallpaper layer while an opaque WebGL canvas covers the live CSS stack. */
+const SHADER_ACTIVE_ATTR = 'data-dsh-shader-active';
 
 const DEFAULT_BACKDROP = Object.freeze({
   enabled: false,
@@ -4047,13 +4049,21 @@ ${art ? '' : `  background-image: radial-gradient(circle at ${layer.from}, ${col
       : '';
 
   // A hard freeze under the OS preference, plus a switch the plugin itself can
-  // flip without touching the media query.
+  // flip without touching the media query. When WebGL is healthy its opaque
+  // canvas hides this CSS stack completely; leaving the transforms running
+  // underneath would make the compositor animate both wallpaper engines at
+  // once. Dropping will-change as well lets Chromium release the hidden
+  // backing layers until a context loss needs them again.
   const still = `
 @media (prefers-reduced-motion: reduce) {
   #${BACKDROP_LAYER_ID}-live > .dsh-live-layer { animation: none !important; }
 }
 @media (prefers-reduced-transparency: reduce) {
   #${BACKDROP_LAYER_ID}-live { opacity: 0.35; }
+}
+#${BACKDROP_LAYER_ID}[${SHADER_ACTIVE_ATTR}="true"] > #${BACKDROP_LAYER_ID}-live > .dsh-live-layer {
+  animation-play-state: paused !important;
+  will-change: auto;
 }
 `.trim();
 
@@ -4726,11 +4736,24 @@ function shaderSourceFor(id) {
 }
 
 /**
- * Render size for the canvas, capped so a 4K display does not shade 8M pixels.
+ * Absolute ceiling for one wallpaper canvas, independent of display size/DPR.
+ *
+ * A DPR cap alone still grows the fragment count with the window: a 4K window
+ * at the 1.5 ceiling asked for 18.7M pixels, and the heaviest scenes evaluate
+ * 12 noise fields per pixel. Four million pixels is above 1080p @1.5
+ * (4.67M is reduced only slightly), keeps 1440p and 4K in the same bounded
+ * fill-rate class, and still looks smooth behind the scrim and blur.
+ */
+const MAX_SHADER_PIXELS = 4_000_000;
+
+/**
+ * Render size for the canvas, capped by DPR and then by total pixel area.
  *
  * The wallpaper sits behind a scrim and is usually blurred, so it does not need
  * full devicePixelRatio. 1.5 is the point where a soft gradient stops showing
  * resampling artefacts; 2.0 doubles the fragment count for no visible gain.
+ * The second, absolute cap stops large/retina windows from multiplying that
+ * allowance into tens of millions of shaded pixels per frame.
  *
  * @param cssWidth - layout width in CSS pixels.
  * @param cssHeight - layout height in CSS pixels.
@@ -4744,7 +4767,17 @@ function renderSizeFor(cssWidth, cssHeight, dpr, maxDpr = 1.5) {
     Number.isFinite(maxDpr) && maxDpr > 0 ? maxDpr : 1.5,
   );
   const px = (value) => Math.max(1, Math.round((Number.isFinite(value) ? value : 1) * ratio));
-  return { width: px(cssWidth), height: px(cssHeight) };
+  const width = px(cssWidth);
+  const height = px(cssHeight);
+  const pixels = width * height;
+  if (!Number.isFinite(pixels) || pixels <= MAX_SHADER_PIXELS) return { width, height };
+  // Preserve the aspect ratio and round down, so the product can never exceed
+  // the budget by a rounding pixel.
+  const scale = Math.sqrt(MAX_SHADER_PIXELS / pixels);
+  return {
+    width: Math.max(1, Math.floor(width * scale)),
+    height: Math.max(1, Math.floor(height * scale)),
+  };
 }
 
 /**
@@ -5423,6 +5456,36 @@ const REASONING_CSS = `
   inherits: false;
   initial-value: 0deg;
 }
+/* Root model-menu entry: a regular role=menuitem row owned by the host menu.
+   rc.4 reaches only button[role=menuitem|menuitemradio|switch] with arrow keys
+   and Tab; the rich slider lives in the matching model-menu detail pane. */
+.cctEffortOption {
+  box-sizing: border-box;
+  display: flex; align-items: center; gap: 6px;
+  width: 100%; min-width: 100%; height: 34px; padding: 0 8px;
+  border: 0; border-radius: var(--dsw-radius-md, 8px);
+  background: transparent; color: var(--dsw-alias-label-primary, CanvasText);
+  font: inherit; font-size: 13px; font-weight: 400; line-height: 20px;
+  text-align: start; cursor: pointer; outline: none;
+}
+.cctEffortOption:disabled { opacity: 0.5; cursor: default; }
+.cctEffortOption:focus-visible { background: var(--dsw-alias-interactive-bg-hover, transparent); }
+@media (hover: hover) {
+  .cctEffortOption:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover, transparent); }
+}
+.cctEffortOptionGlyph {
+  flex: 0 0 auto; width: 14px; height: 14px; display: block;
+  color: var(--dsw-alias-label-secondary, currentColor);
+}
+.cctEffortOptionLabel { flex: 0 0 auto; white-space: nowrap; }
+.cctEffortOptionValue {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; text-align: right; color: var(--dsw-alias-label-tertiary, currentColor);
+}
+.cctEffortOptionChevron {
+  flex: 0 0 auto; width: 12px; height: 12px; display: block;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+}
 .cctEffort {
   --effort-cyan: #38bdf8;
   --effort-blue: #4d93f8;
@@ -5438,7 +5501,7 @@ const REASONING_CSS = `
   position: relative;
   isolation: isolate;
   overflow: visible;
-  margin: 6px 4px 6px;
+  margin: 0;
   padding: 10px 12px 5px;
   border-radius: 15px;
   color: var(--effort-ink);
@@ -5540,7 +5603,7 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
   width: 100%; padding: 0 1px 2px; border: 0; background: transparent;
   text-align: start; color: inherit; font: inherit; font-size: 13px; font-weight: 500;
   letter-spacing: -0.01em;
-  cursor: pointer;
+  cursor: default;
 }
 .cctEffortTitleGroup {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0;
@@ -5560,7 +5623,6 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
   color: var(--effort-nebula);
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--effort-nebula) 70%, transparent));
 }
-.cctEffortHeader:focus-visible,
 .cctEffortRail:has(.cctEffortRange:focus-visible):not(:has(.cctEffortThumb)) {
   outline: 2px solid var(--effort-text-blue); outline-offset: 2px; border-radius: 6px;
 }
@@ -5833,7 +5895,7 @@ body[data-ds-dark-theme] .cctEffortTrack {
 .cctEffortRange::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; }
 .cctEffortRange::-moz-range-thumb { width: 28px; height: 28px; border: 0; background: transparent; }
 .cctEffort[data-dragging="true"] .cctEffortRange { cursor: grabbing; }
-.cctEffortRange[aria-disabled="true"], .cctEffortHeader:disabled { cursor: default; }
+.cctEffortRange[aria-disabled="true"] { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .cctEffort, .cctEffort::before, .cctEffortFill, .cctEffortThumb,
   .cctEffortThumb::after, .cctEffortValue, .cctEffortValueDot,
@@ -5842,10 +5904,20 @@ body[data-ds-dark-theme] .cctEffortTrack {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cctEffort[data-max="true"]::after { animation: cctEffortPrismSpin 5400ms linear infinite; }
-  .cctEffort[data-max="true"] .cctEffortValueDot { animation: cctEffortPulseDot 1800ms ease-in-out infinite; }
-  .cctEffortSweep { animation: cctEffortNebula 2100ms cubic-bezier(0.4, 0, 0.2, 1) infinite; opacity: 1; }
-  .cctEffortSpark { animation: cctEffortStarDrift linear infinite; }
+  /* The flagship top level is a resting control, not a video: keep its aura
+     visible but freeze the 27 continuous animations until the user actually
+     hovers, focuses or drags it. This removes idle compositor/raster work
+     without changing the animated appearance during interaction. */
+  .cctEffort[data-max="true"]::after { animation: cctEffortPrismSpin 5400ms linear infinite; animation-play-state: paused; }
+  .cctEffort[data-max="true"] .cctEffortValueDot { animation: cctEffortPulseDot 1800ms ease-in-out infinite; animation-play-state: paused; }
+  .cctEffortSweep { animation: cctEffortNebula 2100ms cubic-bezier(0.4, 0, 0.2, 1) infinite; opacity: 1; animation-play-state: paused; }
+  .cctEffortSpark { animation: cctEffortStarDrift linear infinite; animation-play-state: paused; }
+  .cctEffort[data-max="true"]:is(:hover, :focus-within, [data-dragging="true"])::after,
+  .cctEffort[data-max="true"]:is(:hover, :focus-within, [data-dragging="true"]) .cctEffortValueDot,
+  .cctEffort[data-max="true"]:is(:hover, :focus-within, [data-dragging="true"]) .cctEffortSweep,
+  .cctEffort[data-max="true"]:is(:hover, :focus-within, [data-dragging="true"]) .cctEffortSpark {
+    animation-play-state: running;
+  }
   @keyframes cctEffortPrismSpin {
     from { --effort-angle: 0deg; }
     to { --effort-angle: 360deg; }
@@ -5910,9 +5982,18 @@ function reasoningView(state, t) {
     ?.models.find(entry => entry.id === current.model);
   const reasoning = model?.reasoning;
   if (!reasoning?.efforts.length) return null;
+  // DSH 0.3.0-rc.1+ hides "off" for DeepSeek's own routes unless the adapter
+  // made it that model's default: disabling thinking on those routes gives poor
+  // results. Match the native model menu so this slider never offers a level
+  // the host intentionally removed. Other providers and custom levels pass
+  // through unchanged.
+  const hideOff = current.provider === 'deepseek-account' || current.provider === 'deepseek-official';
+  const offered = hideOff
+    ? reasoning.efforts.filter(effort => effort.id !== 'off' || effort.id === reasoning.defaultEffort)
+    : reasoning.efforts;
   // DSH's adapter contract orders the explicit levels from least to greatest.
-  const lastLevel = reasoning.efforts.length - 1;
-  const choices = reasoning.efforts.map((effort, level) => ({
+  const lastLevel = offered.length - 1;
+  const choices = offered.map((effort, level) => ({
     id: effort.id, label: effort.name, depth: lastLevel === 0 ? 1 : level / lastLevel,
   }));
   if (reasoning.defaultEffort === undefined) {
@@ -5938,9 +6019,99 @@ function reasoningAppearance({ choices, selected, pendingIndex }, preview, locke
   return { position, index, hasPosition, depth, animate };
 }
 
+/**
+ * Latest-wins batching for high-frequency pointer samples.
+ *
+ * A 1000 Hz mouse can deliver many pointermove events between two displayed
+ * frames, but only the newest position can be seen. Keep one scheduled frame,
+ * remember the latest value, and hand that single value to its sink. If the
+ * environment has no scheduler, apply immediately (same result, no batching).
+ *
+ * @param schedule - rAF-like `(callback) => id`, or null.
+ * @param cancel - cancelAnimationFrame-like `(id) => void`, or null.
+ * @returns `{ push(value, sink), cancel() }`.
+ */
+function createLatestFrameBatcher(schedule, cancel) {
+  let frame = null;
+  let latest;
+  let sink = null;
+
+  const run = () => {
+    frame = null;
+    if (sink === null) return;
+    const value = latest;
+    const apply = sink;
+    latest = undefined;
+    sink = null;
+    apply(value);
+  };
+
+  return {
+    push(value, apply) {
+      latest = value;
+      sink = apply;
+      if (frame !== null) return;
+      if (typeof schedule !== 'function') { run(); return; }
+      frame = schedule(run);
+    },
+    cancel() {
+      if (frame !== null && typeof cancel === 'function') cancel(frame);
+      frame = null;
+      latest = undefined;
+      sink = null;
+    },
+  };
+}
+
+const REASONING_PANE_KEY = 'custom-theme-reasoning';
+
+/**
+ * Compact root-menu row. The host menu's arrow/Tab navigation intentionally
+ * visits only button[role=menuitem|menuitemradio|switch]; the interactive
+ * slider is opened in the matching detail pane instead of being embedded as a
+ * non-menu input inside role=menu.
+ */
+function ReasoningOption({ openPane, locked, directory, t }) {
+  const { store } = directory;
+  const state = React.useSyncExternalStore(
+    listener => store.subscribe(listener),
+    () => store.getSnapshot(),
+  );
+  const view = reasoningView(state, t);
+  if (view === null) return null;
+  const { choices, selected, pendingIndex } = view;
+  const visibleIndex = pendingIndex >= 0 ? pendingIndex : selected;
+  const label = visibleIndex >= 0 ? choices[visibleIndex].label : view.current.reasoningEffort;
+  const title = t('reasoning.label');
+  return h('button', {
+    type: 'button', role: 'menuitem', className: 'cctEffortOption',
+    'data-model-menu-pane': REASONING_PANE_KEY,
+    'aria-label': `${title}: ${label}`,
+    disabled: locked === true || state.pending != null || typeof openPane !== 'function',
+    onClick: () => { openPane({ key: REASONING_PANE_KEY, title }); },
+  },
+  h('svg', {
+    className: 'cctEffortOptionGlyph', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
+  }, h('path', {
+    d: 'M8 1.5L9.55 6.45L14.5 8L9.55 9.55L8 14.5L6.45 9.55L1.5 8L6.45 6.45L8 1.5Z',
+    fill: 'currentColor',
+  })),
+  h('span', { className: 'cctEffortOptionLabel' }, title),
+  h('span', { className: 'cctEffortOptionValue', title: label }, label),
+  h('svg', {
+    className: 'cctEffortOptionChevron', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
+  }, h('path', {
+    d: 'M6 3.5L10.5 8L6 12.5', stroke: 'currentColor', 'stroke-width': '1.5',
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+  })));
+}
+
 function ReasoningControl({ directory, locked, reportFailure, t }) {
   const { store } = directory;
-  const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const state = React.useSyncExternalStore(
+    listener => store.subscribe(listener),
+    () => store.getSnapshot(),
+  );
   const view = reasoningView(state, t);
   if (view === null) return null;
   return h(ReasoningRange, { key: view.key, view, directory, locked: locked || state.pending != null, reportFailure, t });
@@ -5951,6 +6122,14 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
   const gesture = React.useRef(null);
   const range = React.useRef(null);
   const saving = React.useRef(false);
+  const previewFrame = React.useRef(null);
+  if (previewFrame.current === null) {
+    previewFrame.current = createLatestFrameBatcher(
+      typeof requestAnimationFrame === 'function' ? callback => requestAnimationFrame(callback) : null,
+      typeof cancelAnimationFrame === 'function' ? id => cancelAnimationFrame(id) : null,
+    );
+  }
+  React.useEffect(() => () => previewFrame.current?.cancel(), []);
   const { choices, selected } = view;
   const max = choices.length - 1;
   const { position, index, hasPosition, depth, animate } = reasoningAppearance(view, preview, locked);
@@ -5979,14 +6158,14 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
     }
   }
 
-  function pointerPosition(event) {
-    const rect = event.currentTarget.getBoundingClientRect();
+  function pointerPosition(clientX, rect) {
     const inset = EFFORT_TRACK_INSET + 4;
-    return Math.min(1, Math.max(0, (event.clientX - rect.left - inset) / Math.max(1, rect.width - 2 * inset)));
+    return Math.min(1, Math.max(0, (clientX - rect.left - inset) / Math.max(1, rect.width - 2 * inset)));
   }
 
   function cancelGesture() {
     gesture.current = null;
+    previewFrame.current?.cancel();
     setPreview(null);
   }
 
@@ -5995,10 +6174,7 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
     'data-colored': colored,
     style: { '--effort-depth': `${depth * 100}%`, '--effort-pos': position },
   },
-    h('button', {
-      type: 'button', role: 'menuitem', className: 'cctEffortHeader', disabled: locked,
-      onClick: () => range.current?.focus(),
-    },
+    h('div', { className: 'cctEffortHeader' },
     h('span', { className: 'cctEffortTitleGroup' },
       h('svg', {
         className: 'cctEffortGlyph', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
@@ -6033,7 +6209,7 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
       hasPosition && h('span', { className: 'cctEffortThumb' })),
       h('input', {
         ref: range, className: 'cctEffortRange', type: 'range', min: 0, max, step: 1, value: index,
-        'aria-label': t('reasoning.label'), 'aria-valuetext': label, 'aria-disabled': locked,
+        'aria-label': t('reasoning.label'), 'aria-valuetext': label, 'aria-disabled': locked, autoFocus: true,
         onKeyDown: event => {
           if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
             event.stopPropagation();
@@ -6050,17 +6226,28 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
           event.preventDefault();
           event.currentTarget.focus({ preventScroll: true });
           event.currentTarget.setPointerCapture(event.pointerId);
-          gesture.current = { pointerId: event.pointerId, selected };
-          setPreview(pointerPosition(event));
+          // Measure once per gesture: layout does not change while the pointer
+          // is captured, and every move can reuse the same track rectangle.
+          const rect = event.currentTarget.getBoundingClientRect();
+          gesture.current = { pointerId: event.pointerId, selected, rect };
+          setPreview(pointerPosition(event.clientX, rect));
         },
         onPointerMove: event => {
-          if (gesture.current?.pointerId === event.pointerId) setPreview(pointerPosition(event));
+          const active = gesture.current;
+          if (active?.pointerId !== event.pointerId) return;
+          // Coalesce the flood of high-polling-rate move events into at most
+          // one React render per animation frame; the final sample wins.
+          previewFrame.current?.push(event.clientX, clientX => {
+            if (gesture.current === active) setPreview(pointerPosition(clientX, active.rect));
+          });
         },
         onPointerUp: event => {
-          if (gesture.current?.pointerId !== event.pointerId) return;
-          const startedAt = gesture.current.selected;
+          const active = gesture.current;
+          if (active?.pointerId !== event.pointerId) return;
+          const startedAt = active.selected;
+          const nextIndex = Math.round(pointerPosition(event.clientX, active.rect) * max);
           cancelGesture();
-          void commit(Math.round(pointerPosition(event) * max), startedAt);
+          void commit(nextIndex, startedAt);
         },
         onPointerCancel: event => {
           if (gesture.current?.pointerId === event.pointerId) cancelGesture();
@@ -6074,20 +6261,37 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
 
 function registerReasoningSlider(ctx, t, controller) {
   const getEnabled = () => controller.get().reasoningSlider;
-  ctx.inject(['modelDirectories', 'sessions'], scope => {
-    scope.slots.inject('conversation.input.model.options', function* () {
-      yield scope.slots.register({
+  ctx.inject(['modelDirectories'], scope => {
+    // rc.4 model menu: one standard menuitem in the root menu opens the rich
+    // slider in the keyed detail pane. Both entries share the same session
+    // ModelDirectory, so pending/failed state stays in sync with native rows.
+    scope.slots.inject('conversation.input.model.options', () => (
+      scope.slots.register({
         name: 'conversation.input.model.options',
         id: 'custom-theme-reasoning',
         inject: sessionId => ({ sessionId }),
-      }, function ReasoningSlot({ sessionId, ...props }) {
+      }, function ReasoningOptionSlot({ sessionId, openPane, locked }) {
         const enabled = React.useSyncExternalStore(controller.subscribe, getEnabled);
-        if (!enabled || sessionId === undefined || scope.sessions.subagentAddress(sessionId) !== undefined) return null;
-        return h(ReasoningControl, {
-          ...props, key: sessionId, t, directory: scope.modelDirectories.directoryFor(sessionId),
+        if (!enabled || sessionId === undefined) return null;
+        return h(ReasoningOption, {
+          key: sessionId, openPane, locked, t, directory: scope.modelDirectories.directoryFor(sessionId),
         });
-      });
-    });
+      })
+    ));
+    scope.slots.inject('conversation.input.model.pane', () => (
+      scope.slots.register({
+        name: 'conversation.input.model.pane',
+        key: REASONING_PANE_KEY,
+        inject: sessionId => ({ sessionId }),
+      }, function ReasoningPaneSlot({ sessionId, locked, reportFailure }) {
+        const enabled = React.useSyncExternalStore(controller.subscribe, getEnabled);
+        if (!enabled || sessionId === undefined) return null;
+        return h(ReasoningControl, {
+          key: sessionId, locked: locked === true, reportFailure, t,
+          directory: scope.modelDirectories.directoryFor(sessionId),
+        });
+      })
+    ));
   });
 }
     const CONVERSATION_MANAGEMENT_CSS = `
@@ -6105,7 +6309,31 @@ function registerReasoningSlider(ctx, t, controller) {
 .cctConversationMenuAction:hover, .cctConversationMenuAction:focus-visible {
   background: var(--dsw-alias-interactive-bg-hover);
 }
-.cctConversationError { color: var(--dsw-alias-state-error-primary, #c53647); }
+.cctConversationError { margin: 8px 0 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-state-error-primary, #c53647); }
+.cctModalStatus { margin: 8px 0 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+/* Owned confirmation surface: DSH rc.4 documents ui-primitives as replaceable
+   internals that plugins must not import. These tokens keep the dialog native
+   in both schemes without depending on the primitive package's private API. */
+.cctModalBackdrop {
+  position: fixed; inset: 0; z-index: 2147482000;
+  display: flex; align-items: center; justify-content: center;
+  box-sizing: border-box; padding: 24px;
+  background: rgba(0, 0, 0, 0.46);
+  -webkit-app-region: no-drag;
+}
+.cctModal {
+  box-sizing: border-box; width: min(420px, 100%); max-height: calc(100vh - 48px); overflow: auto;
+  padding: 20px; border-radius: var(--dsw-radius-lg, 14px);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsw-elevation-prominent, 0 16px 48px rgba(0, 0, 0, 0.32));
+  outline: none;
+}
+.cctModalTitle { margin: 0 0 8px; color: var(--dsw-alias-label-primary); font-size: 16px; line-height: 24px; font-weight: 600; }
+.cctModalDescription { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.cctModalFooter { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.cctModalFooter .cctButton { min-width: 72px; }
 `;
 
 async function conversationTrashRequest(action, target = {}) {
@@ -6121,10 +6349,8 @@ async function conversationTrashRequest(action, target = {}) {
   return data.value;
 }
 
-function registerConversationManagement(ctx, t, requireModule) {
+function registerConversationManagement(ctx, t) {
   ctx.inject(['workspaces'], scope => {
-    const { Button, Modal } = requireModule('@deepseek-ai/dsh-client-ui-primitives');
-    if (Button === undefined || Modal === undefined) return;
     const listeners = new Set();
     let state = { request: null, revision: 0 };
     const subscribe = listener => {
@@ -6147,11 +6373,56 @@ function registerConversationManagement(ctx, t, requireModule) {
 
     function Confirm({ request }) {
       const inFlight = React.useRef(false);
+      const dialog = React.useRef(null);
+      const restoreFocus = React.useRef(null);
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState(null);
       const [result, setResult] = useState(null);
       const verb = request.action;
       const close = () => { if (!inFlight.current) show(null); };
+      useEffect(() => {
+        restoreFocus.current = typeof document !== 'undefined' ? document.activeElement : null;
+        const root = dialog.current;
+        const initial = root?.querySelector?.('[data-modal-autofocus]');
+        initial?.focus?.();
+        const onKeyDown = (event) => {
+          if (event.key === 'Escape') {
+            if (!inFlight.current) {
+              event.preventDefault();
+              event.stopPropagation();
+              show(null);
+            }
+            return;
+          }
+          if (event.key !== 'Tab' || root === null || root === undefined) return;
+          const focusable = Array.from(root.querySelectorAll?.(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ) ?? []).filter(element => !element.hidden);
+          if (focusable.length === 0) {
+            event.preventDefault();
+            root.focus?.();
+            return;
+          }
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          const active = document.activeElement;
+          if (event.shiftKey && (active === first || !root.contains?.(active))) {
+            event.preventDefault();
+            last.focus?.();
+          } else if (!event.shiftKey && (active === last || !root.contains?.(active))) {
+            event.preventDefault();
+            first.focus?.();
+          }
+        };
+        document.addEventListener('keydown', onKeyDown, true);
+        return () => {
+          document.removeEventListener('keydown', onKeyDown, true);
+          try { restoreFocus.current?.focus?.(); } catch { /* opener is gone */ }
+        };
+      }, []);
+      useEffect(() => {
+        if (result !== null) dialog.current?.querySelector?.('[data-modal-autofocus]')?.focus?.();
+      }, [result]);
       async function submit() {
         if (inFlight.current) return;
         inFlight.current = true;
@@ -6170,21 +6441,29 @@ function registerConversationManagement(ctx, t, requireModule) {
         } catch (cause) { setError(errorLabel(cause)); }
         finally { inFlight.current = false; setBusy(false); }
       }
-      return h(Modal, {
-        open: true, onClose: close, closeLabel: t('conversation.close'),
-        title: t(`conversation.action.${verb}`),
-        description: format(t(`conversation.confirm.${verb}`), { name: request.title }),
-        footer: h(React.Fragment, null,
-          h(Button, { variant: 'outline', disabled: busy, onClick: close, 'data-modal-autofocus': true },
-            t(result === null ? 'conversation.cancel' : 'conversation.close')),
-          result === null && h(Button, {
-            variant: 'outline', disabled: busy, onClick: submit,
-            className: verb === 'restore' ? undefined : 'cctButtonDanger',
-          }, t(`conversation.action.${verb}`))),
+      return h('div', {
+        className: 'cctModalBackdrop',
+        onMouseDown: (event) => { if (event.target === event.currentTarget) close(); },
       },
-      busy && h('p', { role: 'status' }, t('conversation.working')),
-      result !== null && h('p', { role: 'status' }, result),
-      error !== null && h('p', { role: 'alert', className: 'cctConversationError' }, error));
+      h('div', {
+        ref: dialog, className: 'cctModal', role: 'dialog', 'aria-modal': 'true',
+        'aria-labelledby': 'cctConfirmTitle', 'aria-describedby': 'cctConfirmDescription', tabIndex: -1,
+      },
+      h('h2', { id: 'cctConfirmTitle', className: 'cctModalTitle' }, t(`conversation.action.${verb}`)),
+      h('p', { id: 'cctConfirmDescription', className: 'cctModalDescription' },
+        format(t(`conversation.confirm.${verb}`), { name: request.title })),
+      busy && h('p', { role: 'status', className: 'cctModalStatus' }, t('conversation.working')),
+      result !== null && h('p', { role: 'status', className: 'cctModalStatus' }, result),
+      error !== null && h('p', { role: 'alert', className: 'cctConversationError' }, error),
+      h('div', { className: 'cctModalFooter' },
+        h('button', {
+          type: 'button', className: 'cctButton', disabled: busy, onClick: close,
+          'data-modal-autofocus': true,
+        }, t(result === null ? 'conversation.cancel' : 'conversation.close')),
+        result === null && h('button', {
+          type: 'button', disabled: busy, onClick: submit,
+          className: verb === 'restore' ? 'cctButton' : 'cctButton cctButtonDanger',
+        }, t(`conversation.action.${verb}`)))));
     }
 
     function Overlay() {
@@ -6539,7 +6818,7 @@ const DICTIONARIES = {
     'conversation.error.failed': '操作没有完成，请刷新后重试。',
     'reasoning.label': '思考程度',
     'reasoning.enable': '启用思考程度滑条',
-    'reasoning.hint': '在模型菜单中显示星云滑条。关闭后可继续用原生推理等级菜单调档。',
+    'reasoning.hint': '在模型菜单中显示思考程度入口，点开后用星云滑条调档。关闭后可继续用原生推理等级菜单。',
     'reasoning.default': '随供应商',
     'reasoning.error': '思考程度未能应用，请再试一次。',
     'intro.title': '从 tweakcn 导入主题',
@@ -6789,7 +7068,7 @@ const DICTIONARIES = {
     'conversation.error.failed': 'The operation did not complete. Refresh and try again.',
     'reasoning.label': 'Reasoning effort',
     'reasoning.enable': 'Enable reasoning effort slider',
-    'reasoning.hint': 'Show the starfield slider in the model menu. Turn it off to use the built-in effort menu.',
+    'reasoning.hint': 'Show a reasoning row in the model menu that opens the starfield slider. Turn it off to use the built-in effort menu.',
     'reasoning.default': 'Provider default',
     'reasoning.error': 'Could not apply the reasoning effort. Try again.',
     'intro.title': 'Import a theme from tweakcn',
@@ -8152,6 +8431,15 @@ const DICTIONARIES = {
           : 'node';
         return { lowPower, maxShaderDpr: lowPower ? 1.0 : 1.5, platform };
       })();
+      // Query the media list once and follow its change event. Calling
+      // window.matchMedia() from every animation frame creates a fresh
+      // MediaQueryList at display refresh even though the preference rarely
+      // changes.
+      const reducedMotionQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+      let reducedMotion = reducedMotionQuery?.matches === true;
+      let detachReducedMotion = () => {};
+      let detachShaderVisibility = () => {};
       let stopMotion = null;
 
       const applyMotion = () => {
@@ -8237,10 +8525,16 @@ const DICTIONARIES = {
         return bd;
       };
 
-      /** True when the OS asks for reduced motion right now. */
-      const wantsReducedMotion = () => typeof window !== 'undefined'
-        && typeof window.matchMedia === 'function'
-        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      /** Cached OS reduced-motion preference, kept current by its change event. */
+      const wantsReducedMotion = () => reducedMotion;
+
+      /** Mark the CSS fallback as covered (or uncovered) by the live GL canvas. */
+      const setShaderActive = (active, canvas = shaderCanvas) => {
+        const host = canvas?.parentElement;
+        if (host === null || host === undefined) return;
+        if (active) host.setAttribute(SHADER_ACTIVE_ATTR, 'true');
+        else host.removeAttribute(SHADER_ACTIVE_ATTR);
+      };
 
       /** Stop the loop and release the GL context. Safe to call repeatedly. */
       const stopShader = () => {
@@ -8250,6 +8544,7 @@ const DICTIONARIES = {
         shaderFrame = 0;
         shaderLast = Number.NaN;
         if (shaderRenderer !== null) {
+          setShaderActive(false);
           shaderRenderer.dispose();
           shaderRenderer = null;
         }
@@ -8274,6 +8569,10 @@ const DICTIONARIES = {
           reducedMotion: wantsReducedMotion(),
           contextLost: shaderRenderer.isLost === true,
         });
+        // Hidden, reduced-motion and context-loss are wake-up driven: keep no
+        // idle rAF chain alive, resumeShader() re-arms it when the condition
+        // clears. The visibility listener also cancels a pending frame when
+        // hidden, so a suspended callback cannot leave the loop stuck.
         if (decision.render !== true) return;
         if (!shouldDrawFrame(shaderLast, timestamp)) {
           // Not this frame, but keep the loop alive.
@@ -8294,6 +8593,48 @@ const DICTIONARIES = {
         }
         shaderFrame = window.requestAnimationFrame(shaderTick);
       };
+
+      /** Re-arm the draw loop after a pause, unless a pause condition still holds. */
+      const resumeShader = () => {
+        if (disposed || shaderRenderer === null || shaderRenderer.isLost === true) return;
+        if (reducedMotion || (typeof document !== 'undefined' && document.hidden === true)) return;
+        if (shaderFrame !== 0 || typeof window === 'undefined'
+          || typeof window.requestAnimationFrame !== 'function') return;
+        shaderLast = Number.NaN;
+        shaderFrame = window.requestAnimationFrame(shaderTick);
+      };
+
+      const onShaderMotionPreference = () => {
+        const next = reducedMotionQuery?.matches === true;
+        if (next === reducedMotion) return;
+        reducedMotion = next;
+        if (!reducedMotion) resumeShader();
+      };
+      const onShaderVisibility = () => {
+        if (typeof document === 'undefined') return;
+        if (document.hidden === true) {
+          if (shaderFrame !== 0 && typeof window !== 'undefined'
+            && typeof window.cancelAnimationFrame === 'function') {
+            try { window.cancelAnimationFrame(shaderFrame); } catch { /* already gone */ }
+          }
+          shaderFrame = 0;
+          return;
+        }
+        resumeShader();
+      };
+      if (reducedMotionQuery !== null) {
+        if (typeof reducedMotionQuery.addEventListener === 'function') {
+          reducedMotionQuery.addEventListener('change', onShaderMotionPreference);
+          detachReducedMotion = () => reducedMotionQuery.removeEventListener('change', onShaderMotionPreference);
+        } else if (typeof reducedMotionQuery.addListener === 'function') {
+          reducedMotionQuery.addListener(onShaderMotionPreference);
+          detachReducedMotion = () => reducedMotionQuery.removeListener(onShaderMotionPreference);
+        }
+      }
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', onShaderVisibility);
+        detachShaderVisibility = () => document.removeEventListener('visibilitychange', onShaderVisibility);
+      }
 
       /**
        * Mount, resize or tear down the GPU canvas for the current scene.
@@ -8330,9 +8671,14 @@ const DICTIONARIES = {
         canvas.addEventListener('webglcontextlost', (event) => {
           event.preventDefault();
           shaderRenderer?.markLost();
+          if (shaderCanvas === canvas) setShaderActive(false, canvas);
         });
         canvas.addEventListener('webglcontextrestored', () => {
           shaderRenderer?.markRestored();
+          if (shaderRenderer?.isLost !== true && shaderCanvas === canvas) {
+            setShaderActive(true, canvas);
+            resumeShader();
+          }
         });
 
         const renderer = createShaderRenderer(canvas, sceneId);
@@ -8342,6 +8688,7 @@ const DICTIONARIES = {
         shaderRenderer = renderer;
         shaderScene = sceneId;
         shaderCanvas = canvas;
+        setShaderActive(true, canvas);
         shaderStarted = typeof performance !== 'undefined' && typeof performance.now === 'function'
           ? performance.now()
           : Date.now();
@@ -8376,6 +8723,7 @@ const DICTIONARIES = {
         // Release the GL context first: the canvas is about to be detached, and
         // a detached-but-live context still occupies one of Chromium's ~16 slots.
         stopShader();
+        if (themeAttrObserver !== null) { themeAttrObserver.disconnect(); themeAttrObserver = null; }
         revokeObjectUrl();
         if (captionDrag !== null) captionDrag.remove();
         captionDrag = null;
@@ -8539,8 +8887,9 @@ const DICTIONARIES = {
           else if (dom.layer !== null) syncShader(dom.layer, bd.live);
         } else if (shaderRenderer !== null) {
           // Switched to a CSS scene, an image, a video, or the wallpaper is off.
+          const staleCanvas = shaderCanvas;
           stopShader();
-          if (shaderCanvas !== null) shaderCanvas.remove();
+          staleCanvas?.remove?.();
         }
 
         if (bd.enabled === true && (bd.kind === 'live' || bd.source !== '')) body.setAttribute(BACKDROP_ATTR, 'on');
@@ -8789,6 +9138,8 @@ const DICTIONARIES = {
           clear();
           stopMotion?.();
           pointerGlass.disable();
+          detachReducedMotion();
+          detachShaderVisibility();
           // teardownDom() already calls stopShader(); repeated here so the GL
           // context is released even if the layer never mounted.
           stopShader();
@@ -10559,7 +10910,7 @@ const DICTIONARIES = {
       const Section = makeSection(t, controller, splashPlayer);
       if (typeof ctx.inject === 'function') {
         registerReasoningSlider(ctx, t, controller);
-        registerConversationManagement(ctx, t, require);
+        registerConversationManagement(ctx, t);
       }
       // `inject` runs per render, so the page follows a language switch without
       // re-registering the slot.
