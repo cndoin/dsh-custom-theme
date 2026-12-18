@@ -84,6 +84,22 @@ recorded first below, and the older tables remain as historical evidence.
   contrast, alignment, responsive rail and control styling. These are design previews using
   sample palettes, not screenshots of the authenticated live DSH settings panel.
 
+### Compact container correction (v2.4.1)
+
+- The live rc.4 settings shell (`dsh-client-ui-settings-general/src/client/SettingsRoot.module.css`)
+  declares `.panel { width: 824px; grid-template-columns: 212px minmax(0, 1fr) }` and
+  `.options { padding: 0 24px 24px; overflow-y: auto }`. The theme section therefore receives
+  **564px** of inline width on a normal desktop monitor. Viewport media queries never see that
+  narrow width, which caused the v2.4.0 wide rail to compress the content.
+- v2.4.1 makes `.cctAtelier` a named inline-size container (`cct-studio`) and moves all
+  Atelier responsive rules to `@container`. The <=760px tier is the normal desktop settings
+  experience: horizontal chapter bar, horizontal quick rows, compact 4-column gallery and
+  two-line slider controls. The <=440px tier is the fallback for genuinely narrower panels.
+- Design QA repeated with the generated stylesheet constrained to exactly 564px inside a
+  1280px desktop viewport, dark and light, plus the narrow 500px check. The live registration
+  was hot-recomposed after syncing; the authenticated desktop window remains visually
+  unverified by screenshot because Computer Use access was not granted.
+
 | Fact | Where |
 | --- | --- |
 | `ctx.theme.overrideTokens(source, tokens)` replaces one named layer | `@deepseek-ai/dsh-client-ui-theme` |

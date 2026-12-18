@@ -8010,6 +8010,8 @@ const DICTIONARIES = {
   --cct-inset: inset 0 1px 0 rgb(255 255 255 / 0.10);
   position: relative;
   isolation: isolate;
+  container-type: inline-size;
+  container-name: cct-studio;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -8885,54 +8887,133 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 }
 .cctAtelier .cctStatus::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
-/* ---- Responsive studio ------------------------------------------------ */
-@media (max-width: 980px) {
-  .cctWorkspace { grid-template-columns: 154px minmax(0, 1fr); gap: 18px; }
-  .cctNavItem { padding: 8px 9px; font-size: 12px; gap: 7px; }
-  .cctHeroArt { right: -16px; opacity: 0.84; }
-  .cctQuickGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 860px) {
-  .cctWorkspace { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .cctRail { top: 0; margin: 0 -2px; }
+/* ---- Container-responsive studio --------------------------------------
+   DSH Desktop opens Settings in an 824px modal: a 212px settings rail plus
+   24px padding on both sides leaves this plugin only 564px. Media queries see
+   the full monitor and would keep the wide layout, so the studio responds to
+   its own inline size instead. <=760px is the real desktop settings layout. */
+@container cct-studio (max-width: 760px) {
+  .cctWorkspace { grid-template-columns: minmax(0, 1fr); gap: 15px; }
+  .cctRail { top: 0; margin: 0 -2px; z-index: 6; }
   .cctNav {
     flex-direction: row;
+    align-items: center;
     overflow-x: auto;
-    padding: 6px;
+    padding: 5px;
     border-radius: 999px;
     scrollbar-width: none;
   }
   .cctNav::-webkit-scrollbar { display: none; }
-  .cctNavItem { flex: none; white-space: nowrap; padding: 7px 12px; border-radius: 999px; }
+  .cctNavItem {
+    flex: none;
+    gap: 0;
+    padding: 7px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 17px;
+    white-space: nowrap;
+  }
   .cctNavItem:hover { transform: none; }
   .cctNavIndex { display: none; }
-  .cctHeroMain { max-width: 78%; }
-  .cctHeroArt { right: -72px; opacity: 0.62; }
+  .cctMain { gap: 28px; }
+  .cctGroup { gap: 12px; scroll-margin-top: 48px; }
+  .cctGroupHead { gap: 2px; padding: 0 2px; }
+  .cctGroupEyebrow { font-size: 9px; line-height: 13px; }
+  .cctGroupTitle { font-size: 19px; line-height: 26px; }
+  .cctGroupHint { font-size: 12px; line-height: 1.62; }
+
+  .cctHero { min-height: 166px; padding: 24px; border-radius: 24px; }
+  .cctHeroMain { max-width: 91%; gap: 9px; }
+  .cctHeroTitle { font-size: clamp(25px, 5.1cqw, 30px); letter-spacing: -0.032em; }
+  .cctHeroSubtitle { max-width: 480px; font-size: 12.5px; line-height: 1.66; }
+  .cctHeroArt { right: -80px; opacity: 0.42; transform: translateY(-50%) scale(0.9); }
+  .cctHeroMeta { margin-top: 3px; gap: 6px; }
+  .cctHeroBadge { padding: 5px 9px; font-size: 9.5px; }
+  .cctHeroStatus, .cctHeroTokens { padding: 4px 9px; font-size: 10.5px; }
+
+  /* Compact horizontal setting rows: glyph · copy · switch. */
+  .cctQuickGrid { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .cctAtelier .cctMaster {
+    align-items: center;
+    min-height: 0;
+    padding: 13px 14px;
+    border-radius: 17px;
+    gap: 12px;
+  }
+  .cctAtelier .cctMaster:hover { transform: translateY(-1px); }
+  .cctAtelier .cctMasterText {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    grid-template-areas: 'icon title' 'icon hint';
+    column-gap: 11px;
+    row-gap: 2px;
+    align-items: center;
+  }
+  .cctMasterIcon { grid-area: icon; margin-bottom: 0; }
+  .cctAtelier .cctMasterTitle { grid-area: title; font-size: 13px; line-height: 19px; }
+  .cctAtelier .cctMasterHint { grid-area: hint; font-size: 11px; line-height: 1.56; }
+
+  .cctAtelier .cctCard { gap: 12px; padding: 18px; border-radius: 20px; }
+  .cctAtelier .cctCard > .cctTitle { font-size: 15px; line-height: 22px; }
+  .cctAtelier .cctHint { font-size: 12px; line-height: 1.66; }
+  .cctAtelier .cctButton { min-height: 32px; padding: 6px 12px; font-size: 12px; }
+  .cctAtelier .cctSelect { min-height: 32px; padding: 6px 10px; font-size: 12px; }
+  .cctAtelier .cctInputSmall { padding: 7px 11px; font-size: 11.5px; }
+  .cctAtelier input[type='search'].cctInputSmall { padding: 9px 14px; font-size: 12px; }
+  .cctAtelier .cctInput { min-height: 208px; padding: 14px 15px; border-radius: 14px; }
+  .cctAtelier .cctCheckGrid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 7px 8px; }
+  .cctAtelier .cctCheckGrid .cctCheck { padding: 8px 10px; font-size: 12px; }
+  .cctAtelier .cctColorField { padding: 8px 9px; gap: 8px; font-size: 11.5px; }
+  .cctAtelier .cctColorField input[type='color'] { width: 32px; height: 28px; border-radius: 8px; }
+  .cctAtelier .cctVisualGrid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+
+  .cctAtelier .cctGallery { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 9px; }
+  .cctAtelier .cctTileSwatch { height: 56px; }
+  .cctAtelier .cctTileLabel { padding: 8px 10px 9px; font-size: 11.5px; line-height: 16px; }
+  .cctAtelier .cctLiveGrid { grid-template-columns: repeat(auto-fill, minmax(102px, 1fr)); gap: 8px; }
+  .cctAtelier .cctSceneSwatch { height: 52px; }
+
+  /* Two-line sliders keep the long wallpaper workbench scannable in 564px. */
+  .cctAtelier .cctCard > .cctSliderRow {
+    grid-template-columns: minmax(0, 1fr) 92px 56px;
+    grid-template-areas: 'label select value' 'range range range';
+    gap: 6px 9px;
+    padding: 8px 9px;
+  }
+  .cctAtelier .cctSliderLabel { font-size: 12px; }
+  .cctAtelier .cctStepSelect { font-size: 10.5px; padding: 3px 6px; }
+  .cctAtelier .cctSliderValue { padding: 2px 6px; font-size: 10px; }
+  .cctAtelier .cctCard > .cctSliderRow > input[type='range'] { width: 100%; }
+  .cctAtelier .cctPresetRow { gap: 8px; }
+  .cctAtelier .cctFlagRow { gap: 8px 16px; }
+  .cctAtelier .cctMotionCard { align-items: flex-start; gap: 6px; }
+  .cctAtelier .cctMotionCard > .cctHint { flex: 1 1 auto; }
+
+  .cctAtelier .cctAuditRow { grid-template-columns: 88px 1fr 54px; gap: 8px; padding: 5px 4px; }
+  .cctAtelier .cctAuditName { font-size: 11.5px; }
+  .cctAtelier .cctSwatches { grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 8px; }
+  .cctAtelier .cctSwatch { padding: 7px 8px; gap: 8px; }
+  .cctAtelier .cctChip { width: 25px; height: 25px; border-radius: 8px; }
 }
-@media (max-width: 640px) {
-  .cctAtelier { gap: 20px; padding-bottom: 24px; }
-  .cctHero { min-height: 174px; padding: 22px; border-radius: 24px; }
-  .cctHeroMain { max-width: 100%; gap: 10px; }
-  .cctHeroTitle { font-size: 26px; letter-spacing: -0.03em; }
-  .cctHeroSubtitle { font-size: 12.5px; }
-  .cctHeroArt { right: -118px; opacity: 0.34; }
-  .cctMain { gap: 30px; }
+@container cct-studio (max-width: 440px) {
+  .cctHero { min-height: 158px; padding: 21px; border-radius: 22px; }
+  .cctHeroMain { max-width: 100%; }
+  .cctHeroTitle { font-size: 25px; }
+  .cctHeroArt { right: -112px; opacity: 0.30; }
   .cctGroupTitle { font-size: 18px; }
-  .cctQuickGrid { grid-template-columns: minmax(0, 1fr); }
-  .cctAtelier .cctMaster { min-height: 0; }
-  .cctAtelier .cctCard { padding: 17px; border-radius: 18px; }
-  .cctAtelier .cctGallery { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
-  .cctAtelier .cctTileSwatch { height: 58px; }
+  .cctAtelier .cctCard { padding: 16px; border-radius: 18px; }
+  .cctAtelier .cctGallery { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
   .cctAtelier .cctCard > .cctSliderRow {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: 'label value' 'range range' 'select select';
-    gap: 7px 10px;
-    padding: 9px 10px;
+    gap: 6px 9px;
+    padding: 8px 9px;
   }
-  .cctAtelier .cctCard > .cctSliderRow > .cctStepSelect { max-width: 170px; justify-self: start; }
-  .cctAtelier .cctAuditRow { grid-template-columns: 82px 1fr 54px; gap: 8px; padding: 6px 4px; }
-  .cctAtelier .cctSwatches { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .cctAtelier .cctCard > .cctSliderRow > .cctStepSelect { max-width: 160px; justify-self: start; }
   .cctAtelier .cctCheckGrid { grid-template-columns: minmax(0, 1fr); }
+  .cctAtelier .cctSwatches { grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); }
+  .cctAtelier .cctAuditRow { grid-template-columns: 78px 1fr 52px; gap: 7px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cctAtelier *,

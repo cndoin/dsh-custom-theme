@@ -14,7 +14,7 @@ const pkg = JSON.parse(await read('package.json'));
 const client = await read('client.js');
 
 test('manifest targets verified rc.4 and drops the internal primitives inject', () => {
-  assert.equal(pkg.version, '2.4.0');
+  assert.equal(pkg.version, '2.4.1');
   assert.equal(pkg.engines.dsh, '^0.3.0-rc.4',
     'only the 0.3 candidate line re-verified against the live rc.4 API is claimed');
   assert.ok(pkg.dsh.bundle.patch === './cordis.patch.yml');
@@ -55,6 +55,11 @@ test('the settings page carries the complete Atelier shell and its localized cop
     assert.ok(client.includes(cls), `missing Atelier class ${cls}`);
   }
   assert.match(client, /ATELIER — a cohesive, editorial appearance studio/);
+  assert.match(client, /container-type: inline-size/);
+  assert.match(client, /container-name: cct-studio/);
+  assert.match(client, /@container cct-studio \(max-width: 760px\)/);
+  assert.match(client, /@container cct-studio \(max-width: 440px\)/);
+  assert.match(client, /grid-template-areas: 'label select value' 'range range range'/);
   assert.match(client, /prefers-reduced-motion: reduce/);
   assert.match(client, /\.cctHeroOrbA/);
   assert.match(client, /\.cctAtelier input\[type='range'\]::-webkit-slider-thumb/);

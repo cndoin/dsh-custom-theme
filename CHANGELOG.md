@@ -3,6 +3,27 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.4.1] - 2026-12-18
+
+### Fixed
+
+- **Atelier now fits DSH's real centered Settings modal.** Official rc.4
+  `SettingsRoot.module.css` gives the modal `width: 824px`, a `212px` settings
+  rail and `24px` horizontal padding on both sides: this plugin's content area
+  is only **564px**, while the monitor viewport is still wide. v2.4.0 used
+  viewport media queries, so its wide rail never collapsed and squeezed the
+  content.
+- `.cctAtelier` is now an inline-size query container. Below 760px it switches
+  to the real compact layout: horizontal chapter pills, three full-width
+  horizontal quick-setting rows (glyph + copy + switch), 4-column gallery at
+  564px, two-column palette studio, two-line slider rows, compact cards and
+  spacing. A second 440px container tier stacks slider selects and mapping
+  switches for very narrow panels.
+- Desktop wide mode remains available only when the plugin itself is rendered
+  in a genuinely wide container; it no longer depends on the monitor width.
+- Re-rendered the actual generated CSS at a 564px container inside a desktop
+  viewport in both dark and light palettes and reviewed the compact layout.
+
 ## [2.4.0] - 2026-12-18
 
 ### Redesigned — Appearance Atelier settings studio
