@@ -831,11 +831,6 @@ function usableSection(section) {
     && Object.keys(section).length > 0;
 }
 
-/** Pick the first non-empty section out of a list of candidates. */
-function firstUsable(...sections) {
-  return sections.find(usableSection) ?? null;
-}
-
 /**
  * Map a tweakcn registry payload (`/r/themes/{id}` JSON) onto the same shape.
  *
@@ -849,62 +844,8 @@ function firstUsable(...sections) {
  */
 function parseThemeJson(payload) {
   const warnings = [];
-  let source = payload;
   let name = '';
-
-  const collectName = (obj, force = false) => {
-    if ((name === '' || force) && obj !== null && typeof obj === 'object' && typeof obj.name === 'string') {
-      name = obj.name;
-    }
-  };
-  collectName(payload);
-
-  // A top-level array, or a registry index's `items[]`: take the first entry
-  // that actually carries a usable section. An all-empty item must not stop the
-  // search, and if none is usable we still try the outer object's own sections.
-  let candidates = [];
-  if (Array.isArray(source)) {
-    candidates = source;
-  } else if (source !== null && typeof source === 'object' && Array.isArray(source.items)) {
-    candidates = source.items;
-  }
-  let chosen = null;
-  for (const item of candidates) {
-    if (item === null || typeof item !== 'object') continue;
-    const vars = item.cssVars;
-    const found = firstUsable(vars?.light, vars?.dark, vars?.theme,
-      item.theme?.light, item.theme?.dark, item.theme, item.light, item.dark);
-    if (found !== null) { chosen = item; collectName(item, true); break; }
-  }
-  if (chosen !== null) source = chosen;
-
-  // Find the first non-empty section across all supported wrappers. `??` used
-  // to pick an empty `{}` and then stop, discarding real values in `theme` or
-  // in bare `light`/`dark`.
-  const outerTheme = source?.theme;
-  let cssVars = firstUsable(
-    source?.cssVars?.light, source?.cssVars?.dark, source?.cssVars?.theme,
-    source?.cssVars,
-    outerTheme?.light, outerTheme?.dark, outerTheme,
-    source?.light, source?.dark,
-  );
-  if (cssVars === null) {
-    cssVars = firstUsable(source?.cssVars, outerTheme);
-  }
-  // A wrapper whose only keys are `light`/`dark`/`theme` is a cssVars object
-  // itself; a bare `{ light, dark }` is used directly.
-  const asSections = (obj) => {
-    if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) return null;
-    const hasSections = ['light', 'dark', 'theme'].some(key => key in obj);
-    return hasSections ? obj : null;
-  };
-  let sections = asSections(cssVars);
-  if (sections === null) {
-    sections = firstUsable(
-      asSections(source?.cssVars), asSections(outerTheme), asSections(source),
-    );
-  }
-  if (sections === null) sections = {};
+  if (typeof payload?.name === 'string') name = payload.name;
 
   // tweakcn's registry JSON uses the *editor* field names; the CSS export uses
   // the emitted variable names. Normalise back to the CSS spelling.
@@ -924,17 +865,44 @@ function parseThemeJson(payload) {
     }
     return out;
   };
-  const themeSection = read(sections.theme);
-  const light = { ...themeSection, ...read(sections.light) };
-  const dark = { ...themeSection, ...read(sections.dark) };
-  // A wrapper that is itself a flat declaration table (no light/dark split)
-  // still carries values; treat it as both schemes.
-  if (Object.keys(light).length === 0 && Object.keys(dark).length === 0
-    && sections !== source?.cssVars && sections !== outerTheme) {
-    const flat = read(sections);
-    Object.assign(light, flat);
-    Object.assign(dark, flat);
+  const readSections = (obj, allowFlat = false) => {
+    if (!usableSection(obj)) return null;
+    let light, dark;
+    if (['light', 'dark', 'theme'].some(key => key in obj)) {
+      const theme = read(obj.theme);
+      light = { ...theme, ...read(obj.light) };
+      dark = { ...theme, ...read(obj.dark) };
+    } else if (allowFlat) {
+      // Only an explicit wrapper may be a flat declaration table. Treating
+      // the outer registry item as flat would import its metadata as tokens.
+      light = read(obj);
+      dark = { ...light };
+    } else {
+      return null;
+    }
+    return Object.keys(light).length || Object.keys(dark).length ? { light, dark } : null;
+  };
+
+  // Compare actual normalized declarations, not the number of wrapper keys.
+  // A wrapper like { light: {}, dark: {} } has two keys but no palette.
+  // Keep the precedence of a usable cssVars wrapper over a nested theme
+  // wrapper and finally bare sections; never mix different candidate items.
+  // A flat theme object alongside bare light/dark is read as shared values.
+  const readSource = source => readSections(source?.cssVars, true)
+    ?? readSections(source?.theme)
+    ?? readSections(source);
+
+  let palettes = null;
+  const candidates = Array.isArray(payload) ? payload : Array.isArray(payload?.items) ? payload.items : [];
+  for (const candidate of candidates) {
+    palettes = readSource(candidate);
+    if (palettes !== null) {
+      if (typeof candidate.name === 'string') name = candidate.name;
+      break;
+    }
   }
+  palettes ??= readSource(payload);
+  const { light, dark } = palettes ?? { light: {}, dark: {} };
   const shared = {};
   for (const name of SHARED_VARS) {
     if (light[name] !== undefined) shared[name] = light[name];
