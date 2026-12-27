@@ -1148,12 +1148,17 @@ function isBase16Payload(payload) {
   return typeof bag.base00 === 'string' && (typeof bag.base05 === 'string' || typeof bag.base0D === 'string');
 }
 
-/** Normalize a hex string that may omit `#` or carry 8-digit RGBA alpha. */
+/**
+ * Normalize a VS Code / Base16 hex color, including shorthand and alpha.
+ * These formats carry hex colors, not arbitrary CSS values. Safety alone
+ * does not establish that a string is a color (e.g. "not-a-color").
+ */
 function normalizeHexColor(raw) {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim().replace(/^['"]|['"]$/g, '');
   if (/^[0-9a-f]{6}$/i.test(trimmed)) return `#${trimmed.toLowerCase()}`;
   if (/^[0-9a-f]{3}$/i.test(trimmed)) return `#${trimmed.toLowerCase()}`;
+  if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6})$/i.test(trimmed)) return trimmed.toLowerCase();
   if (/^#[0-9a-f]{8}$/i.test(trimmed)) {
     // Strip alpha only when fully opaque (`ff`); keep translucent hex as rgba().
     const alphaHex = trimmed.slice(7, 9).toLowerCase();
@@ -1164,7 +1169,7 @@ function normalizeHexColor(raw) {
     const a = Math.round((parseInt(alphaHex, 16) / 255) * 100) / 100;
     return `rgba(${r}, ${g}, ${b}, ${a})`;
   }
-  return isSafeValue(trimmed) ? trimmed : null;
+  return null;
 }
 
 /**

@@ -2528,3 +2528,39 @@ test('wallpaper pixel extraction and visual palette synthesis pass WCAG 2.1', ()
     assert.equal(auditContrast(tokens, 'dark').failing, 0, `${mode} dark audit has 0 failures`);
   }
 });
+
+test('VS Code and Base16 hex imports reject non-colors and retain valid fallbacks', () => {
+  const invalidPastes = [
+    JSON.stringify({ name: 'Synthetic invalid', colors: {
+      'editor.background': 'not-a-color',
+      'editor.foreground': '#zzzzzz',
+      'button.background': '#12345',
+    } }),
+    JSON.stringify({ name: 'Synthetic invalid', palette: { base00: 'bogus', base05: 'NaN', base0D: '#12345' } }),
+    'scheme: "Synthetic invalid"\nbase00: "not-a-color"\nbase05: "#zzzzzz"\n',
+  ];
+  for (const input of invalidPastes) {
+    const parsed = parseThemeInput(input);
+    assert.equal(parsed.counts.light + parsed.counts.dark, 0, parsed.source);
+    assert.equal(Object.keys(buildOverrides(parsed).tokens).length, 0, parsed.source);
+    assert.ok(parsed.warnings.length > 0);
+  }
+
+  const vscode = parseThemeInput(JSON.stringify({ type: 'dark', colors: {
+    'editor.background': 'not-a-color',
+    'panel.background': '#123456',
+    'editor.foreground': '#FFF',
+    'button.background': '#AABBCCFF',
+    'editor.selectionBackground': '#1234',
+  } }));
+  assert.equal(vscode.dark.background, '#123456', 'invalid preferred value cannot mask the valid panel fallback');
+  assert.equal(vscode.dark.foreground.toLowerCase(), '#fff');
+  assert.equal(vscode.dark.primary, '#aabbcc');
+  assert.equal(vscode.dark.accent, '#1234');
+
+  const base16 = parseBase16Theme({ palette: { base00: '112233', base01: '#XXXXX', base05: 'DDEEFF', base0D: '7A8B9C' } });
+  assert.equal(base16.dark.background, '#112233');
+  assert.equal(base16.dark.card, '#112233', 'invalid base01 cannot mask valid base00');
+  assert.equal(base16.dark.foreground, '#ddeeff');
+  assert.equal(base16.dark.primary, '#7a8b9c');
+});
