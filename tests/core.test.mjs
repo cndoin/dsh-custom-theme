@@ -13,6 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { makeSectionHarness } from './harness.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { reasoningAppearance, reasoningView } from '../src/reasoning.js';
@@ -1897,6 +1898,77 @@ test('B: parseThemeJson accepts every payload shape and skips empty sections', (
   }).name, 'real');
 });
 
+test('JSON fallback chooses the first wrapper or item with actual normalized declarations', () => {
+  const vars = {
+    light: { background: '#fff', foreground: '#111', primary: '#36f' },
+    dark: { background: '#000', foreground: '#eee', primary: '#8af' },
+  };
+  for (const payload of [
+    { cssVars: { light: {}, dark: {} }, theme: vars },
+    { cssVars: { light: { background: 5 } }, theme: vars },
+    { cssVars: { light: { background: 'url(https://invalid.invalid/example)' } }, theme: vars },
+    { cssVars: { theme: {} }, light: vars.light, dark: vars.dark },
+    { items: [{ name: 'empty', cssVars: { light: { background: 5 } } }, { name: 'real', cssVars: vars }] },
+  ]) {
+    const parsed = parseThemeJson(payload);
+    assert.deepEqual(parsed.light, vars.light);
+    assert.deepEqual(parsed.dark, vars.dark);
+    assert.deepEqual(parsed.warnings, []);
+    if (payload.items) assert.equal(parsed.name, 'real');
+  }
+  // A valid preferred wrapper wins; do not silently merge another palette.
+  const preferred = parseThemeJson({ cssVars: { light: { background: '#abc' } }, theme: vars });
+  assert.deepEqual(preferred.light, { background: '#abc' });
+  assert.deepEqual(preferred.dark, {});
+  // The explicitly supported flat declaration table has no scheme split.
+  const flat = { background: '#123456', foreground: '#fefefe', primary: '#86aabb' };
+  assert.deepEqual(parseThemeJson({ cssVars: flat }).light, flat);
+  assert.deepEqual(parseThemeJson({ cssVars: flat }).dark, flat);
+  assert.equal(parseThemeJson([{ name: 'flat', cssVars: flat }]).name, 'flat');
+  // A registry item's metadata alone must not turn into a palette.
+  const metadata = parseThemeJson({ items: [{ name: 'metadata only', description: 'nothing' }] });
+  assert.deepEqual(metadata.counts, { light: 0, dark: 0 });
+});
+
+test('shipped settings UI applies a fallback JSON palette and rejects all-empty import atomically', async () => {
+  const source = await read('client.js');
+  const seed = { css: ':root{--background:#fedcba;--foreground:#111}.dark{--background:#101010;--foreground:#eee}',
+    name: 'fixture', enabled: true, options: {} };
+  const harness = makeSectionHarness(source, seed);
+  const vars = {
+    light: { background: '#fff', foreground: '#111', primary: '#36f' },
+    dark: { background: '#000', foreground: '#eee', primary: '#8af' },
+  };
+  const input = JSON.stringify({ cssVars: { light: {}, dark: {} }, theme: vars });
+  const pasteAndApply = (css) => {
+    const before = harness.render().result;
+    harness.findAll(before, n => n.type === 'textarea')[0].props.onChange({ target: { value: css } });
+    const rendered = harness.render().result;
+    const apply = harness.findAll(rendered, n => n.type === 'button'
+      && String(n.props.className).includes('cctButtonPrimary'))[0];
+    assert.equal(apply.props.disabled, false);
+    apply.props.onClick();
+  };
+  try {
+    let writes = harness.writes(), layers = harness.overrides.length;
+    pasteAndApply(input);
+    assert.equal(harness.writes(), writes + 1, 'valid fallback persisted');
+    assert.equal(harness.overrides.length, layers + 1, 'valid fallback deployed');
+    assert.equal(harness.read().css, input);
+    const tokens = harness.overrides.at(-1);
+    assert.equal(tokens['--dsw-alias-bg-base'].light, '#fff');
+    assert.equal(tokens['--dsw-alias-bg-base'].dark, '#000');
+
+    writes = harness.writes(); layers = harness.overrides.length;
+    const before = harness.read();
+    pasteAndApply(JSON.stringify({ cssVars: { light: {}, dark: {} }, theme: { light: { background: 5 } } }));
+    assert.equal(harness.writes(), writes, 'invalid import writes nothing');
+    assert.equal(harness.overrides.length, layers, 'invalid import does not replace active layer');
+    assert.deepEqual(harness.read(), before, 'prior valid settings preserved');
+    assert.ok(JSON.stringify(harness.render().result).includes('status.nothing'), 'visible import error');
+  } finally { harness.dispose(); }
+});
+
 test('C: malformed numbers never leak NaN into the colour maths', () => {
   assert.equal(luminance('oklch(. 0 0)'), null, 'bare dot is not a number');
   assert.equal(luminance('hsl(. 0% 0%)'), null);
@@ -2527,4 +2599,40 @@ test('wallpaper pixel extraction and visual palette synthesis pass WCAG 2.1', ()
     assert.equal(auditContrast(tokens, 'light').failing, 0, `${mode} light audit has 0 failures`);
     assert.equal(auditContrast(tokens, 'dark').failing, 0, `${mode} dark audit has 0 failures`);
   }
+});
+
+test('VS Code and Base16 hex imports reject non-colors and retain valid fallbacks', () => {
+  const invalidPastes = [
+    JSON.stringify({ name: 'Synthetic invalid', colors: {
+      'editor.background': 'not-a-color',
+      'editor.foreground': '#zzzzzz',
+      'button.background': '#12345',
+    } }),
+    JSON.stringify({ name: 'Synthetic invalid', palette: { base00: 'bogus', base05: 'NaN', base0D: '#12345' } }),
+    'scheme: "Synthetic invalid"\nbase00: "not-a-color"\nbase05: "#zzzzzz"\n',
+  ];
+  for (const input of invalidPastes) {
+    const parsed = parseThemeInput(input);
+    assert.equal(parsed.counts.light + parsed.counts.dark, 0, parsed.source);
+    assert.equal(Object.keys(buildOverrides(parsed).tokens).length, 0, parsed.source);
+    assert.ok(parsed.warnings.length > 0);
+  }
+
+  const vscode = parseThemeInput(JSON.stringify({ type: 'dark', colors: {
+    'editor.background': 'not-a-color',
+    'panel.background': '#123456',
+    'editor.foreground': '#FFF',
+    'button.background': '#AABBCCFF',
+    'editor.selectionBackground': '#1234',
+  } }));
+  assert.equal(vscode.dark.background, '#123456', 'invalid preferred value cannot mask the valid panel fallback');
+  assert.equal(vscode.dark.foreground.toLowerCase(), '#fff');
+  assert.equal(vscode.dark.primary, '#aabbcc');
+  assert.equal(vscode.dark.accent, '#1234');
+
+  const base16 = parseBase16Theme({ palette: { base00: '112233', base01: '#XXXXX', base05: 'DDEEFF', base0D: '7A8B9C' } });
+  assert.equal(base16.dark.background, '#112233');
+  assert.equal(base16.dark.card, '#112233', 'invalid base01 cannot mask valid base00');
+  assert.equal(base16.dark.foreground, '#ddeeff');
+  assert.equal(base16.dark.primary, '#7a8b9c');
 });

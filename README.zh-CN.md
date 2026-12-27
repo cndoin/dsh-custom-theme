@@ -250,10 +250,12 @@ Markdown、链接、选中和复制继续使用原生行为。系统开启「减
 | tweakcn v4 默认 | oklch 的 `:root` / `.dark` | 按源码顺序合并声明块 |
 | tweakcn v3 / 旧版 | 裸 HSL 三元组、`hsl()`、hex、`rgb()`（含逗号式）、`@layer base` 包裹（含双 `@layer`） | 包装三元组；递归下降 + 分号断句，缩进无关 |
 | shadcn registry item JSON | `cssVars.theme/light/dark` | JSON 别名映射（`letter-spacing` / `shadow-offset-x` 等） |
-| `registry.json` 索引 | `items[]` 数组 | 读取条目 |
+| `registry.json` 索引 | `items[]` 数组 | 选择第一个规范化后有声明的条目 |
 | v0.dev 导出 | `@theme inline` 位于 `:root` 之前，含额外 `@import` | 保留非自引用字体字面量，其余整块丢弃 |
 | 社区导出 / 导入框 | 多格式混排、注释内夹声明、BOM、CRLF、markdown 栅栏、无末尾分号 | 先剥注释与栅栏，再提取声明 |
 | 单套配色主题 | `.dark` 常是 `:root` 的副本 | 比较 32 个颜色变量，差异 < 10% 判为单套，自动派生另一套（可关） |
+
+JSON 导入时，空的或无法读取的包裹对象不会遮蔽同级有效配色；有效的 `cssVars` 仍优先。显式平铺的 `cssVars` 将声明同时用于两种模式，不与其他候选配色混合。
 
 ### 用证据说话 / Proof, not a claim
 

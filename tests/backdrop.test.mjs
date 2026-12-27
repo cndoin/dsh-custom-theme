@@ -1407,3 +1407,40 @@ test('g1455-inspired Fresnel grazing rim and chromatic dispersion emit cleanly w
   assert.match(css, /rgba\(245,208,254,/);
   assert.doesNotMatch(css, /filter: url\(/);
 });
+
+test('applying malformed hex theme imports leaves the saved and live theme untouched', async () => {
+  const source = await read('client.js');
+  const previous = ':root{--background:#fff;--foreground:#171717}.dark{--background:#171717;--foreground:#fff}';
+  const harness = makeSectionHarness(source, {
+    css: previous, enabled: true, suspended: false, options: {},
+    backdrop: { enabled: false }, fontsMigrationV2: true,
+  });
+  try {
+    harness.render();
+    const originalWrites = harness.writes();
+    const originalOverrides = harness.overrides.length;
+    assert.ok(originalOverrides > 0, 'previous theme is stacked');
+    for (const draft of [
+      JSON.stringify({ name: 'Synthetic invalid', colors: {
+        'editor.background': 'not-a-color', 'editor.foreground': '#zzzzzz',
+      } }),
+      'scheme: "Synthetic invalid"\nbase00: "not-a-color"\nbase05: "#zzzzzz"\n',
+    ]) {
+      const box = findAll(harness.render().result, node => node.type === 'textarea'
+        && node.props.placeholder === 'paste.placeholder')[0];
+      assert.ok(box);
+      box.props.onChange({ target: { value: draft } });
+      const apply = findAll(harness.render().result, node => node.props?.['data-role'] === 'apply')[0];
+      assert.equal(apply.props.disabled, false);
+      apply.props.onClick();
+      assert.equal(harness.overrides.length, originalOverrides, 'do not replace the previous live palette');
+      assert.equal(harness.writes(), originalWrites, 'do not persist the invalid import');
+      assert.equal(harness.read().css, previous);
+      const errors = findAll(harness.render().result, node =>
+        String(node.props?.className ?? '').includes('cctStatusErr'));
+      assert.ok(errors.some(node => node.children.includes('status.nothing')), 'report that nothing usable was imported');
+    }
+  } finally {
+    harness.dispose();
+  }
+});

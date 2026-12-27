@@ -340,6 +340,8 @@ The parser is exercised against a matrix of real generator outputs, not just the
 | Single-palette community exports | companion dark/light scheme derived from luminance |
 | `dsct1:` share codes | decoded to CSS + mapping options, even inside a sentence |
 
+A JSON registry import chooses the first item with normalized declarations. An empty or unusable wrapper does not mask a usable sibling; a valid `cssVars` palette still takes precedence, and explicitly flat `cssVars` uses the same declared values for both schemes.
+
 `npm test` runs 140 unit tests plus six compatibility scripts:
 
 ```
