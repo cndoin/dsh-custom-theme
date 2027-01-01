@@ -4,17 +4,145 @@
 --ds-transition-duration-fast:0.1s
 --ds-transition-duration-slow:0.3s
 --ds-transition-duration:0.2s
+--dsh-answer-field-padding:0
+--dsh-answer-field-padding:8px 12px
+--dsh-assistant-block-gap:16px
+--dsh-assistant-block-gap:4px
+--dsh-boot-border:rgb(0 0 0 / 10%)
+--dsh-boot-border:rgb(255 255 255 / 12%)
+--dsh-boot-brand:#0f1115
+--dsh-boot-brand:#f9fafb
+--dsh-boot-label-primary:#0f1115
+--dsh-boot-label-primary:#f9fafb
+--dsh-boot-label-secondary:#61666b
+--dsh-boot-label-secondary:#cfd3d6
+--dsh-boot-label-tertiary:#81858c
+--dsh-boot-label-tertiary:#adb2b8
+--dsh-button-outline-color:color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent)
+--dsh-button-outline-color:transparent
+--dsh-button-outline-color:var(--dsw-alias-border-l2)
+--dsh-button-outline-color:var(--dsw-alias-state-error-primary)
+--dsh-chat-aside-gutter:calc( var(--dsh-chat-end-inset, 0px) + max(0px, (100% - var(--dsh-chat-end-inset, 0px) - var(--dsh-chat-content-width, 100%)) / 2) )
+--dsh-chat-bubble-max-width:calc(min(calc(100% - 32px), 880px) * 0.702)
+--dsh-chat-bubble-max-width:initial
+--dsh-chat-bubble-max-width:max(70.2%, calc(var(--dsh-chat-content-width-min) * 0.702))
+--dsh-chat-content-width-min:clamp(640px, calc(680px - var(--dsh-chat-user-width, 0px)), 680px)
+--dsh-chat-content-width-resolved:var( --dsh-chat-user-width, clamp(680px, calc(var(--dsh-conversation-column-width) * 0.64), 880px) )
+--dsh-chat-content-width:initial
+--dsh-chat-content-width:min(calc(100% - 32px), 880px)
+--dsh-chat-content-width:var(--dsh-chat-content-width-resolved)
+--dsh-chat-end-inset-resolved:min( max(0px, calc((var(--dsh-chat-end-reserve-max) - var(--dsh-chat-end-reserve, 0px)) * 10000000 + 1000px)), calc(2 * max( 0px, var(--dsh-chat-end-reserve, 0px) - (var(--dsh-conversation-viewport-width) - var(--dsh-chat-content-width-resolved)) / 2 )) )
+--dsh-chat-end-inset:0px
+--dsh-chat-end-inset:initial
+--dsh-chat-end-inset:var(--dsh-chat-end-inset-resolved)
+--dsh-chat-end-reserve-max:0px
+--dsh-chat-end-reserve-max:calc( var(--dsh-conversation-viewport-width) - var(--dsh-chat-content-width-resolved) - var(--dsh-composer-side-clearance) - 16px )
+--dsh-chat-end-reserve:calc(var(--panel-clear) + var(--panel-edge) + var(--panel-min-width))
+--dsh-chat-flow-gap:0px
+--dsh-chat-flow-gap:12px
+--dsh-chat-flow-gap:16px
+--dsh-chat-flow-gap:4px
+--dsh-chat-flow-gap:calc(44px + var(--dsh-content-font-delta, 0px))
 --dsh-code-font-delta:calc(var(--dsh-code-font-size, 11px) - 11px)
+--dsh-composer-card-max-width:calc(var(--dsh-chat-content-width) + 32px)
+--dsh-composer-card-max-width:initial
+--dsh-composer-card-max-width:min(calc(100% - 16px), 912px)
+--dsh-composer-dock-inset:8px
+--dsh-composer-dock-inset:initial
+--dsh-composer-height:initial
+--dsh-composer-model-icon-display:block
+--dsh-composer-model-text-display:none
+--dsh-composer-notice-edge:color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, transparent)
+--dsh-composer-side-clearance:16px
+--dsh-composer-side-clearance:8px
+--dsh-composer-side-clearance:initial
+--dsh-composer-stack-gap:6px
+--dsh-composer-text-max-height:336px
+--dsh-content-font-delta-secondary:0px
 --dsh-content-font-delta-secondary:calc(var(--dsh-content-font-size-secondary) - 13px)
 --dsh-content-font-delta:calc(var(--dsh-content-font-size, 14px) - 14px)
+--dsh-content-font-size-secondary:13px
 --dsh-content-font-size-secondary:min(calc(var(--dsh-content-font-size, 14px) - 1px), max(13px, calc(var(--dsh-content-font-size, 14px) - 2px)))
+--dsh-conversation-viewport-height:initial
+--dsh-dockkit-dock-layer:10
+--dsh-dockkit-dock-layer:40
+--dsh-dockkit-float-layer:60
+--dsh-dockkit-float-top:20px
+--dsh-dockkit-float-top:calc(var(--dsh-windows-titlebar-height) + 20px)
+--dsh-dockkit-strip-fade-end:0px
+--dsh-dockkit-strip-fade-end:var(--dsh-dockkit-strip-fade)
+--dsh-dockkit-strip-fade-start:0px
+--dsh-dockkit-strip-fade-start:var(--dsh-dockkit-strip-fade)
+--dsh-dockkit-strip-fade:24px
+--dsh-dockkit-strip-inline-start:10px
+--dsh-dockkit-strip-inline-start:88px
+--dsh-file-type-default-color:var(--dsh-file-type-violet)
+--dsh-file-type-default-color:var(--dsw-static-amber-400)
+--dsh-file-type-default-color:var(--dsw-static-amber-500)
+--dsh-file-type-default-color:var(--dsw-static-deepseek-450)
+--dsh-file-type-default-color:var(--dsw-static-deepseek-500)
+--dsh-file-type-default-color:var(--dsw-static-green-500)
+--dsh-file-type-default-color:var(--dsw-static-neutral-bluish-300)
+--dsh-file-type-default-color:var(--dsw-static-red-600)
+--dsh-file-type-violet:rgb(139, 118, 246)
 --dsh-font-family-code-default:'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, 'Liberation Mono', Menlo, Courier, 'PingFang SC', 'Microsoft YaHei'
 --dsh-font-family-text-default:-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif
+--dsh-frame-chrome-top:0px
+--dsh-frame-chrome-top:var(--dsh-windows-titlebar-height)
+--dsh-frame-leading-clearance:160px
+--dsh-frame-leading-clearance:48px
+--dsh-frame-leading-clearance:84px
+--dsh-frame-leading-clearance:inherit
+--dsh-frame-leading-clearance:initial
+--dsh-frame-overlay-top:20px
+--dsh-frame-overlay-top:calc(var(--dsh-frame-top-clearance) + 20px)
+--dsh-frame-top-clearance:48px
+--dsh-frame-top-clearance:var(--dsh-windows-titlebar-height)
+--dsh-hero-workspace-label-max-width:308px
+--dsh-menu-above-inset:calc(anchor(top) + 4px)
+--dsh-menu-above-inset:max(12px, calc(anchor(top) + 4px))
+--dsh-menu-row-height:24px
+--dsh-menu-row-height:30px
+--dsh-menu-row-height:34px
+--dsh-menu-wide-align:start
+--dsh-menu-window-top:12px
+--dsh-menu-window-top:max(12px, var(--dsh-frame-overlay-top, 12px))
+--dsh-onboarding-border-angle:450deg
+--dsh-onboarding-border-angle:90deg
 --dsh-scrollbar-thumb-border:0px
+--dsh-scrollbar-thumb-border:2px
+--dsh-scrollbar-thumb-hover:transparent
 --dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l1)
+--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)
+--dsh-scrollbar-thumb:transparent
 --dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l1)
+--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2)
 --dsh-scrollbar-track-margin:0px
+--dsh-scrollbar-track-margin:12px
+--dsh-scrollbar-track-margin:4px
+--dsh-scrollbar-track-margin:6px
 --dsh-scrollbar-width:5px
+--dsh-scrollbar-width:6px
+--dsh-scrollbar-width:9px
+--dsh-search-field-height:var(--dsh-menu-row-height)
+--dsh-session-panel-reserve-room:clamp( 0px, calc((round(nearest, 100cqw, 1px) - var(--dsh-chat-content-width, 0px) - var(--dsh-composer-side-clearance, 16px) - 16px - var(--panel-clear) - var(--panel-edge) - var(--panel-min-width)) * 10000000 + 1px), 1px )
+--dsh-sidebar-fullscreen-fill:transparent
+--dsh-sidebar-fullscreen-fill:var(--dsw-specific-sidebar-fill)
+--dsh-sidebar-inline-padding:8px
+--dsh-sidebar-label-gap:6px
+--dsh-sidebar-paint-inset:3px
+--dsh-sidebar-row-padding:12px
+--dsh-sidebar-width:100%
+--dsh-sidebar-width:initial
+--dsh-sidebar-width:var(--dsh-sidebar-right-panel-width)
+--dsh-subagent-menu-width:min(360px, calc(100vw - 32px))
+--dsh-tab-hit-inline:10px
+--dsh-trajectory-bottom-clearance:calc(var(--dsh-composer-height, 152px) + 16px)
+--dsh-trajectory-toolbar-height:32px
+--dsh-warning-window-top:max(12px, var(--dsh-frame-overlay-top, 12px))
+--dsh-windows-content-radius:16px
+--dsh-windows-menu-start:84px
+--dsh-windows-sidebar-width:initial
 --dsw-alias-appearance-selected-border:var(--dsw-static-neutral-bluish-500)
 --dsw-alias-appearance-selected-border:var(--dsw-static-neutral-bluish-700)
 --dsw-alias-appearance-selected-fill:var(--dsw-alias-button-ghost-active-fill)
@@ -90,6 +218,8 @@
 --dsw-alias-button-primary-dimmed:var(--dsw-static-neutral-bluish-100)
 --dsw-alias-button-primary-dimmed:var(--dsw-static-neutral-bluish-750)
 --dsw-alias-button-primary-fill:var(--dsw-alias-brand-primary)
+--dsw-alias-button-primary-fill:var(--dsw-alias-state-error-primary)
+--dsw-alias-button-primary-hover:var(--dsw-alias-state-error-primary)
 --dsw-alias-button-primary-hover:var(--dsw-static-neutral-bluish-100)
 --dsw-alias-button-primary-hover:var(--dsw-static-neutral-bluish-750)
 --dsw-alias-button-tool-bar-fill-invisible:rgba(31, 31, 31, 0.36)
@@ -146,6 +276,7 @@
 --dsw-alias-interactive-bg-hover-danger:rgba(242, 90, 90, 0.15)
 --dsw-alias-interactive-bg-hover-solid:var(--dsw-static-neutral-bluish-75)
 --dsw-alias-interactive-bg-hover-solid:var(--dsw-static-neutral-bluish-800)
+--dsw-alias-interactive-bg-hover:color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent)
 --dsw-alias-interactive-bg-hover:rgba(255, 255, 255, 0.08)
 --dsw-alias-interactive-bg-hover:rgba(38, 49, 72, 0.06)
 --dsw-alias-json-tree-hover:rgb(232 234 237 / 5%)
@@ -187,6 +318,7 @@
 --dsw-alias-label-secondary:var(--dsw-static-neutral-bluish-700)
 --dsw-alias-label-shimmer:color-mix(in srgb, var(--dsw-static-neutral-00) 45%, transparent)
 --dsw-alias-label-shimmer:color-mix(in srgb, var(--dsw-static-neutral-1000) 30%, transparent)
+--dsw-alias-label-shimmer:var(--dsw-alias-label-deep-diving-shimmer)
 --dsw-alias-label-tertiary:var(--dsw-static-neutral-bluish-400)
 --dsw-alias-label-tertiary:var(--dsw-static-neutral-bluish-600)
 --dsw-alias-link:var(--dsw-static-deepseek-400)
@@ -267,6 +399,11 @@
 --dsw-elevation-panel:var(--dsw-elevation-stroke), 0 3px 8px 0 rgba(0, 0, 0, 0.03), 0 0 16px 0 rgba(0, 0, 0, 0.02)
 --dsw-elevation-prominent:var(--dsw-elevation-stroke), 0 3px 8px 0 rgba(0, 0, 0, 0.04), 0 0 20px 0 rgba(0, 0, 0, 0.05)
 --dsw-elevation-soft:var(--dsw-elevation-stroke), 0 4px 16px 0 rgba(0, 0, 0, 0.03), 0 0 24px 0 rgba(0, 0, 0, 0.03)
+--dsw-elevation-stroke-color:light-dark(var(--dsw-alias-border-l2), var(--dsw-alias-border-l3))
+--dsw-elevation-stroke-color:transparent
+--dsw-elevation-stroke-color:var(--dsw-alias-border-l1)
+--dsw-elevation-stroke-color:var(--dsw-alias-border-l2)
+--dsw-elevation-stroke-color:var(--dsw-alias-border-l2-darkmode-thin)
 --dsw-elevation-stroke-color:var(--dsw-alias-border-l3)
 --dsw-elevation-stroke-color:var(--dsw-alias-border-l4)
 --dsw-elevation-stroke:0 0 0 0.5px var(--dsw-elevation-stroke-color)

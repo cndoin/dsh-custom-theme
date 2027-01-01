@@ -13,7 +13,9 @@ import { renderSizeFor, MAX_SHADER_PIXELS } from '../src/shader.js';
 import {
   buildBackdropCss, normalizeBackdrop, SHADER_ACTIVE_ATTR, BACKDROP_LAYER_ID,
 } from '../src/backdrop.js';
-import { createLatestFrameBatcher, REASONING_CSS, hideDuplicateNativeEffort } from '../src/reasoning.js';
+import {
+  createLatestFrameBatcher, REASONING_CSS, hideDuplicateNativeEffort, effortGrip, effortGlide,
+} from '../src/reasoning.js';
 import { makeSectionHarness } from './harness.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -318,7 +320,7 @@ function mountReasoningHarness() {
   const input = () => findElement(tree, node => node.type === 'input' && node.props?.type === 'range');
   const rootControl = () => findElement(tree, node => node.props?.className === 'cctEffort');
   return {
-    raf, renders, runtime, selections, input, rootControl, failures, registeredPanes,
+    raf, renders, runtime, selections, input, rootControl, failures, registeredPanes, snapshot,
     tree: () => tree, setTree: next => { tree = next; },
   };
 }
@@ -427,6 +429,84 @@ test('reasoning drag coalesces 1000 pointer moves into one render per frame and 
   assert.equal(raf.queue.size, 1);
   runtime.unmount();
   assert.equal(raf.queue.size, 0, 'unmount cancels the pending frame');
+});
+
+test('grabbing the lens preserves the contact point and direct seeks stay accurate', () => {
+  const rect = { left: 80, width: 230 };
+  const at = effortGrip(rect, 207, 2, 4); // centre at 195, grab 12px to its right
+  assert.equal(at(207), 0.5);
+  assert.equal(at(157), 0.25);
+  assert.equal(at(0), 0);
+  assert.equal(at(900), 1);
+  assert.equal(effortGrip(rect, 245, 2, 4)(245), 0.75);
+  assert.equal(effortGrip(rect, 105, 0, 20)(105), 0.05, 'do not swallow an adjacent dense stop');
+  assert.equal(effortGrip(rect, 101, -1, 2)(101), 0.03, 'an unknown level has no thumb to grab');
+});
+
+test('lens velocity is directional, bounded and independent of display sampling rate', () => {
+  assert.equal(effortGlide(10, 16), effortGlide(5, 8));
+  assert.equal(effortGlide(-10, 16), -effortGlide(10, 16));
+  assert.ok(effortGlide(25, 16) > effortGlide(2, 16));
+  assert.ok(effortGlide(10000, 1) <= 1);
+  for (const delay of [0, -1, 200, NaN, undefined]) assert.equal(effortGlide(20, delay), 0);
+});
+
+test('blur, Escape, capture loss and pointer cancellation release the lens without a model write', () => {
+  for (const mode of ['blur', 'Escape', 'lost', 'cancel']) {
+    const h = mountReasoningHarness();
+    const range = () => h.input().props;
+    const flush = () => h.setTree(h.runtime.flush());
+    let captured = null;
+    const target = {
+      focus() {}, getBoundingClientRect: () => ({ left: 0, width: 230 }),
+      setPointerCapture(id) { captured = id; }, hasPointerCapture(id) { return id === captured; },
+      releasePointerCapture(id) { assert.equal(id, captured); captured = null; },
+    };
+    const start = {
+      pointerId: 7, clientX: 205, timeStamp: 1, currentTarget: target,
+      isPrimary: true, button: 0, preventDefault() {}, stopPropagation() {},
+    };
+    range().onPointerDown(start);
+    flush();
+    assert.equal(h.rootControl().props.style['--effort-pos'], 1, 'no jump when grabbed off-centre');
+    range().onPointerMove({ ...start, clientX: 105, timeStamp: 17 });
+    h.raf.runNext(17);
+    flush();
+    assert.equal(h.rootControl().props.style['--effort-pos'], 0.5);
+    assert.ok(h.rootControl().props.style['--effort-glide'] < 0);
+    assert.equal(h.rootControl().props['data-max'], false);
+    assert.equal(findElement(h.tree(), n => n.props?.className === 'cctEffortOrdinal').props.children, '3 / 4');
+    range().onPointerMove({ ...start, clientX: 45, timeStamp: 27 });
+    if (mode === 'blur') range().onBlur();
+    if (mode === 'Escape') range().onKeyDown({ ...start, key: 'Escape' });
+    if (mode === 'lost') { captured = null; range().onLostPointerCapture(start); }
+    if (mode === 'cancel') range().onPointerCancel(start);
+    range().onPointerUp({ ...start, clientX: 45 });
+    flush();
+    assert.equal(captured, null, mode);
+    assert.equal(h.raf.queue.size, 0, mode);
+    assert.equal(h.selections.length, 0, mode);
+    assert.equal(h.rootControl().props['data-dragging'], false);
+    assert.equal(h.rootControl().props['data-max'], true);
+    h.runtime.unmount();
+  }
+});
+
+test('a late drag release never replaces a new host selection or a pending change', () => {
+  for (const change of ['model', 'level', 'pending']) {
+    const h = mountReasoningHarness();
+    const range = h.input().props;
+    range.onPointerDown({
+      pointerId: 1, clientX: 100, button: 0, isPrimary: true, preventDefault() {},
+      currentTarget: { focus() {}, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, width: 230 }) },
+    });
+    if (change === 'model') h.snapshot.current.model = 'different';
+    if (change === 'level') h.snapshot.current.reasoningEffort = 'high';
+    if (change === 'pending') h.snapshot.pending = { ...h.snapshot.current, reasoningEffort: 'high' };
+    range.onPointerUp({ pointerId: 1, clientX: 15 });
+    assert.deepEqual(h.selections, [], change);
+    h.runtime.unmount();
+  }
 });
 
 function makeControllableRaf() {

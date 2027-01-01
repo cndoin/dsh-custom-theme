@@ -12,7 +12,8 @@
    another CLI-managed profile) for every CLI command in this document.
 2. Never hand-edit `dsh.profile.bundles` in a profile's `package.json`. Use
    `dsh plugin --profile <p> add/install/remove`.
-3. Never touch `$DSH_HOME/sessions` or any session file. This plugin does not read them.
+3. Leave `$DSH_HOME/sessions` and all session files alone during installation. The
+   host's chat trash feature manages its own records when invoked from Harness.
 4. `client.js` is committed and generated. Do **not** run `node scripts/build.mjs` as part
    of installation — there is no build step at install time.
 5. If a command fails, report the exact output. Do not retry a destructive command.
@@ -41,7 +42,7 @@ grep -A6 '"dsh"' "$HOME/.dsh/profiles/web/package.json"
 # The generated client half must be present and non-empty.
 wc -c "$HOME/.dsh/plugins/dsh-custom-theme/client.js"
 
-# Optional: run the read-only suite (development only, needs Node >= 22).
+# Optional in a source checkout. Use Node ^24.22.3 or >=26.13.1.
 cd "$HOME/.dsh/plugins/dsh-custom-theme" && npm test
 ```
 

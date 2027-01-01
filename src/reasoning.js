@@ -4,6 +4,8 @@
 // iOS-style refractive drag morph crafted for dsh-custom-theme.
 // See LICENSE for upstream copyright notices.
 const EFFORT_TRACK_INSET = 11;
+const EFFORT_RAIL_INSET = EFFORT_TRACK_INSET + 4;
+const EFFORT_THUMB_RADIUS = 14;
 export const REASONING_CSS = `
 @property --effort-angle {
   syntax: '<angle>';
@@ -23,17 +25,22 @@ export const REASONING_CSS = `
   --effort-indigo: #6d5dfc;
   --effort-violet: #9333ea;
   --effort-orchid: #d946ef;
-  --effort-highlight: var(--dsw-alias-brand-primary, #a881ff);
-  --effort-nebula: color-mix(in srgb, #ad49ea 74%, var(--effort-highlight));
+  --effort-highlight: var(--dsw-alias-state-business-primary, #a881ff);
+  --effort-nebula: color-mix(in srgb, #a346ed 82%, var(--effort-highlight));
   --effort-ink: var(--dsw-alias-label-primary, CanvasText);
   --effort-text-blue: #1d58b8;
   --effort-text-violet: #6d28d9;
-  --effort-tone: color-mix(in srgb, var(--effort-blue), var(--effort-violet) var(--effort-depth, 0%));
+  --effort-tone: color-mix(in oklab, var(--effort-blue), var(--effort-violet) var(--effort-depth, 0%));
+  --effort-glide: 0;
+  --effort-stretch: 0;
+  min-width: 0;
+  box-sizing: border-box;
+  user-select: none;
   position: relative;
   isolation: isolate;
   overflow: visible;
   margin: 6px 4px 6px;
-  padding: 10px 12px 5px;
+  padding: 10px 12px 6px;
   border-radius: 15px;
   color: var(--effort-ink);
   border: 1px solid color-mix(in srgb, var(--effort-ink) 12%, transparent);
@@ -63,8 +70,8 @@ export const REASONING_CSS = `
   pointer-events: none;
   opacity: 0;
   background:
-    radial-gradient(ellipse 130px 52px at calc(12px + (100% - 24px) * var(--effort-pos, 0)) 78%,
-      color-mix(in srgb, var(--effort-tone) 26%, transparent) 0%,
+    radial-gradient(ellipse 112px 50px at calc(27px + (100% - 54px) * var(--effort-pos, 0)) 76%,
+      color-mix(in srgb, var(--effort-tone) 22%, transparent) 0%,
       transparent 74%);
   transition: opacity 240ms ease;
 }
@@ -131,7 +138,7 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
 /* ---- Header & Optical Status Pill ---- */
 .cctEffortHeader {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  width: 100%; padding: 0 1px 2px; border: 0; background: transparent;
+  width: 100%; box-sizing: border-box; padding: 0 1px 2px; border: 0; background: transparent;
   text-align: start; color: inherit; font: inherit; font-size: 13px; font-weight: 500;
   letter-spacing: -0.01em;
   cursor: pointer;
@@ -139,6 +146,7 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
 .cctEffortTitleGroup {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0;
 }
+.cctEffortTitleGroup > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cctEffortGlyph {
   flex: 0 0 auto; width: 14px; height: 14px; display: block;
   color: var(--dsw-alias-label-secondary, var(--effort-ink));
@@ -194,7 +202,7 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
 }
 .cctEffort[data-max="true"] .cctEffortValue {
   color: #ffffff;
-  background: linear-gradient(105deg, #3b82f6, #7c3aed 54%, var(--effort-nebula));
+  background: linear-gradient(105deg, #2256c7, #6731cc 54%, #8634c4);
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,0.42),
     0 2px 10px -2px color-mix(in srgb, var(--effort-nebula) 62%, transparent);
@@ -205,20 +213,30 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
 }
 /* ---- Rail, Recessed Crystal Channel & Liquid Energy Core ---- */
 .cctEffortRail { position: relative; height: 42px; }
+.cctEffort[data-dragging="true"] .cctEffortHeader { opacity: 0; }
+.cctEffort[data-dragging="true"] .cctEffortVisual::before {
+  content: "";
+  position: absolute; inset: -15px 2px auto; height: 6px;
+  background:
+    repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 6px) center left / 100% 3px no-repeat;
+  opacity: 0.19;
+}
 .cctEffortVisual {
   --effort-offset: calc(${EFFORT_TRACK_INSET}px + (100% - ${2 * EFFORT_TRACK_INSET}px) * var(--effort-position));
   position: absolute; inset: 0 4px;
+  container-type: inline-size;
   pointer-events: none;
 }
 .cctEffortTrack {
-  position: absolute; inset: 50% 0 auto; height: 22px;
+  position: absolute; inset: 50% 0 auto; height: 16px;
   overflow: hidden; transform: translateY(-50%);
   border-radius: 999px; corner-shape: round;
   background:
-    linear-gradient(180deg, rgba(0,0,0,0.10), rgba(0,0,0,0.03) 55%, rgba(255,255,255,0.08)),
-    color-mix(in srgb, var(--effort-ink) 10%, transparent);
+    linear-gradient(180deg, rgba(22,36,68,0.07), transparent 70%, rgba(255,255,255,0.15)),
+    color-mix(in srgb, var(--effort-ink) 8%, transparent);
   box-shadow:
-    inset 0 1.5px 3px rgba(0,0,0,0.18),
+    inset 0 1.5px 3px rgba(0,0,0,0.12),
     inset 0 -1px 0.5px rgba(255,255,255,0.22),
     inset 0 0 0 0.5px color-mix(in srgb, var(--effort-ink) 13%, transparent);
 }
@@ -234,7 +252,7 @@ body[data-ds-dark-theme] .cctEffortTrack {
 .cctEffortFill {
   position: absolute; inset: 0 auto 0 0; width: var(--effort-offset);
   border-radius: 999px 0 0 999px;
-  background: linear-gradient(90deg, var(--effort-cyan) 0%, var(--effort-blue) 42%, var(--effort-tone) 100%);
+  background: linear-gradient(98deg, #27b9ec, var(--effort-blue) 34%, var(--effort-tone) 96%);
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,0.52),
     inset 0 -1.5px 2px rgba(0,0,0,0.18),
@@ -246,7 +264,7 @@ body[data-ds-dark-theme] .cctEffortTrack {
   content: "";
   position: absolute;
   inset: 1.5px 2px auto 3px;
-  height: 44%;
+  height: 36%;
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(255,255,255,0.50), rgba(255,255,255,0.06));
   pointer-events: none;
@@ -300,45 +318,53 @@ body[data-ds-dark-theme] .cctEffortTrack {
   background: rgba(255,255,255,0.86);
   box-shadow: 0 0 5px rgba(255,255,255,0.58);
 }
+.cctEffort[data-dragging="true"] .cctEffortStop[data-target="true"] {
+  transform: translate(-50%, -50%) scale(1.45);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--effort-tone) 36%, transparent);
+}
 .cctEffort[data-max="true"] .cctEffortStop { visibility: hidden; }
-/* ---- Floating Liquid-Glass Lens Bubble (visible only while dragging) ---- */
+/* The bubble occupies the header's space only during a gesture. Translate by
+   a fraction of its own width to keep even a long label inside both ends. */
 .cctEffortBubble {
   position: absolute;
-  left: var(--effort-offset);
-  bottom: calc(100% - 2px);
-  padding: 3px 10px;
+  display: flex; align-items: center; gap: 7px;
+  box-sizing: border-box; max-width: 100%;
+  width: max-content;
+  left: calc(var(--effort-position) * 100%);
+  bottom: calc(100% + 1px);
+  padding: 2px 9px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
   line-height: 16px;
   white-space: nowrap;
   color: var(--effort-ink);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #1b1d26) 80%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, Canvas) 88%, var(--effort-tone));
   -webkit-backdrop-filter: blur(14px) saturate(180%);
   backdrop-filter: blur(14px) saturate(180%);
-  border: 0.5px solid rgba(255,255,255,0.34);
+  border: 1px solid color-mix(in srgb, var(--effort-tone) 32%, transparent);
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,0.45),
-    0 6px 18px rgba(0,0,0,0.28);
-  opacity: 0;
-  transform: translate(-50%, 6px) scale(0.88);
-  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    0 3px 8px rgba(12,24,48,0.12);
+  transform: translateX(calc(var(--effort-position) * -100%));
   pointer-events: none;
 }
-.cctEffort[data-dragging="true"] .cctEffortBubble {
-  opacity: 1;
-  transform: translate(-50%, 0) scale(1);
+.cctEffortOrdinal {
+  flex: none; font-size: 10px; font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--effort-ink) 82%, var(--effort-tone));
+  border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  padding-left: 7px;
 }
-/* ---- Apple iOS 26-Inspired Liquid-Glass Optical Lens Droplet Thumb ---- */
+/* ---- Glass lens. The optical layer is clipped, never the focus ring. ---- */
 .cctEffortThumb {
   position: absolute; top: 50%; left: var(--effort-offset);
-  width: 28px; height: 28px; box-sizing: border-box;
+  width: ${2 * EFFORT_THUMB_RADIUS}px; height: ${2 * EFFORT_THUMB_RADIUS}px; box-sizing: border-box;
   transform: translate(-50%, -50%) scale(1);
-  border-radius: 999px; corner-shape: round;
+  border-radius: 999px; corner-shape: round; overflow: hidden;
   /* Translucent crystal dome with curved top specular & luminous rim */
   background:
-    radial-gradient(ellipse 68% 46% at 38% 24%, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.32) 60%, transparent 100%),
-    radial-gradient(circle at 50% 65%, rgba(255,255,255,0.68) 0%, rgba(235,241,252,0.82) 100%);
+    radial-gradient(ellipse 62% 38% at 34% 16%, #fff, rgba(255,255,255,0.18) 72%, transparent),
+    radial-gradient(ellipse at 55% 55%, rgba(255,255,255,0.44) 12%, rgba(243,248,255,0.88) 66%, rgba(209,218,255,0.9));
   -webkit-backdrop-filter: blur(5px) saturate(185%) brightness(1.06);
   backdrop-filter: blur(5px) saturate(185%) brightness(1.06);
   box-shadow:
@@ -350,11 +376,14 @@ body[data-ds-dark-theme] .cctEffortTrack {
     0 0 0 0.75px rgba(15,23,42,0.10);
   transition:
     left 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    width 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    background 200ms ease,
+    transform 290ms cubic-bezier(0.2, 1.65, 0.32, 1),
     box-shadow 220ms ease;
+}
+.cctEffortThumb::before {
+  content: ""; position: absolute; inset: 1px; border-radius: inherit;
+  background:
+    radial-gradient(ellipse 32% 11% at calc(34% + var(--effort-glide) * 18%) 11%, #fff, transparent),
+    radial-gradient(ellipse 45% 14% at calc(66% - var(--effort-glide) * 16%) 92%, #fff, transparent);
 }
 /* Luminous energy core jewel inside the glass droplet. */
 .cctEffortThumb::after {
@@ -375,36 +404,40 @@ body[data-ds-dark-theme] .cctEffortTrack {
   transform: translate(-50%, -50%) scale(1);
   box-shadow: 0 0 8px color-mix(in srgb, var(--effort-tone) 75%, transparent);
 }
-.cctEffortRail:hover .cctEffortThumb {
+.cctEffort:where([data-locked="false"][data-dragging="false"]) .cctEffortRail:hover .cctEffortThumb {
   transform: translate(-50%, -50%) scale(1.07);
 }
-/* Active drag: morphs into a crystal-clear refractive liquid-glass capsule! */
-.cctEffort[data-dragging="true"] .cctEffortThumb {
-  width: 34px;
-  height: 24px;
+/* Speed changes the lens shape and direction shifts the highlights. The
+   horizontal centre and hit area stay fixed relative to the pointer. */
+.cctEffort[data-dragging="true"] .cctEffortRail .cctEffortThumb {
   background:
-    radial-gradient(ellipse 75% 44% at 45% 22%, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.18) 65%, transparent 100%),
-    linear-gradient(180deg, rgba(255,255,255,0.34), rgba(255,255,255,0.14));
-  -webkit-backdrop-filter: blur(3px) saturate(210%) brightness(1.12) contrast(1.08);
-  backdrop-filter: blur(3px) saturate(210%) brightness(1.12) contrast(1.08);
+    radial-gradient(ellipse 85% 40% at calc(42% + var(--effort-glide) * 18%) 12%, #fffe, transparent 84%),
+    radial-gradient(ellipse closest-side, transparent 48%, #ffffff40 84%, #ffffffb0),
+    linear-gradient(145deg, #d6edff36, #ffffff12 48%, #e8d5ff35);
+  -webkit-backdrop-filter: blur(2px) saturate(145%) brightness(1.07);
+  backdrop-filter: blur(2px) saturate(145%) brightness(1.07);
   transition:
-    width 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
-    background 150ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 150ms ease;
-  transform: translate(-50%, -50%) scale(1.06);
+  transform: translate(-50%, -50%) scale(calc(1.36 + var(--effort-stretch) * 0.36), calc(1.04 - var(--effort-stretch) * 0.14));
   box-shadow:
     inset 0 1.5px 1px rgba(255,255,255,0.96),
     inset 1.5px 0 1.5px rgba(186,230,253,0.78),
     inset -1.5px 0 1.5px rgba(245,208,254,0.74),
     inset 0 -1.5px 2px rgba(0,0,0,0.16),
-    0 5px 16px rgba(0,0,0,0.28),
-    0 0 0 2.5px color-mix(in srgb, var(--effort-tone) 34%, transparent);
+    0 4px 9px rgba(0,0,0,0.24),
+    0 0 0 1px color-mix(in srgb, var(--effort-tone) 46%, transparent);
 }
 .cctEffort[data-dragging="true"] .cctEffortThumb::after {
-  opacity: 0.28;
-  transform: translate(-50%, -50%) scale(0.65);
+  /* Magnify the nearest stop as it passes under the transparent lens. The
+     visual's inline container supplies the live travel width, even on zoom. */
+  left: calc(50% + (100cqw - ${2 * EFFORT_TRACK_INSET}px) * var(--effort-delta));
+  width: 5px; height: 6px;
+  opacity: 1;
+  background: #fff;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--effort-tone) 65%, transparent), 0 0 6px #fff;
+  transform: translate(-50%, -50%);
+  transition: none;
 }
 .cctEffort[data-max="true"] .cctEffortThumb {
   box-shadow:
@@ -421,7 +454,7 @@ body[data-ds-dark-theme] .cctEffortTrack {
 }
 .cctEffortRange {
   position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box;
-  margin: 0; appearance: none; background: transparent; outline: none;
+  margin: 0; padding: 0; border: 0; appearance: none; background: transparent; outline: none;
   cursor: grab; touch-action: none;
 }
 .cctEffortRange::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; }
@@ -429,10 +462,10 @@ body[data-ds-dark-theme] .cctEffortTrack {
 .cctEffort[data-dragging="true"] .cctEffortRange { cursor: grabbing; }
 .cctEffortRange[aria-disabled="true"], .cctEffortHeader:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
-  .cctEffort, .cctEffort::before, .cctEffortFill, .cctEffortThumb,
-  .cctEffortThumb::after, .cctEffortValue, .cctEffortValueDot,
-  .cctEffortStop, .cctEffortGlyph, .cctEffortBubble {
-    transition: none;
+  .cctEffort, .cctEffort::before, .cctEffort *, .cctEffort *::after { transition: none !important; }
+  .cctEffort .cctEffortThumb {
+    transform: translate(-50%, -50%) !important;
+    --effort-glide: 0;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -468,20 +501,22 @@ body[data-ds-dark-theme] .cctEffortTrack {
     100% { transform: translate3d(-100%,0,0); opacity: 0; }
   }
 }
-@media (prefers-reduced-transparency: reduce) {
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .cctEffort, .cctEffortBubble, .cctEffortThumb {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
-  .cctEffort { background: var(--dsw-alias-bg-layer-1, #1e2028); }
-  .cctEffortThumb { background: #ffffff; }
+  .cctEffort, .cctEffortBubble { background: var(--dsw-alias-bg-layer-1, Canvas) !important; }
+  .cctEffortThumb { background: #ffffff !important; }
+  .cctEffortThumb::before, .cctEffort::before { display: none; }
 }
 @media (forced-colors: active) {
-  .cctEffortTrack, .cctEffortStop { forced-color-adjust: none; background: GrayText; }
+  .cctEffort * { animation: none !important; }
+  .cctEffortTrack, .cctEffortStop { forced-color-adjust: none; background: GrayText !important; }
   .cctEffortFill, .cctEffortThumb, .cctEffortStop[data-filled="true"] {
-    forced-color-adjust: none; background: Highlight;
+    forced-color-adjust: none; background: Highlight !important;
   }
-  .cctEffortThumb { outline: 1px solid CanvasText; }
+  .cctEffortThumb { outline: 2px solid CanvasText; }
   .cctEffortThumb::after, .cctEffortFill::before, .cctEffort::before, .cctEffort::after { display: none; }
   .cctEffortStars, .cctEffortSweep { display: none; }
 }
@@ -551,6 +586,24 @@ export function reasoningAppearance({ choices, selected, pendingIndex }, preview
   return { position, index, hasPosition, depth, animate };
 }
 
+/** A grab inside the thumb preserves the contact point. A track click seeks
+ *  directly. Cap the grab zone below half a step on densely spaced models. */
+export function effortGrip(rect, clientX, selected, max) {
+  const left = rect.left + EFFORT_RAIL_INSET;
+  const width = Math.max(1, rect.width - 2 * EFFORT_RAIL_INSET);
+  const offset = clientX - (left + width * selected / max);
+  const grabbed = selected >= 0 && Math.abs(offset) <= Math.min(EFFORT_THUMB_RADIUS, width * 0.49 / max);
+  const origin = left + (grabbed ? offset : 0);
+  return x => Math.min(1, Math.max(0, (x - origin) / width));
+}
+
+/** Signed velocity in CSS pixels per millisecond, compressed at flick speeds.
+ *  Keep the coordinates unfiltered so motion styling never steers the value. */
+export function effortGlide(dx, elapsed) {
+  if (!Number.isFinite(elapsed) || elapsed <= 0 || elapsed > 100 || !Number.isFinite(dx)) return 0;
+  return Math.tanh(dx / Math.max(4, elapsed) / 1.2);
+}
+
 /**
  * Latest-wins batching for high-frequency pointer samples.
  *
@@ -599,7 +652,7 @@ const NATIVE_EFFORT_ATTR = 'data-cct-native-effort-hidden';
 
 /**
  * Hide the host's duplicate native Effort row while the flagship inline
- * slider is mounted. rc.4's ModelSelect renders two direct menuitem buttons
+ * slider is mounted. 0.4.0-rc.2's ModelSelect renders a material div then two menuitem buttons
  * (Model, Effort) before plugin options. We mark only the second direct host
  * button: disabling it excludes it from the host's arrow-key row query, and
  * the plugin stylesheet hides it. Everything is restored on unmount so turning
@@ -650,11 +703,14 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
       typeof cancelAnimationFrame === 'function' ? id => cancelAnimationFrame(id) : null,
     );
   }
-  React.useEffect(() => () => previewFrame.current?.cancel(), []);
+  React.useEffect(() => () => endGesture(), []);
   React.useEffect(() => hideDuplicateNativeEffort(rootRef.current), []);
   const { choices, selected } = view;
   const max = choices.length - 1;
-  const { position, index, hasPosition, depth, animate } = reasoningAppearance(view, preview, locked);
+  React.useEffect(() => {
+    if (gesture.current && (locked || selected !== gesture.current.selected)) cancelGesture();
+  }, [locked, selected]);
+  const { position, index, hasPosition, depth, animate } = reasoningAppearance(view, preview?.position ?? null, locked);
   const label = hasPosition ? choices[index].label : view.current.reasoningEffort;
   const effortId = choices[index].id;
   const colored = hasPosition && effortId !== undefined && !/^(?:off|none)$/i.test(effortId);
@@ -680,22 +736,30 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
     }
   }
 
-  function pointerPosition(clientX, rect) {
-    const inset = EFFORT_TRACK_INSET + 4;
-    return Math.min(1, Math.max(0, (clientX - rect.left - inset) / Math.max(1, rect.width - 2 * inset)));
+  function endGesture() {
+    const active = gesture.current;
+    gesture.current = null;
+    previewFrame.current?.cancel();
+    if (active?.settle != null) clearTimeout(active.settle);
+    if (active?.target.hasPointerCapture?.(active.pointerId)) {
+      active.target.releasePointerCapture(active.pointerId);
+    }
   }
 
   function cancelGesture() {
-    gesture.current = null;
-    previewFrame.current?.cancel();
+    endGesture();
     setPreview(null);
   }
 
   return h('div', {
     ref: rootRef,
     className: 'cctEffort', 'data-dragging': preview !== null, 'data-max': animate,
-    'data-colored': colored,
-    style: { '--effort-depth': `${depth * 100}%`, '--effort-pos': position },
+    'data-colored': colored, 'data-locked': locked,
+    style: {
+      '--effort-depth': `${depth * 100}%`, '--effort-pos': position,
+      '--effort-glide': preview?.glide ?? 0, '--effort-stretch': Math.abs(preview?.glide ?? 0),
+      '--effort-delta': index / max - position,
+    },
   },
     h('button', {
       type: 'button', role: 'menuitem', className: 'cctEffortHeader', disabled: locked,
@@ -733,12 +797,15 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
       choices.map((choice, step) => {
         const stop = step / max;
         return h('span', {
-          key: choice.id ?? 'provider-default', className: 'cctEffortStop',
+          key: choice.id === undefined ? 'provider-default' : `effort:${choice.id}`, className: 'cctEffortStop',
           'data-filled': colored && stop <= position,
+          'data-target': index === step,
           style: { left: `calc(${stop * 100}% + ${(1 - 2 * stop) * EFFORT_TRACK_INSET}px)` },
         });
       }),
-      hasPosition && h('span', { className: 'cctEffortBubble' }, label),
+      preview !== null && h('span', { className: 'cctEffortBubble' },
+        h('span', { className: 'cctEffortValueText', dir: 'auto' }, label),
+        h('span', { className: 'cctEffortOrdinal' }, `${index + 1} / ${choices.length}`)),
       hasPosition && h('span', { className: 'cctEffortThumb' })),
       h('input', {
         ref: range, className: 'cctEffortRange', type: 'range', min: 0, max, step: 1, value: index,
@@ -753,32 +820,48 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
             cancelGesture();
           }
         },
+        onBlur: () => { if (gesture.current) cancelGesture(); },
         onChange: event => { if (gesture.current === null) void commit(event.currentTarget.valueAsNumber); },
         onPointerDown: event => {
-          if (locked || saving.current || gesture.current !== null || !event.isPrimary || event.button !== 0) return;
+          if (!event.isPrimary || event.button !== 0) return;
           event.preventDefault();
-          event.currentTarget.focus({ preventScroll: true });
-          event.currentTarget.setPointerCapture(event.pointerId);
+          if (locked || saving.current || gesture.current !== null) return;
+          const target = event.currentTarget;
+          target.focus({ preventScroll: true });
+          target.setPointerCapture(event.pointerId);
           // Measure once per gesture: layout does not change while the pointer
           // is captured, and every move can reuse the same track rectangle.
-          const rect = event.currentTarget.getBoundingClientRect();
-          gesture.current = { pointerId: event.pointerId, selected, rect };
-          setPreview(pointerPosition(event.clientX, rect));
+          const positionAt = effortGrip(target.getBoundingClientRect(), event.clientX, selected, max);
+          gesture.current = {
+            pointerId: event.pointerId, selected, target, positionAt,
+            x: event.clientX, time: event.timeStamp, settle: null,
+          };
+          setPreview({ position: positionAt(event.clientX), glide: 0 });
         },
         onPointerMove: event => {
           const active = gesture.current;
           if (active?.pointerId !== event.pointerId) return;
           // Coalesce the flood of high-polling-rate move events into at most
           // one React render per animation frame; the final sample wins.
-          previewFrame.current?.push(event.clientX, clientX => {
-            if (gesture.current === active) setPreview(pointerPosition(clientX, active.rect));
+          previewFrame.current?.push({ x: event.clientX, time: event.timeStamp }, ({ x, time }) => {
+            if (gesture.current !== active) return;
+            const position = active.positionAt(x);
+            const glide = effortGlide(x - active.x, time - active.time);
+            active.x = x;
+            active.time = time;
+            setPreview({ position, glide });
+            // Relax on a stationary hold. No polling or idle animation loop.
+            if (active.settle != null) clearTimeout(active.settle);
+            active.settle = glide === 0 ? null : setTimeout(() => {
+              if (gesture.current === active) setPreview({ position, glide: 0 });
+            }, 80);
           });
         },
         onPointerUp: event => {
           const active = gesture.current;
           if (active?.pointerId !== event.pointerId) return;
           const startedAt = active.selected;
-          const nextIndex = Math.round(pointerPosition(event.clientX, active.rect) * max);
+          const nextIndex = Math.round(active.positionAt(event.clientX) * max);
           cancelGesture();
           void commit(nextIndex, startedAt);
         },

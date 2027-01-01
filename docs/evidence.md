@@ -8,11 +8,80 @@ mostly third-party code). Everything a contributor needs to re-verify the plugin
 
 ## DSH integration facts
 
-Verified against the locally installed DeepSeek Harness client bundles
-(`0.3.0-rc.1`, `desktop` profile; every 0.2.2-rc.5 finding below was re-checked against it,
-and the rows that changed are marked), by reading the shipped JavaScript — not by guessing
-selectors. The live runtime was re-verified on **0.3.0-rc.4** on 2026-12-18; that audit is
-recorded first below, and the older tables remain as historical evidence.
+Verified against the locally installed DeepSeek Harness client bundles, by reading the shipped
+JavaScript/CSS — not by guessing selectors. The live runtime was last re-verified on
+**0.4.0-rc.2** on 2027-01-01; that audit is recorded first below. The 0.3.0-rc.4 and older
+audits remain as historical evidence.
+
+### Live re-verification on DSH 0.4.0-rc.2 (2027-01-01)
+
+- **Version and version gate:** `cordis_inspect` Host `Runtime.getVersion` returned
+  `0.4.0-rc.2`. The profile bundle report refused v2.4.1 with `incompatible-version`
+  because its `engines.dsh` was `^0.3.0-rc.4`. v2.5.0 declares `^0.4.0-rc.2`.
+- **Official upgrade guides:** the installed `docs/upgrade-guide/README.md` was read from
+  `v0.3.0-rc.4` through `v0.4.0-rc.2`. Guides whose surfaces this plugin names:
+  `workspace-environment`, `workspace-client-environments`, `workspace-identity-by-id`,
+  `session-persistence-deletion-members`, `transcript-width-variables`,
+  `conversation-scroll-marks`, `cordis-associate-colon`, `cordis-event-options`, and
+  `auxiliary-models`. The remaining items (agent factory/loop, compaction, credentials, CUA,
+  forge/worktree, session directory readers, tool registry selector, session history/search,
+  explicit-host workspace files, client commands, input trigger, PTC, subagents, team menu)
+  do not reach an import, service, event, slot, or stored datum this plugin uses.
+- **Workspace environment v3 / conversation trash:** the host no longer exposes
+  `Workspace.path` or `status()`, but the client `WorkspaceView` still carries `workspaceId`,
+  `title`, `path` (the default environment's main directory) and `sessionIds`;
+  `workspaces.list.getSnapshot()` / `subscribe()` and `workspaces.delete(id)` remain.
+  On the host, `workspaceRegistry.archivedSessionIds`, `archiveSession`,
+  `unarchiveSession` and `WorkspaceActiveSessionError.activity` remain, and
+  `archiveSession(id)` still rejects an active session with that error. JSONL
+  persistence keeps public `config.root`; `SessionPersistence` gained deletion members but
+  this plugin is only a consumer of `list` / `stat` / `open` / `close`. Session directories
+  are still `encodeSegment(id)` (identity for the ids the trash accepts) and project
+  directories are `--<projectKey>--`, which still satisfy the trash's safe-name check.
+  `--archive-session`-style session stop and session search changes are not used.
+- **Theme tokens:** live `Theme.listTokens` now reports the 14 documented built-in tokens.
+  `overrideTokens` validation still accepts arbitrary `{ light, dark }` string pairs, and
+  `exportInspectTokens()` folds registered themes and override-only names into the report.
+  Extracting every `--dsw-*` declaration from the 0.4.0-rc.2 `@deepseek-ai` stylesheets yields
+  **453 names, identical to the previous snapshot**; every high-traffic colour token in the
+  new usage rows is still emitted by `buildOverrides`. The new
+  `--dsw-desktop-window-tint` is declared only in Electron's
+  `renderer/assets/window-material.css` / welcome material, not in the Web token sheet, and
+  is deliberately not overridden by `ctx.theme.overrideTokens`.
+- **Model menu / reasoning slider:** `ModelDirectoryState` keeps `current`, `groups`,
+  `routable`, `pending`, `status`, `error`, and `ModelDirectory.select()` keeps its shape.
+  `conversation.input.model.options` still has owner props `locked` and `reportFailure`.
+  0.4.0-rc.2's `MenuSurface` now renders a non-interactive material `<div>` as the first child
+  of the menu root, before the native Model / Effort `button[role="menuitem"]` rows.
+  `hideDuplicateNativeEffort` filters direct children by `BUTTON[role="menuitem"]`, so it
+  still marks only the Effort row and restores it on unmount. The native root still uses
+  `data-model-menu=""` and `role="menu"` for the root pane.
+- **Slots / DOM hooks:** live Slots still expose `settings.section`, `settings.section.icon`,
+  `conversation.input.model.options`, `shell.overlay`, and
+  `sidebar.workspaces.session.menu.item` (the last supplies `sessionId`, `displayTitle` and
+  `useMenuOpenState`, unchanged). `data-composer-card` (InputBar), `data-ds-dark-theme`
+  (theme presenter), `data-window-drag` (ConversationHeader/TabPanel),
+  `data-window-drag-exclude` (TabPanel), and the preload-written `dataset.platform` /
+  `dataset.windowsTitlebar` markers all remain in 0.4.0-rc.2.
+- **Not used by this plugin:** neither `--dsh-chat-content-width` /
+  `--dsh-composer-card-max-width`, nor `data-conversation-overscroll`,
+  `data-conversation-scroll-anchor`, `data-conversation-composer-overlay`,
+  `data-conversation-scroll` appears in the plugin's sources; the transcript/scroll-mark
+  migrations therefore need no code change.
+- **Fixtures:** regenerated `dsh-token-defs.txt` (760 declaration lines), `dsh-token-names.json`
+  (543 names), and `token-usage.json` (378 rows) from 0.4.0-rc.2's shipped `@deepseek-ai`
+  CSS; core tests pass against them. The older 0.3.x tables below are historical.
+- **Windows desktop:** the linked plugin appeared as running at version 2.5.0.
+  The settings page showed the Balanced sample at 14% and 10 px. A press produced a
+  ripple inside the sample. The checked indicator was legible in the stock dark theme.
+  The model menu exposed one slider alongside the model and team controls.
+  A short drag from the edge of the lens retained the original effort.
+- **Isolated Chrome checks:** the built client ran with React and a test directory
+  that simulated pending and confirmed selections. Checked the first and last
+  stops, long level names, keyboard selection, cancellation, external state changes,
+  motion and forced-colour preferences, sample isolation, preset changes, host
+  resizing and 320/380/564 px settings widths. The README image uses this fixture.
+  No live provider request, macOS test or GPU benchmark was part of this check.
 
 ### Live re-verification on DSH 0.3.0-rc.4 (2026-12-18)
 

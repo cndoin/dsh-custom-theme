@@ -404,6 +404,12 @@ function rgba(hex, alpha) {
 /** Round to three decimals so generated CSS stays stable across re-applies. */
 const num = (value) => Number(value.toFixed(3));
 
+/** A live scene has no URL. Keep CSS, shell opacity and caption hit testing
+ * on the same activation rule when switching between scenes and files. */
+export function hasWallpaper(backdrop) {
+  return backdrop.enabled === true && (backdrop.kind === 'live' || backdrop.source !== '');
+}
+
 /**
  * CSS for the wallpaper layer and the composer glass.
  *
@@ -435,10 +441,7 @@ export function buildBackdropCss(backdrop, captionFill) {
   // wallpaper switch is off (the first version gated everything behind
   // `enabled && source`, so ticking "liquid glass" alone silently did nothing).
   if (backdrop.enabled !== true && backdrop.glass !== true) return '';
-  // A procedural scene has no URL by design, so "does this backdrop have
-  // artwork?" is answered by the kind, not by the source string.
-  const hasMedia = backdrop.enabled === true
-    && (backdrop.kind === 'live' || backdrop.source !== '');
+  const hasMedia = hasWallpaper(backdrop);
   const blur = backdrop.performance ? Math.min(backdrop.blur, 8) : backdrop.blur;
   const dim = num(backdrop.dim / 100);
 
@@ -808,7 +811,7 @@ html[data-windows-titlebar] body [id^="dsh-pet-baifan"] * {
  * @param backdrop - normalised backdrop.
  * @returns CSS text.
  */
-export function buildGlassCss(backdrop) {
+export function buildGlassCss(backdrop, preview = false) {
   const alpha = num(backdrop.glassOpacity / 100);
   const lite = isLiteGlass(backdrop);
   // The single biggest cost is the backdrop-filter chain. The lite preset uses
@@ -819,8 +822,13 @@ export function buildGlassCss(backdrop) {
   const hi = num(backdrop.glassHighlight / 100);
   const sh = num(backdrop.glassShadow / 100);
   const radius = backdrop.glassRadius;
-  const card = `body[${GLASS_ATTR}="on"] [data-composer-card]`;
-  const surface = `${card}:where(:not([data-error], [aria-invalid="true"], [data-dragging]))`;
+  // The sample is a private settings surface. Never mark it as a real
+  // composer or enable the user's glass switch to render a preview.
+  const host = preview ? 'body' : `body[${GLASS_ATTR}="on"]`;
+  const card = preview ? '.cctAtelier .cctGlassSample' : '[data-composer-card]';
+  const normal = ':where(:not([data-error], [aria-invalid="true"], [data-dragging]))';
+  const surface = `${host} ${card}${normal}`;
+  const day = `${host}:not([data-ds-dark-theme]) ${card}${normal}`;
   // The native workspace picker uses ::after for its own dashed outline.
   const lightSurface = `${surface}:where(:not([class*="_cardWorkspaceTrigger"]))`;
   const water = !lite && !backdrop.performance ? backdrop.refract / 24 : 0;
@@ -852,6 +860,9 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
     --glass-x: 50%;
     --glass-y: 16%;
     --glass-glow: 0.30;
+    --glass-plate: var(--dsw-specific-input-major, Canvas);
+    --glass-tint: var(--dsw-alias-state-business-primary, #609eff);
+    --glass-veil: 0%;
     ${transition}
   }
   ${surface}::before {
@@ -864,8 +875,12 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
     /* Convex liquid-glass sheen + Fresnel grazing perimeter (inspired by PlugFox/g1455). */
     background-image:
       linear-gradient(180deg,
-        rgba(255,255,255,${num(hi * 0.24)}) 0%,
-        rgba(255,255,255,${num(hi * 0.06)}) 26%,
+        color-mix(in srgb, var(--glass-plate) var(--glass-veil), transparent) 0%,
+        color-mix(in srgb, var(--glass-plate) var(--glass-veil), transparent) 48%,
+        transparent 100%),
+      linear-gradient(180deg,
+        rgba(255,255,255,${num(hi * 0.18)}) 0%,
+        rgba(255,255,255,${num(hi * 0.035)}) 26%,
         transparent 58%,
         rgba(255,255,255,${num(hi * 0.08)}) 100%),
       linear-gradient(135deg,
@@ -873,7 +888,7 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
         transparent 28%,
         transparent 72%,
         rgba(233,213,255,${num(hi * 0.12)}) 100%);
-    background-color: color-mix(in srgb, var(--dsw-specific-input-major, #202024) ${Math.round(alpha * 100)}%, transparent);
+    background-color: color-mix(in srgb, var(--glass-plate) ${Math.round(alpha * 100)}%, transparent);
     box-shadow:
       inset 0 0 0 1px rgba(255,255,255,${num(hi * 0.36)}),
       inset 0 1px 0.5px rgba(255,255,255,${num(hi * 0.56)}),
@@ -885,7 +900,7 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
     backdrop-filter: ${filter};
   }
   /* Light-mode optical calibration: keep rim crisp on bright canvases. */
-  body[${GLASS_ATTR}="on"]:not([data-ds-dark-theme]) [data-composer-card]:where(:not([data-error], [aria-invalid="true"], [data-dragging]))::before {
+  ${day}::before {
     box-shadow:
       inset 0 0 0 1px rgba(255,255,255,${num(Math.min(0.85, hi * 0.72))}),
       inset 0 1px 0.5px rgba(255,255,255,${num(Math.min(0.95, hi * 0.88))}),
@@ -908,6 +923,10 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
         rgb(255 255 255 / calc(var(--glass-ripple-alpha) * ${num(0.14 + 0.32 * water)})) var(--glass-ripple-size),
         rgb(186 230 253 / calc(var(--glass-ripple-alpha) * ${num(0.06 + 0.14 * water)})) calc(var(--glass-ripple-size) + ${Math.max(4, Math.round(rippleFeather * 0.45))}px),
         transparent calc(var(--glass-ripple-size) + ${rippleFeather}px)),` : ''}
+      ${water > 0 ? `radial-gradient(ellipse 104px 3px at var(--glass-x) 0%,
+        rgb(255 255 255 / ${num(hi * 1.16)}) 0%, transparent 100%),
+      radial-gradient(ellipse 140px 6px at calc(100% - var(--glass-x)) 100%,
+        color-mix(in srgb, var(--glass-tint) ${Math.round(hi * 56)}%, transparent), transparent 100%),` : ''}
       radial-gradient(ellipse 240px 26px at var(--glass-x) -4px,
         rgb(255 255 255 / ${num(hi * 0.46)}) 0%,
         rgb(196 226 255 / ${num(hi * 0.16)}) 46%,
@@ -926,7 +945,7 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
       0 4px 12px -2px rgba(0,0,0,${num(sh * 0.42)}),
       0 1px 2px rgba(0,0,0,${num(sh * 0.24)});
   }
-  body[${GLASS_ATTR}="on"]:not([data-ds-dark-theme]) [data-composer-card]:where(:not([data-error], [aria-invalid="true"], [data-dragging])):not(:focus-within) {
+  ${day}:not(:focus-within) {
     border-color: rgba(15,23,42,${num(Math.max(0.08, hi * 0.18))});
     box-shadow:
       0 12px 32px -8px rgba(15,23,42,${num(sh * 0.55)}),
@@ -934,6 +953,9 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
       0 0 0 0.5px rgba(255,255,255,${num(Math.min(0.85, hi * 0.7))});
   }
   ${surface}:focus-within { --glass-glow: 0.58; }
+  /* Lift the original input colour behind the draft on focus. Leave the
+     footer and the host's focus stroke clear, and respect zero opacity. */
+  ${surface}:focus-within { --glass-veil: ${Math.round(Math.min(0.32, alpha * 1.65) * 100)}%; }
   ${lite ? '' : `${surface}:hover { --glass-glow: 1; }`}
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -961,7 +983,11 @@ ${water > 0 ? `@media (prefers-reduced-motion: reduce) {
     -webkit-backdrop-filter: none;
     filter: none;
   }
-  ${surface}::before { content: none; }
+  ${surface}::before {
+    content: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
   ${lite ? '' : `${lightSurface}::after { content: none; }`}
 }
 `;
@@ -1046,7 +1072,7 @@ export function restingGlassVars() {
  *   real theme value is available for a token.
  */
 export function buildBackgroundTokens(backdrop, themeTokens = {}) {
-  if (backdrop.enabled !== true || backdrop.source === '') return {};
+  if (!hasWallpaper(backdrop)) return {};
   // Keep enough of the surface colour that text stays readable; the scrim
   // supplies the rest of the contrast.
   const keep = clampNumber(backdrop.surfaceOpacity, 25, 95, DEFAULT_BACKDROP.surfaceOpacity);

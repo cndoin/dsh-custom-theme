@@ -1,5 +1,5 @@
 /**
- * Compatibility guardrails for the verified DSH 0.3.0-rc.4 surface.
+ * Compatibility guardrails for the verified DSH 0.4.0-rc.2 surface.
  * Behavioural tests for the model-menu migration live in perf.test.mjs.
  */
 import test from 'node:test';
@@ -13,10 +13,10 @@ const read = path => readFile(join(root, path), 'utf8');
 const pkg = JSON.parse(await read('package.json'));
 const client = await read('client.js');
 
-test('manifest targets verified rc.4 and drops the internal primitives inject', () => {
-  assert.equal(pkg.version, '2.4.1');
-  assert.equal(pkg.engines.dsh, '^0.3.0-rc.4',
-    'only the 0.3 candidate line re-verified against the live rc.4 API is claimed');
+test('manifest targets verified 0.4.0-rc.2 and drops the internal primitives inject', () => {
+  assert.equal(pkg.version, '2.5.0');
+  assert.equal(pkg.engines.dsh, '^0.4.0-rc.2',
+    'only the 0.4 candidate line re-verified against the live 0.4.0-rc.2 API is claimed');
   assert.ok(pkg.dsh.bundle.patch === './cordis.patch.yml');
   assert.equal(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives'), false);
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-model-selection'));

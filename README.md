@@ -5,9 +5,11 @@ Import themes from **[tweakcn](https://tweakcn.com)**, **VS Code JSON/JSONC**, o
 
 [中文说明](README.zh-CN.md) · [Online Theme Playground](docs/playground/index.html) · [Install with an AI agent](docs/ai-install.md)
 
-![Schematic preview of the light and dark palettes, wallpaper, and glass composer](assets/showcase.png)
+![Light and dark glass previews beside the reasoning slider during a drag and at maximum effort](assets/liquid-glass.png)
 
-> The image above is a **schematic illustration**, not a screenshot of the running app.
+These are the v2.5.0 controls rendered with sample model data. The active model supplies the levels and labels.
+
+**v2.5.0 targets DeepSeek Harness 0.4.0-rc.2.** If you are on 0.3.0-rc.4, stay on [v2.4.1](https://github.com/cndoin/dsh-custom-theme/releases/tag/v2.4.1).
 
 ---
 
@@ -16,7 +18,7 @@ Import themes from **[tweakcn](https://tweakcn.com)**, **VS Code JSON/JSONC**, o
 | | |
 | --- | --- |
 | **Two palettes from one paste** | `:root { … }` → light, `:root.dark { … }` → dark. A single-palette theme gains a legible companion automatically. |
-| **Whole-UI coverage** | 156–180 design tokens per theme: alias layer, specific surfaces, sidebar glass and wash, onboarding, focus rings, radii, fonts, and 38 static colour ramps. Light and dark are delivered separately. |
+| **Whole-UI coverage** | 192–204 design tokens per theme: alias layer, specific surfaces, sidebar glass and wash, onboarding, focus rings, radii, fonts, and 38 static colour ramps. Light and dark are delivered separately. |
 | **Master switch** | Turn the theme off without deleting it. Your CSS survives; the stock UI comes back; one click restores the look. |
 | **42-preset searchable gallery** | All 42 tweakcn presets rendered as dual light/dark tiles with live search, plus Visual Palette Studio (zero-CSS color pickers) and Saved Theme Library with JSON backup. |
 | **Multi-format import** | Accepts tweakcn/shadcn CSS & registry JSON, **VS Code color theme JSON/JSONC**, **Base16/Base24 YAML & JSON**, and `dsct1:` share codes. |
@@ -29,10 +31,14 @@ Import themes from **[tweakcn](https://tweakcn.com)**, **VS Code JSON/JSONC**, o
 | **Floating quick dock & conflict guard** | Optional collapsible corner pill for live tweaking while viewing chats, plus automatic conflict detection for overlapping DSH appearance plugins. |
 | **Interaction effects** | Optional fade-in for new reply text, button feedback and glass that stays visible while typing. |
 | **Reasoning effort** | Drag the slider in the composer's model menu and release to apply a level to the current session. Levels and labels come from the active model. The color gets stronger with higher levels, and only the highest level sparkles. The slider is hidden when there is no choice. To use the keyboard, focus Reasoning effort, press Enter, then use the arrow keys. |
-| **Offline, no telemetry** | Everything runs in the renderer. No network requests, no analytics, no account. |
+| **Local storage** | Appearance preferences stay in the renderer. The host handles recoverable chat deletion. Remote wallpapers load from the address you supply. |
 
 Turn the slider on or off under **Settings → Custom theme → Enable reasoning effort slider**.
-It starts on. The built-in effort menu stays available.
+It starts on. Turn it off to restore the built-in effort menu. Grab the lens anywhere
+to preserve your grip, or click the track to jump directly. Speed stretches the lens
+and direction shifts the highlights. The floating label shows the level and its position
+in the model's list. Press Esc to cancel. The starfield plays on hover or focus once
+the host confirms the highest level.
 The blue-to-violet track and starfield are adapted from
 [Bai-2008/dsh-better-panel](https://github.com/Bai-2008/dsh-better-panel) (MIT).
 
@@ -67,38 +73,58 @@ for CSS Custom Highlights. Wallpaper, glass and interaction effects start off.
 
 ### Requirements
 
-- DeepSeek Harness with a CLI-managed profile (`web` by default). The **desktop** profile is
-  owned by the Electron app: the `dsh` CLI refuses to write it, so install there through the
-  app's own plugin manager instead — see the note below.
+- **Desktop** users can add `https://github.com/cndoin/dsh-custom-theme` through the in-app
+  plugin manager or check for updates on the installed plugin. After applying changes,
+  open **Settings → Custom theme → Canvas & glass**. The commands below are for CLI-managed
+  profiles such as `web`.
 - Node.js 24.22.3 or a newer 24.x, or 26.13.1 and above (see `engines.node`), for development
   and rebuilding `client.js`. **Running the plugin needs no build step**: the generated
   `client.js` is committed.
-- **Compatibility (verified 2026-12-14 against the installed 0.3.0-rc.1 build): DSH
-  0.2.2-rc.5 and 0.3.0-rc.1** — `engines.dsh` is `^0.2.2-rc.5 || ^0.3.0-rc.1`. Every runtime
-  contract was re-checked inside the current `app.asar`: the `__ModuleLoader__.load({ id,
-  factory })` closure factory, `ctx.theme.overrideTokens` (still requires a `{ light, dark }`
-  pair), `ctx.locale.register` / `bind`, the four slots this plugin registers into
+- **Compatibility (verified 2027-01-01 against the installed 0.4.0-rc.2 build): DSH
+  0.4.0-rc.2** — `engines.dsh` is `^0.4.0-rc.2`. Every runtime contract was re-checked
+  inside the current `app.asar`: the `__ModuleLoader__.load({ id, factory })` closure
+  factory, `ctx.theme.overrideTokens` (still requires a `{ light, dark }` pair),
+  `ctx.locale.register` / `bind`, the slots this plugin registers into
   (`settings.section`, `settings.section.icon`, `conversation.input.model.options`,
-  `sidebar.workspaces.session.menu.item`), the generator form of `ctx.effect` that
-  `slots.inject` relies on, the `connection.fetch.register` exact-route contract
-  (`{ path, methods, requestBody, fetch }`), and the stable `body[data-ds-dark-theme]` /
-  `html[data-windows-titlebar]` / `html[data-platform="darwin"]` / `[data-composer-card]` /
-  `[data-window-drag]` / `[data-window-drag-exclude]` selectors — none were renamed.
-  Three things did change in 0.3.0, and this release follows them:
-  1. **`SessionHeader.createdAt` became epoch milliseconds instead of an ISO string.** The
-     trash's "the session has not changed" check compared strings, so after the upgrade every
-     delete would have been refused as `changed`. Both shapes are now accepted, and trash
-     records written by an older build still restore.
-  2. **`JsonlSessionPersistence` no longer exposes `root`**; the resolved path lives on the
-     constructor config as `config.root`. The host half reads either.
-  3. **The token sheet gained and lost entries**: `appearance-selected-fill` /
-     `appearance-selected-border` are new and now map to the theme's accent and ring;
-     `bg-presentation-stage` is DSH's fixed near-black slide stage and is deliberately left
-     alone so a light theme cannot flood it white.
+  `shell.overlay`, `sidebar.workspaces.session.menu.item`), the generator form of
+  `ctx.slots.inject` used for the settings section, the `connection.fetch.register`
+  exact-route contract (`{ path, methods, requestBody, fetch }`), the host services
+  `connection`, `workspaceRegistry`, `sessionPersistence` and `sessions`, and the stable
+  `body[data-ds-dark-theme]` / `html[data-windows-titlebar]` /
+  `html[data-platform="darwin"]` / `[data-composer-card]` / `[data-window-drag]` /
+  `[data-window-drag-exclude]` selectors — none were renamed.
+  What 0.4.0-rc.2 changed, and why this release is compatible:
+  1. **`engines.dsh` moved to `^0.4.0-rc.2`.** 0.4.0-rc.2 refused v2.4.1 with
+     `incompatible-version` because the old `^0.3.0-rc.4` range excludes 0.4.x; the
+     bundle and its client entry load again.
+  2. **Workspaces own an environment (storage v3).** The host `Workspace.path` /
+     `status()` were removed, but the Web projection (`WorkspaceView`) still carries
+     `workspaceId`, `title`, `path` (now the default environment's main directory), and
+     the client `workspaces.list` snapshot is unchanged. The trash still uses
+     `workspaceRegistry.archivedSessionIds` / `archiveSession` / `unarchiveSession`,
+     `WorkspaceActiveSessionError.activity`, and `workspaces.delete(id)`; session
+     directories and project keys are still `encodeSegment(id)` / `projectKey(cwd)`, so
+     the move/restore path logic is unchanged.
+  3. **`Theme.listTokens` now reports only the 14 documented built-in tokens.** The full
+     shipped stylesheet still declares the same 453 `--dsw-*` names, and `overrideTokens`
+     still accepts arbitrary `{ light, dark }` pairs. Every high-traffic colour token
+     remains mapped; `--dsw-desktop-window-tint` is a desktop renderer-shell material
+     outside the Web token sheet and is deliberately not overridden.
+  4. **Model-menu root inserts a non-interactive material `<div>` before its buttons**
+     (`MenuSurface`). The duplicate-Effort suppression filters direct children by
+     `BUTTON[role="menuitem"]`, so it still marks only the native Effort row and restores
+     it on unmount. `ModelDirectoryState` and the `conversation.input.model.options`
+     owner props (`locked`, `reportFailure`) are unchanged.
+  5. **Transcript width variables and conversation scroll marks moved** to the message
+     column and scrollport; this plugin reads neither, and its CSS never depended on them.
+  6. **Cordis listener options, colon service keys, session search and auxiliary-model
+     moves** are not used by this plugin; `sessionPersistence` only receives documented
+     consumer calls (`list`, `stat`, `open`, `close`).
 
   The Windows and macOS window adapters (the Windows caption-drag repair, the macOS `no-drag`
   exemption for the wallpaper layer) depend on the `dataset.windowsTitlebar` and
-  `dataset.platform` markers that the preload scripts still write, so their logic is unchanged.
+  `dataset.platform` markers that the preload scripts still write in 0.4.0-rc.2, so their
+  logic is unchanged.
 
 ### Three commands
 
@@ -113,26 +139,20 @@ Then restart the host (`dsh web`) — the host half mounts only at process start
 ### Offline / no-git install
 
 Every [release](https://github.com/cndoin/dsh-custom-theme/releases) carries a
-`dsh-custom-theme-<version>.tgz` attachment. It contains exactly the files the plugin needs at
-runtime (15 files, ~398 kB) — the generated `client.js` is included, so **no build step and no
-network access** are required:
+`dsh-custom-theme-<version>.tgz` attachment and a `SHA256SUMS.txt` checksum file.
+Download both to the same directory and check the hash before extracting.
+The archive includes the built `client.js`.
 
 ```bash
+sha256sum -c SHA256SUMS.txt
 mkdir -p "$HOME/.dsh/plugins/dsh-custom-theme"
-tar -xzf dsh-custom-theme-1.8.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
+tar -xzf dsh-custom-theme-2.5.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
 dsh plugin --profile web add link:"$HOME/.dsh/plugins/dsh-custom-theme"
 dsh plugin --profile web install
 ```
 
-Verify the download against the hash published in the release notes:
-
-```bash
-sha256sum dsh-custom-theme-1.8.0.tgz
-# compare with the value printed on the v1.8.0 release page
-```
-
-The hash is deliberately not repeated here: `README.md` is itself inside the tarball, so a
-recorded hash would invalidate itself the moment the README changed.
+On Windows, compare `Get-FileHash .\dsh-custom-theme-2.5.0.tgz -Algorithm SHA256`
+with the value in the checksum file.
 
 > **Not on npm.** The name `dsh-custom-theme` on the public registry belongs to a different
 > author (`Sparrived`, v0.10.0) and is unrelated to this project. This plugin is distributed
@@ -188,25 +208,23 @@ the non-destructive one.
 
 ### Theme gallery
 
-Fourteen built-in presets, each drawn as a two-tone tile: the left half is the preset's light
-palette (page / primary / accent / ink), the right half its dark palette. Clicking a tile loads
-that preset into the paste box — **it does not apply by itself**, so you can still adjust the
-mapping switches first. Claude / Amethyst Haze / T3 Chat / Catppuccin / Notebook / Nature /
+Forty-two built-in presets, each drawn as a two-tone tile: the left half is the preset's light
+palette (page / primary / accent / ink), the right half its dark palette. Clicking a tile
+**applies it immediately** and fills the paste box for further editing.
+Claude / Amethyst Haze / T3 Chat / Catppuccin / Notebook / Nature /
 Ocean Breeze / Midnight Bloom / Solar Dusk / Cyberpunk / Starry Night / Neo Brutalism / Mono /
-Candyland.
+Candyland, and 28 more.
 
 ### Readability check
 
 Every applied theme is graded against **WCAG 2.1** contrast for the scheme you are currently
-looking at. **Seventeen** pairs are measured — body, secondary and card text, inputs, the
+looking at. **Twenty-eight** pairs are measured — body, secondary and card text, inputs, the
 primary button, links and brand ink, error text, each dimmed tier (tertiary, caption, dimmed,
-disabled), markdown captions and citation rules, menu icons and document previews — each
-against the floor that applies to it (4.5:1 for body copy, 3:1 for the smallest and for
-non-text marks).
-
-**Twenty-eight** pairs in total, including the five status markers the Timeline draws its task
-levels and status words with, the JSON syntax palette read inside code blocks, and the toast
-action link (which sits on an *inverted* plate, so it is measured against that, never the page).
+disabled), markdown captions and citation rules, menu icons, document previews, the five
+status markers the Timeline draws its task levels and status words with, the JSON syntax
+palette read inside code blocks, and the toast action link (which sits on an *inverted*
+plate, so it is measured against that, never the page) — each against the floor that applies
+to it (4.5:1 for body copy, 3:1 for the smallest and for non-text marks).
 
 The earlier version of this check measured eight pairs and only those. Everything else was
 never graded, which is how a theme could ship captions at **1.5:1** while the panel showed a
@@ -233,6 +251,11 @@ switches were on. Codes are UTF-8 and URL-safe, so non-ASCII theme names survive
 
 ### Wallpaper and glass
 
+Move or tap inside **Glass preview** to try the same material used by the composer,
+even with composer glass off. The values show opacity and effective blur after any
+performance cap. While typing, a light layer of the input colour supports the text.
+With a theme applied, shell opacity now follows live scenes as well as image and video wallpapers.
+
 The wallpaper and glass card is independent of the theme paste; changes are instant and do
 not require Apply. Both are **off by default** — enable them only if you want them.
 
@@ -240,9 +263,9 @@ The background has three kinds:
 
 | Kind | What it is |
 | --- | --- |
-| **Live** | A procedurally generated moving scene — pure CSS, nothing to download. |
-| **Image** | A URL, or a local file downscaled to 1920 px and re-encoded as JPEG. |
-| **Video** | An `http(s)` URL to a looping video. |
+| **Live** | A built-in CSS or WebGL scene. |
+| **Image** | An HTTP(S) URL or a local image. If IndexedDB is unavailable, local images are resized and stored as JPEG. |
+| **Video** | An HTTP(S) URL or a local MP4, WebM or Ogg video stored in IndexedDB. |
 
 #### Live scenes
 
@@ -251,7 +274,7 @@ Seven built-in scenes in two engines, both with nothing to download:
 | Engine | Scenes | What it is |
 | --- | --- | --- |
 | **CSS** | Aurora · Mesh gradient · Starfield · Grid | CSS keyframes only. Cannot fail, no GPU needed. |
-| **GPU** | Nebula · Plasma · Waves · Aurora | A WebGL fragment shader, one draw call of one triangle. |
+| **GPU** | Nebula · Plasma · Waves | A WebGL fragment shader, one draw call of one triangle. |
 
 Two constraints shaped the CSS engine:
 
@@ -340,7 +363,7 @@ The parser is exercised against a matrix of real generator outputs, not just the
 | Single-palette community exports | companion dark/light scheme derived from luminance |
 | `dsct1:` share codes | decoded to CSS + mapping options, even inside a sentence |
 
-`npm test` runs 140 unit tests plus six compatibility scripts:
+`npm test` runs 188 unit tests plus six compatibility scripts.
 
 ```
 ALL FORMATS PASS                 0 case(s) need attention
@@ -460,18 +483,19 @@ src/core.js             Pure theme parsing / mapping / contrast maths. No DOM, n
 src/backdrop.js         Pure wallpaper + glass CSS generation. Inlined.
 src/client.template.js  Settings page, gallery, controller, pointer tracking. Inlined.
 src/dictionaries.js     zh / en locale strings. Inlined.
-src/presets.json        Fourteen built-in theme examples. Inlined.
+src/presets.json        Forty-two built-in theme examples. Inlined.
 scripts/build.mjs       Concatenates the above into client.js (no bundler, no deps).
 scripts/build-presets.mjs  Regenerates presets.json from the frozen tweakcn fixture.
 client.js               Generated browser half — committed, no build step at install time.
-index.js                Host half: a no-op entry (state lives in the browser).
+index.js                Host half: registers the token-guarded conversation-trash route.
+conversation-trash.js   Host-side trash storage over workspaceRegistry + sessionPersistence.
 cordis.patch.yml        Inserts only this plugin's own entry.
-tests/                  140 unit tests, including a VM end-to-end DOM injection check.
+tests/                  188 unit tests, including a VM end-to-end DOM injection check.
 tests/fixtures/         Self-contained fact snapshots: 8 theme exports, the 42
                         tweakcn presets, the DSH token-name / declaration sheets.
 scripts/                Compatibility / adversarial / generator-parity probes.
 docs/                   AI install runbook and the evidence/method notes.
-assets/                 Schematic preview image.
+assets/                 Rendered controls and palette illustration.
 ```
 
 Everything the test suite needs is committed: a plain `git clone` can run `npm test`
@@ -498,7 +522,7 @@ the same code the tests import.
 
 ```bash
 node scripts/build.mjs     # regenerate client.js
-npm test                   # 140 unit tests + 6 compatibility scripts
+npm test                   # 188 unit tests + 6 compatibility scripts
 npm run check              # build + node --check + full test
 ```
 

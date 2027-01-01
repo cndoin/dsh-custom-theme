@@ -12,13 +12,15 @@ re-serialized in tweakcn's own variable order. Nothing is hand-invented.
 > third-party source code out of this MIT-licensed repository. Regenerate them only
 > when bumping the DSH or tweakcn version under test.
 >
-> The three DSH snapshots were last generated from **0.3.0-rc.1** (2026-12-14):
-> 623 declaration lines / 480 unique names / 382 usage rows. `dsh-token-defs.txt`
-> keeps one line per distinct `--name:value` pair, so a light and a dark declaration
-> of the same property appear as two lines on purpose. `dsh-token-names.json` holds
-> the names without the leading `--`. `token-usage.json` counts `var(--name)` reads in
-> the built `lib/` bundles only — the shipped `src/` CSS repeats the same rules and
-> would double-count.
+> The three DSH snapshots were regenerated from **0.4.0-rc.2** (2027-01-01) by extracting
+> every `--dsw-*`, `--dsh-*`, `--ds-*` and `--shiki-*` declaration and `var()` read from the
+> shipped `@deepseek-ai/*` stylesheets (`.css` under each package's `src/` and `lib/`):
+> 760 declaration lines / 543 unique names / 378 usage rows. `dsh-token-defs.txt` keeps one
+> line per distinct `--name:value` pair, so a light and a dark declaration of the same
+> property appear as two lines on purpose. `dsh-token-names.json` holds the names without
+> the leading `--`. `token-usage.json` counts `var(--name)` reads in those stylesheets.
+> The 453 `--dsw-*` colour-token names are identical to the previous 0.3.0-rc.1 snapshot;
+> the additional names are layout/typography variables used by DSH's own components.
 
 The `*.css` fixtures are the primary inputs. The JSON/TXT snapshots are consumed by
 `tests/core.test.mjs` and `scripts/preset-sweep.mjs`.

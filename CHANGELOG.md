@@ -3,6 +3,75 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.5.0] - 2027-01-01
+
+### Added
+
+- Drag the reasoning lens from its edge without a jump. Its shape responds to
+  speed, reflections follow direction, and a single bounded label shows both
+  the model's level name and its position. Release to apply, or press Esc to cancel.
+- Try glass inside **Settings → Custom theme → Canvas & glass** before enabling
+  it on the composer. The sample shares the actual lighting, blur cap, presets,
+  press ripple and system accessibility preferences. Range tracks show their fill.
+
+### Fixed
+
+- Losing focus or capture, changing models, or receiving an external selection
+  clears stale drag state. The highest-level effect waits for confirmation.
+- The composer tracks size changes as the draft grows. A layer of the input
+  colour behind focused text preserves the shape of the original controls.
+- Shell opacity now updates for URL-free live scenes. Checked boxes, switches
+  and GPU labels use the host's paired control colours in dark and light mode.
+- Updated English and Chinese install, checksum, gallery and wallpaper instructions.
+
+### Verification
+
+- All 188 Node tests and six compatibility scripts passed, including 42 preset checks.
+- In Windows Harness 0.4.0-rc.2 the installed plugin reported 2.5.0 and running.
+  Verified the preview, dark-mode control marks, a single inline effort slider
+  and a short drag that retained the current level.
+- Chrome with the built client, React and a simulated model directory covered
+  cross-level selection, cancellation, keyboard input, host changes during drag,
+  long labels, reduced motion, forced colours and 320/380/564 px settings widths.
+
+### Compatibility — DSH 0.4.0-rc.2
+
+- **Version gate moved to the tested runtime.** `engines.dsh` is now `^0.4.0-rc.2`.
+  DSH 0.4.0-rc.2 refused v2.4.1 with `incompatible-version` because `^0.3.0-rc.4` excludes
+  0.4.x; the bundle and its client half load again.
+- **Relevant API changes since `v0.3.0-rc.4`** are recorded in the compatibility audit.
+  - `workspace-environment` / `workspace-client-environments` / `workspace-identity-by-id`:
+    the host `Workspace.path` and `status()` are gone and storage moved to v3, but the Web
+    projection `WorkspaceView` still supplies `workspaceId`, `title`, `path` (now the default
+    environment's main directory) and `sessionIds`; `workspaces.list` and `workspaces.delete`
+    are unchanged. The trash still uses host `workspaceRegistry.archivedSessionIds`,
+    `archiveSession`, `unarchiveSession`, and `WorkspaceActiveSessionError.activity`.
+  - `session-persistence-deletion-members`: the JSONL backend implements the new deletion
+    members; this plugin is only a consumer of `list` / `stat` / `open` / `close` and keeps
+    reading `config.root`. Session directories (`encodeSegment(id)` — identity for accepted
+    ids) and project directories (`--<projectKey>--`) still satisfy the trash path checks.
+  - `transcript-width-variables` / `conversation-scroll-marks`: not used — the plugin never
+    reads `--dsh-chat-content-width`, `--dsh-composer-card-max-width`, or the Conversation
+    scroll-mark attributes.
+  - `cordis-associate-colon` / `cordis-event-options` / `auxiliary-models`: not used; no
+    dotted associated service keys, boolean `ctx.on` shorthand, or auxiliary-model config.
+- **Theme token sheet re-verified for 0.4.0-rc.2.** Live `Theme.listTokens` now reports the
+  14 documented public built-in tokens; `overrideTokens` still accepts arbitrary
+  `{ light, dark }` pairs and the full shipped stylesheet still declares the same 453
+  `--dsw-*` names. Every high-traffic colour token read in 0.4.0-rc.2 is still mapped, so no
+  new colour mapping was needed. `--dsw-desktop-window-tint` is a desktop renderer-shell
+  material outside the Web token sheet and is deliberately not overridden.
+- **Model menu / reasoning slider re-verified.** 0.4.0-rc.2's `MenuSurface` now inserts a
+  non-interactive material `<div>` before the native Model / Effort
+  `button[role="menuitem"]` rows. `hideDuplicateNativeEffort` filters direct children by
+  `BUTTON[role="menuitem"]`, so it still hides only the duplicate native Effort row and
+  restores it on unmount. `ModelDirectoryState` and the `locked` / `reportFailure` owner
+  props of `conversation.input.model.options` are unchanged.
+- **Tests and fixtures refreshed.** `dsh-token-defs.txt` (760 declaration lines),
+  `dsh-token-names.json` (543 names) and `token-usage.json` (378 rows) were regenerated from
+  0.4.0-rc.2's shipped `@deepseek-ai` CSS. README compatibility notes, preset/test counts
+  and the Host-half description were corrected to the current implementation.
+
 ## [2.4.1] - 2026-12-18
 
 ### Fixed

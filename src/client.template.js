@@ -769,6 +769,10 @@ window.__ModuleLoader__.load({
   --cct-line: color-mix(in srgb, var(--dsw-alias-border-l2) 78%, transparent);
   --cct-line-strong: color-mix(in srgb, var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)) 78%, transparent);
   --cct-accent: var(--dsw-alias-brand-primary, #7c8cff);
+  /* In the stock dark scheme brand-primary is nearly white. Use the host's
+     paired button ink for selection marks and badges on that surface. */
+  --cct-control-fill: var(--dsw-alias-button-primary-fill, var(--cct-accent));
+  --cct-control-ink: var(--dsw-alias-label-primary-foreground, #fff);
   --cct-accent-soft: color-mix(in srgb, var(--cct-accent) 14%, transparent);
   --cct-accent-ink: color-mix(in srgb, var(--cct-accent) 58%, var(--dsw-alias-label-primary));
   --cct-radius: 22px;
@@ -1216,7 +1220,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 }
 .cctAtelier .cctCheck input[type='checkbox']:checked {
   border-color: transparent;
-  background: linear-gradient(135deg, var(--cct-accent), color-mix(in srgb, var(--cct-accent) 74%, var(--dsw-alias-state-business-primary, #38bdf8)));
+  background: var(--cct-control-fill);
   box-shadow: 0 3px 8px -3px color-mix(in srgb, var(--cct-accent) 56%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.26);
 }
 .cctAtelier .cctCheck input[type='checkbox']:checked::after {
@@ -1226,7 +1230,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
   top: 2px;
   width: 4px;
   height: 8px;
-  border: solid var(--dsw-alias-label-on-color, #fff);
+  box-sizing: content-box;
+  border: solid var(--cct-control-ink);
   border-width: 0 2px 2px 0;
   transform: rotate(42deg);
 }
@@ -1296,7 +1301,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 }
 .cctAtelier .cctSwitch[data-on='true'] {
   border-color: transparent;
-  background: linear-gradient(135deg, var(--cct-accent), color-mix(in srgb, var(--cct-accent) 72%, var(--dsw-alias-state-business-primary, #38bdf8)));
+  background: var(--cct-control-fill);
   box-shadow: 0 5px 12px -5px color-mix(in srgb, var(--cct-accent) 62%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.24);
 }
 .cctAtelier .cctSwitch::after {
@@ -1308,7 +1313,10 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
   box-shadow: 0 2px 5px rgb(0 0 0 / 0.28), 0 0 0 0.5px rgb(0 0 0 / 0.08);
   transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.15);
 }
-.cctAtelier .cctSwitch[data-on='true']::after { transform: translateX(20px); }
+.cctAtelier .cctSwitch[data-on='true']::after {
+  transform: translateX(20px);
+  background: radial-gradient(ellipse 60% 45% at 40% 18%, #ffffff6b, transparent), var(--cct-control-ink);
+}
 .cctAtelier .cctSwitch:disabled { opacity: 0.42; cursor: default; }
 .cctAtelier .cctConflict {
   padding: 12px 15px;
@@ -1376,8 +1384,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
   vertical-align: 1px;
 }
 .cctAtelier .cctSceneBadge[data-engine='gpu'] {
-  color: var(--dsw-alias-label-on-color);
-  background: linear-gradient(135deg, var(--cct-accent), color-mix(in srgb, var(--cct-accent) 70%, var(--dsw-alias-state-business-primary, #38bdf8)));
+  color: var(--cct-control-ink);
+  background: var(--cct-control-fill);
   border-color: transparent;
 }
 
@@ -1419,17 +1427,21 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 .cctAtelier input[type='range'] {
   appearance: none;
   -webkit-appearance: none;
-  height: 20px;
+  height: 24px;
   margin: 0;
   padding: 0;
   background: transparent;
   accent-color: var(--cct-accent);
-  cursor: pointer;
+  cursor: grab;
+  --cct-fill: color-mix(in srgb, var(--cct-accent) 80%, var(--dsw-alias-state-business-primary, #647aff));
+  --cct-well: color-mix(in srgb, var(--cct-accent) 13%, var(--dsw-alias-bg-layer-2));
+  --cct-tip: calc(8px + (100% - 16px) * var(--cct-progress, 0));
 }
+.cctAtelier input[type='range']:active { cursor: grabbing; }
 .cctAtelier input[type='range']::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--cct-accent) 48%, var(--dsw-alias-bg-layer-2)), color-mix(in srgb, var(--cct-accent) 18%, var(--dsw-alias-bg-layer-2)));
+  background: linear-gradient(90deg, var(--cct-fill) var(--cct-tip), var(--cct-well) var(--cct-tip));
   box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.18);
 }
 .cctAtelier input[type='range']::-webkit-slider-thumb {
@@ -1448,6 +1460,12 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
   transform: scale(1.12);
   box-shadow: 0 3px 8px rgb(0 0 0 / 0.30), 0 0 0 4px color-mix(in srgb, var(--cct-accent) 18%, transparent);
 }
+.cctAtelier input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.45, 1.08);
+  background: radial-gradient(ellipse 68% 52% at 42% 12%, #fff, #fffa 50%, #ffffff29),
+    color-mix(in srgb, var(--cct-fill) 22%, #ffffff85);
+  box-shadow: inset 0 0 0 1px #ffffffb0, inset 0 -2px 3px #aaa4ff80, 0 3px 8px #16246140;
+}
 .cctAtelier input[type='range']:focus-visible { outline: none; }
 .cctAtelier input[type='range']:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--cct-accent) 28%, transparent), 0 2px 6px rgb(0 0 0 / 0.28);
@@ -1455,7 +1473,10 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 .cctAtelier input[type='range']::-moz-range-track {
   height: 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--cct-accent) 24%, var(--dsw-alias-bg-layer-2));
+  background: var(--cct-well);
+}
+.cctAtelier input[type='range']::-moz-range-progress {
+  height: 6px; border-radius: 999px; background: var(--cct-fill);
 }
 .cctAtelier input[type='range']::-moz-range-thumb {
   width: 15px;
@@ -1470,6 +1491,52 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
   flex-wrap: wrap;
   gap: 8px 18px;
   padding: 4px 2px;
+}
+/* A stationary colour field makes blur, tint, radius and the moving rim
+   visible against both smooth gradients and the fine curved lines. */
+.cctGlassStage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 23px clamp(16px, 7cqw, 48px);
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse 38% 140% at 89% 8%, #ffcfed, transparent),
+    radial-gradient(ellipse 65% 150% at 27% 120%, #78ddfa, transparent),
+    linear-gradient(115deg, #adc0ff, #f2f4ff 40%, #ae9fff);
+}
+body[data-ds-dark-theme] .cctGlassStage {
+  background:
+    radial-gradient(ellipse 40% 130% at 83% 8%, #9d61bd, transparent),
+    radial-gradient(ellipse 65% 140% at 22% 135%, #0875ae, transparent),
+    linear-gradient(118deg, #0a345b, #182148 48%, #522c93);
+}
+.cctGlassStage::before {
+  content: "";
+  position: absolute; inset: 0; z-index: -1;
+  background: repeating-radial-gradient(ellipse 87% 240% at 7% -98%, #ffffff78 0 1px, transparent 1.5px 10px);
+  mask-image: linear-gradient(116deg, transparent 25%, #000 84%, transparent 105%);
+}
+.cctGlassSample {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  min-height: 70px;
+  gap: 6px 12px; padding: 14px 19px;
+  font-size: 13px; font-weight: 600; letter-spacing: 0;
+  color: var(--dsw-alias-label-primary);
+  user-select: none;
+}
+.cctGlassSample > span { display: inline-flex; align-items: center; gap: 8px; }
+.cctGlassSample > small { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .cctAtelier input[type='range']::-webkit-slider-thumb { transition: none; }
+}
+@media (forced-colors: active) {
+  .cctAtelier .cctCheck input[type='checkbox'] { appearance: auto; }
+  .cctAtelier .cctCheck input[type='checkbox']:checked::after { content: none; }
+  .cctAtelier .cctSwitch[data-on='true'] { background: Highlight; forced-color-adjust: none; }
+  .cctAtelier .cctSwitch[data-on='true']::after { background: HighlightText; }
+  .cctAtelier input[type='range'] { appearance: auto; }
+  .cctAtelier input[type='range']:focus-visible { outline: 2px solid Highlight; }
 }
 .cctAtelier .cctPresetRow { gap: 10px; }
 .cctAtelier .cctPresetHint { font-size: 12px; line-height: 1.65; color: var(--dsw-alias-label-secondary); }
@@ -1748,8 +1815,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
     padding: 8px 9px;
   }
   .cctAtelier .cctSliderLabel { font-size: 12px; }
-  .cctAtelier .cctStepSelect { font-size: 10.5px; padding: 3px 6px; }
-  .cctAtelier .cctSliderValue { padding: 2px 6px; font-size: 10px; }
+  .cctAtelier .cctStepSelect { font-size: 12px; padding: 3px 6px; }
+  .cctAtelier .cctSliderValue { padding: 2px 5px; font-size: 11.5px; }
   .cctAtelier .cctCard > .cctSliderRow > input[type='range'] { width: 100%; }
   .cctAtelier .cctPresetRow { gap: 8px; }
   .cctAtelier .cctFlagRow { gap: 8px 16px; }
@@ -1818,14 +1885,15 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
      *
      * @returns `{ enable, disable }`.
      */
-    function createPointerGlass() {
-      const SELECTOR = '[data-composer-card]';
+    function createPointerGlass(boundary = null) {
+      const SELECTOR = boundary ? '.cctGlassSample' : '[data-composer-card]';
       let enabled = false;
       let moveAttached = false;
       let frame = 0;
       let pending = null;
       let card = null;
       let rect = null;
+      let observer = null;
       let boundaryAttached = false;
       // Only the light layer moves. Custom performance mode can still cap its
       // updates, while Balanced and Fine follow the display's animation frames.
@@ -1843,6 +1911,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
       const isStatic = () => reduceMQ?.matches === true;
 
       const doc = typeof document === 'undefined' ? null : document;
+      const area = boundary ?? doc;
       const win = typeof window === 'undefined' ? null : window;
       const canListen = doc !== null && win !== null
         && typeof doc.addEventListener === 'function'
@@ -1861,6 +1930,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 
       const reset = () => {
         if (card !== null) write(restingGlassVars());
+        observer?.disconnect();
+        observer = null;
         card = null;
         rect = null;
         pending = null;
@@ -1930,6 +2001,12 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
           reset();
           card = next;
           rect = next.getBoundingClientRect();      // measured ONCE on enter
+          // A multiline draft or attachment can resize the card without a
+          // window resize. Only observe the currently hovered surface.
+          if (typeof ResizeObserver === 'function') {
+            observer = new ResizeObserver(invalidateRect);
+            observer.observe(next);
+          }
         }
         attachMove();
         onMove(event);                              // no first-frame delay
@@ -1991,9 +2068,9 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 
       const attachBoundary = () => {
         if (!canListen || boundaryAttached) return;
-        doc.addEventListener('pointerover', onOver, { capture: true, passive: true });
-        doc.addEventListener('pointerout', onOut, { capture: true, passive: true });
-        doc.addEventListener('pointerdown', onPress, { capture: true, passive: true });
+        area.addEventListener('pointerover', onOver, { capture: true, passive: true });
+        area.addEventListener('pointerout', onOut, { capture: true, passive: true });
+        area.addEventListener('pointerdown', onPress, { capture: true, passive: true });
         win.addEventListener('blur', onWindowBlur);
         reduceMQ?.addEventListener?.('change', onWindowBlur);
         doc.addEventListener('visibilitychange', onVisibility);
@@ -2003,9 +2080,9 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
       };
       const detachBoundary = () => {
         if (!canListen || !boundaryAttached) return;
-        doc.removeEventListener('pointerover', onOver, true);
-        doc.removeEventListener('pointerout', onOut, true);
-        doc.removeEventListener('pointerdown', onPress, true);
+        area.removeEventListener('pointerover', onOver, true);
+        area.removeEventListener('pointerout', onOut, true);
+        area.removeEventListener('pointerdown', onPress, true);
         win.removeEventListener('blur', onWindowBlur);
         reduceMQ?.removeEventListener?.('change', onWindowBlur);
         doc.removeEventListener('visibilitychange', onVisibility);
@@ -2034,6 +2111,30 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
         },
       };
     }
+    /** Show the actual material, including the Lite and accessibility paths,
+     * even before glass is enabled on the live composer. */
+    function GlassPreview({ backdrop, t }) {
+      const ref = React.useRef(null);
+      const lite = isLiteGlass(backdrop);
+      const water = !backdrop.performance && backdrop.refract > 0;
+      const blur = backdrop.performance ? Math.min(backdrop.glassBlur, 8) : backdrop.glassBlur;
+      useEffect(() => {
+        if (lite || !ref.current) return;
+        const tracker = createPointerGlass(ref.current);
+        tracker.enable(backdrop.performance ? 32 : 0, water);
+        return () => tracker.disable();
+      }, [lite, backdrop.performance, water]);
+      return h('div', { className: 'cctGlassStage' },
+        h('style', null, buildGlassCss(backdrop, true)),
+        h('div', { className: 'cctGlassSample', ref },
+          h('span', null,
+            h('svg', { width: 18, height: 18, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': true },
+              h('circle', { cx: 8, cy: 12, r: 6, stroke: 'currentColor', strokeWidth: 1.5 }),
+              h('circle', { cx: 12, cy: 8, r: 6, stroke: 'currentColor', strokeWidth: 1.5, opacity: 0.65 })),
+            t('bg.glassPreview')),
+          h('small', null, `${backdrop.glassOpacity}% · ${blur} px`)));
+    }
+
     // ---------------------------------------------------------------------
     // Optional interface motion
     // ---------------------------------------------------------------------
@@ -2600,8 +2701,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
           dom.style.textContent = css;
         }
 
-        const needsCaptionDrag = bd.enabled === true
-          && (bd.kind === 'live' || bd.source !== '')
+        const needsCaptionDrag = hasWallpaper(bd)
           && document.documentElement.hasAttribute('data-windows-titlebar');
         if (needsCaptionDrag && captionDrag === null) {
           captionDrag = document.createElement('div');
@@ -2700,7 +2800,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
           staleCanvas?.remove?.();
         }
 
-        if (bd.enabled === true && (bd.kind === 'live' || bd.source !== '')) body.setAttribute(BACKDROP_ATTR, 'on');
+        if (hasWallpaper(bd)) body.setAttribute(BACKDROP_ATTR, 'on');
         else body.removeAttribute(BACKDROP_ATTR);
         if (bd.glass) body.setAttribute(GLASS_ATTR, 'on');
         else body.removeAttribute(GLASS_ATTR);
@@ -2904,7 +3004,6 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
             }
           }
           state = next;
-          const hasWallpaper = bd => bd.enabled && bd.source !== '';
           // Shell transparency depends on the presence of active wallpaper.
           // Sliders and valid-to-valid source changes need no token writes.
           const tokensDirty = patch.css !== undefined || patch.enabled !== undefined
@@ -3412,6 +3511,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
             h('input', {
               key: 'i', id: `cct-${key}`, type: 'range', min, max, step,
               value: current,
+              style: { '--cct-progress': (current - min) / (max - min) },
+              'aria-valuetext': `${current}${suffix ?? ''}`,
               onChange: event => setBackdrop(key, Number(event.target.value)),
             }),
             h('span', { key: 'v', className: 'cctSliderValue' }, `${current}${suffix ?? ''}`),
@@ -4209,6 +4310,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
               ]),
               h('span', { key: 'h', className: 'cctPresetHint' }, t('bg.glassPresetHint')),
             ]),
+            h(GlassPreview, { key: 'glassPreview', backdrop: bd, t }),
             h('div', { className: 'cctHint', key: 'glassHint' }, t('bg.glassHint')),
             slider('glassOpacity', t('bg.glassOpacity'), 0, 70, 1, '%'),
             slider('glassBlur', t('bg.glassBlur'), 0, 32, 1, 'px'),
@@ -4326,6 +4428,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
               h('input', {
                 key: 's', id: 'cct-splash-dur', className: 'cctRange', type: 'range',
                 min: 600, max: 6000, step: 200, value: sp.duration,
+                style: { '--cct-progress': (sp.duration - 600) / 5400 },
+                'aria-valuetext': `${(sp.duration / 1000).toFixed(1)}s`,
                 onChange: event => setSplash('duration', Number(event.target.value)),
               }),
             ]),

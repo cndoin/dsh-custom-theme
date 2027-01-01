@@ -175,6 +175,30 @@ test('the glass CSS uses a stable composer attribute and all tunable values', ()
   assert.match(css, /-webkit-backdrop-filter/, 'Safari prefix');
 });
 
+test('the settings sample shares the composer recipe without targeting the live input', () => {
+  for (const [id, settings] of Object.entries(GLASS_PRESETS)) {
+    const bd = sample({ ...settings, glass: false, glassPreset: id });
+    const preview = buildGlassCss(bd, true);
+    const composer = buildGlassCss({ ...bd, glass: true });
+    assert.doesNotMatch(preview, /data-composer-card|data-dsh-glass/);
+    assert.match(preview, /\.cctAtelier \.cctGlassSample/);
+    assert.doesNotMatch(composer, /cctGlassSample/);
+    assert.equal(preview, composer.replaceAll('body[data-dsh-glass="on"]', 'body')
+      .replaceAll('[data-composer-card]', '.cctAtelier .cctGlassSample'));
+    assert.equal(preview.includes('ellipse 104px 3px'), id !== 'lite');
+    assert.match(preview, /prefers-reduced-transparency/);
+  }
+});
+
+test('the draft veil respects zero opacity and the effective blur cap is reflected in the sample', () => {
+  const clear = buildGlassCss(sample({ glass: true, glassOpacity: 0 }), true);
+  assert.match(clear, /:focus-within \{ --glass-veil: 0%;/);
+  const performance = buildGlassCss(sample({ glassBlur: 32, performance: true, glassOpacity: 70 }), true);
+  assert.match(performance, /backdrop-filter: blur\(8px\)/);
+  assert.match(performance, /:focus-within \{ --glass-veil: 32%;/);
+  assert.doesNotMatch(performance, /ellipse 104px 3px|--glass-ripple-size/);
+});
+
 test('buildBackdropCss includes the glass rules only when glass is on', () => {
   const off = buildBackdropCss(sample({ glass: false }));
   const on = buildBackdropCss(sample({ glass: true }));
@@ -461,6 +485,30 @@ test('background tokens do NOT override shell colours without a real theme (bug 
 // ---------------------------------------------------------------------------
 // Media handling
 // ---------------------------------------------------------------------------
+
+test('switching between a blank image and a live scene updates shell opacity without a URL', async () => {
+  const h = makeSectionHarness(await read('client.js'), {
+    enabled: false, fontsMigrationV2: true,
+    backdrop: { enabled: true, kind: 'image', source: '', surfaceOpacity: 45 },
+  });
+  const control = fn => h.findAll(h.render().result, fn)[0];
+  control(n => n.props?.['data-preset'] === 'claude').props.onClick();
+  const original = h.overrides.at(-1);
+  const changeKind = value => control(n => n.props?.['data-role'] === 'kind').props.onChange({ target: { value } });
+  changeKind('live');
+  assert.equal(h.read().backdrop.source, '');
+  const shell = '--dsw-alias-bg-base';
+  assert.match(h.overrides.at(-1)[shell].light, /45%, transparent\)$/);
+  assert.deepEqual(h.overrides.at(-1)['--dsw-specific-input-major'], original['--dsw-specific-input-major']);
+  const opacity = control(n => n.props?.id === 'cct-surfaceOpacity');
+  assert.equal(opacity.props['aria-valuetext'], '45%');
+  assert.equal(opacity.props.style['--cct-progress'], (45 - 25) / 70);
+  opacity.props.onChange({ target: { value: '65' } });
+  assert.match(h.overrides.at(-1)[shell].dark, /65%, transparent\)$/);
+  changeKind('image');
+  assert.deepEqual(h.overrides.at(-1)[shell], original[shell]);
+  h.dispose();
+});
 
 test('a video is muted, looping, inline and never a data URL', () => {
   const bd = sample({ kind: 'video', source: 'https://example.com/a.mp4' });

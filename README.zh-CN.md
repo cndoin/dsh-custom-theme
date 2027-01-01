@@ -4,9 +4,11 @@
 
 [English](README.md) · [在线免安装预览（Playground）](docs/playground/index.html)
 
-![插件效果示意（非真实 GUI 截图）](assets/showcase.png)
+![浅色模式拖动思考滑条、深色模式选中最高档，以及两种模式下的玻璃预览](assets/liquid-glass.png)
 
-> 上图是示意图（Schematic preview），界面为绘制的 mock，不是真实 GUI 截图。
+图中使用 v2.5.0 实际控件和示例模型数据。可选档位由当前模型决定。
+
+**v2.5.0 适配 DeepSeek Harness 0.4.0-rc.2。** 仍在使用 0.3.0-rc.4 的用户可留在 [v2.4.1](https://github.com/cndoin/dsh-custom-theme/releases/tag/v2.4.1)。
 
 | 模块 | 说明 |
 | --- | --- |
@@ -15,41 +17,55 @@
 | **液态玻璃** | 浅/深双模式光学标定 + 菲涅尔掠射边与冰青/粉紫微色散 + 鼠标跟随水波纹；**默认关闭**，提供流畅/均衡/精细三档 |
 | **自定义开机动画** | **10 套内置纯 GPU 动效模版**（极光徽章 / Linear 星芒光束 / 液态玻璃幕布 / Raycast 聚光灯 / macOS 流光 Hello / 极客终端启动 / 脉冲星环 / 赛博网格 / 东方水墨 / 极简绽放）+ 自定义静态/动态图片与 MP4/WebM 视频，4 种丝滑退场过渡与一键预览 |
 | **交互动效 & 浮窗** | 新回复文字淡入、输入框交互反馈、可选**右下角实时调色悬浮条**，低配机自动降载与多外观插件冲突自检 |
-| **思考程度** | **光学液态玻璃星云胶囊**：水滴形液态玻璃滑块（拖拽时实时拉伸变形为透明折射玻璃胶囊，透出底下光流）、拖拽悬浮玻璃气泡、底部跟随光晕、旋转星芒图标、双层视差星尘与最高档流光棱镜外环 |
+| **思考程度** | 抓住滑块任意位置拖动，玻璃随速度拉伸，高光随方向移动。浮标显示档位名称和序号。松手选定，按 Esc 取消。最高档确认后，悬停或聚焦时才播放星云动画 |
+| **状态 / 开销** | 外观设置保存在浏览器 `localStorage`。流畅档使用静态玻璃，系统开启减少动态效果后停用跟随光效 |
 
 在 **设置 → 自定义主题 → 启用思考程度滑条** 可以即时开关。默认开启，关闭后仍可使用原生推理等级菜单。
 蓝紫轨道和星云动效移植自 [Bai-2008/dsh-better-panel](https://github.com/Bai-2008/dsh-better-panel)（MIT）。
-| **状态 / 开销** | 设置保存在浏览器 `localStorage`。外观和动效都关闭时，无玻璃滤镜、流式监听或令牌覆盖 |
 
 ---
 
 ## 安装
 
-要求：有 CLI 管理的 profile（默认 `web`）。**`desktop` profile 归 Electron 应用独占，`dsh` CLI 会拒绝写入，
-请改用应用内的插件管理器安装。** Node.js 24.22.3 或更新的 24.x，或 26.13.1 及以上
-（见 `package.json` 的 `engines.node`）。
+**桌面版**在应用的插件管理器中添加 GitHub 仓库 `https://github.com/cndoin/dsh-custom-theme`。
+已安装的用户在插件页检查更新，应用更改后打开 **设置 → 自定义主题 → 背景与玻璃**。
+如使用本地链接安装，请在链接指向的仓库中更新，再重新加载客户端。已有主题和壁纸设置会保留。
 
-> **版本兼容性（2026-12-14 核对，安装版 0.3.0-rc.1）**：同时兼容 **DSH 0.2.2-rc.5 与 0.3.0-rc.1**
-> （`engines.dsh` 为 `^0.2.2-rc.5 || ^0.3.0-rc.1`）。
-> 已逐一核对 `app.asar` 内部：`__ModuleLoader__.load({id, factory})` 的闭包工厂、
+下文命令用于 CLI 管理的 `web` 配置。开发环境使用 Node.js 24.22.3 或更新的 24.x，或 26.13.1 及以上。
+
+> **版本兼容性（2027-01-01 核对，安装版 0.4.0-rc.2）**：仅声明已实测的
+> **DSH 0.4.0-rc.2**（`engines.dsh` 为 `^0.4.0-rc.2`）。
+> 已逐一核对 `app.asar` 与运行中的桌面组合：`__ModuleLoader__.load({id, factory})` 的闭包工厂、
 > `ctx.theme.overrideTokens`（仍要求 `{ light, dark }` 成对）、`ctx.locale.register` / `bind`、
-> `ctx.slots.inject('settings.section')` / `settings.section.icon` /
-> `conversation.input.model.options` / `sidebar.workspaces.session.menu.item` 四个插槽、
-> `slots.inject` 依赖的 generator 形式 `ctx.effect`、`connection.fetch.register` 的
-> `{ path, methods, requestBody, fetch }` 精确路由契约，以及 `body[data-ds-dark-theme]` /
+> `settings.section` / `settings.section.icon` / `conversation.input.model.options` /
+> `shell.overlay` / `sidebar.workspaces.session.menu.item` 插槽、
+> `slots.inject` 依赖的 generator 形式、`connection.fetch.register` 的
+> `{ path, methods, requestBody, fetch }` 精确路由契约，宿主服务 `connection` /
+> `workspaceRegistry` / `sessionPersistence` / `sessions`，以及 `body[data-ds-dark-theme]` /
 > `html[data-windows-titlebar]` / `html[data-platform="darwin"]` / `[data-composer-card]` /
 > `[data-window-drag]` / `[data-window-drag-exclude]` 等稳定选择器 —— **均未改名**。
-> 0.3.0 确实改了三处，本版已跟进：
-> 1. **`SessionHeader.createdAt` 由 ISO 字符串改为 epoch 毫秒数字。** 回收站的「创建时间未变」校验
->    之前是字符串全等比较，升级后会永远判为 `changed`，删对话直接失效；现在两种形态都接受，
->    旧回收站记录仍能恢复。
-> 2. **`JsonlSessionPersistence` 不再暴露 `root`**，改为构造参数 `config.root`；宿主半边两处都读。
-> 3. **令牌表有增有减**：新增 `appearance-selected-fill` / `appearance-selected-border`
->    （已映射到主题的 accent 与 ring），`bg-presentation-stage` 是 DSH 固定的近黑舞台底色，
->    特意不映射，避免浅色主题把幻灯片舞台刷白。
+> 0.4.0-rc.2 的变化及本版的适配结论：
+> 1. **`engines.dsh` 升到 `^0.4.0-rc.2`。** 0.4.0-rc.2 会以 `incompatible-version` 拒绝旧的
+>    `^0.3.0-rc.4` 范围；更新后 bundle 与客户端入口重新正常加载。
+> 2. **工作区改为拥有环境（存储域 v3）。** 宿主 `Workspace.path` / `status()` 已移除，但 Web
+>    投影 `WorkspaceView` 仍提供 `workspaceId`、`title`、`path`（现为默认环境的主目录），客户端
+>    `workspaces.list` 快照形状不变；回收站仍使用 `workspaceRegistry.archivedSessionIds` /
+>    `archiveSession` / `unarchiveSession`、`WorkspaceActiveSessionError.activity` 与
+>    `workspaces.delete(id)`；会话目录与项目目录仍由 `encodeSegment(id)` / `projectKey(cwd)` 派生，
+>    搬移/恢复路径逻辑不变。
+> 3. **`Theme.listTokens` 现在只报告 14 个公开内置令牌。** 完整样式表仍声明与之前相同的 453 个
+>    `--dsw-*` 名称，`overrideTokens` 仍接受任意 `{ light, dark }` 对；所有高流量颜色令牌仍有映射。
+>    `--dsw-desktop-window-tint` 是桌面渲染壳的窗口材质变量，不在 Web 令牌表内，刻意不覆盖。
+> 4. **模型菜单根部在按钮前插入了一个非交互材质 `<div>`（`MenuSurface`）。** 隐藏重复 Effort 行的
+>    逻辑按 `BUTTON[role="menuitem"]` 过滤直接子元素，仍只会标记原生 Effort 行并在卸载时完整恢复；
+>    `ModelDirectoryState` 与 `conversation.input.model.options` 的 `locked` / `reportFailure`
+>    属主属性均未改变。
+> 5. **正文宽度变量与 Conversation 滚动标记迁移**到消息列与滚动区；本插件两者都未使用，样式也不依赖。
+> 6. **Cordis 监听器选项、冒号服务键、会话搜索与辅助模型迁移**均不涉及本插件；`sessionPersistence`
+>    只使用文档化的消费方调用（`list`、`stat`、`open`、`close`）。
 >
 > Windows 与 macOS 的窗口适配（Windows 标题栏拖拽修复、macOS 壁纸层的 `no-drag` 豁免）
-> 依赖的 `dataset.windowsTitlebar` / `dataset.platform` 两个标记仍由 preload 写入，逻辑未变。
+> 依赖的 `dataset.windowsTitlebar` / `dataset.platform` 两个标记在 0.4.0-rc.2 仍由 preload 写入，逻辑未变。
 
 三条命令：
 
@@ -64,24 +80,18 @@ dsh plugin --profile web install
 ### 离线 / 不用 git 的安装方式
 
 每个 [Release](https://github.com/cndoin/dsh-custom-theme/releases) 都带一个
-`dsh-custom-theme-<版本>.tgz` 附件，里面正好是运行时需要的文件（15 个，约 398 kB），
-**生成好的 `client.js` 已经包含在内**，所以不需要构建、也不需要联网：
+`dsh-custom-theme-<版本>.tgz` 和 `SHA256SUMS.txt`。将两者下载到同一目录，先校验再安装。
+压缩包已包含生成好的 `client.js`。
 
 ```bash
+sha256sum -c SHA256SUMS.txt
 mkdir -p "$HOME/.dsh/plugins/dsh-custom-theme"
-tar -xzf dsh-custom-theme-1.8.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
+tar -xzf dsh-custom-theme-2.5.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
 dsh plugin --profile web add link:"$HOME/.dsh/plugins/dsh-custom-theme"
 dsh plugin --profile web install
 ```
 
-用 Release 说明里公布的哈希校验下载：
-
-```bash
-sha256sum dsh-custom-theme-1.8.0.tgz
-# 与 v1.8.0 Release 页面上公布的值比对
-```
-
-这里特意不写死哈希：`README.md` 本身就在 tarball 里面，写死的值会在 README 一改动时就自我失效。
+Windows 也可以在 PowerShell 中运行 `Get-FileHash .\dsh-custom-theme-2.5.0.tgz -Algorithm SHA256`，与校验文件中的值比对。
 
 > **没有发布到 npm。** npm 上 `dsh-custom-theme` 这个名字属于另一位作者
 > （`Sparrived`，v0.10.0），和本项目无关。本插件只通过 GitHub 分发；
@@ -128,10 +138,10 @@ grep -A6 '"dsh"' "$HOME/.dsh/profiles/web/package.json"
 
 ### 主题画廊
 
-内置 14 套预设，每张卡片画两个色块：左半边是这套主题的浅色配色（页面 / 主色 / 强调色 / 文字），
-右半边是它的深色配色。点卡片只是把 CSS 填进输入框，**不会直接生效**，你仍然可以先调映射选项再点应用。
-现有：Claude / 紫水晶薄雾 / T3 Chat / Catppuccin / 笔记本 / 自然 / 海风 / 午夜绽放 / 落日 /
-赛博朋克 / 星空 / 新粗野主义 / 极简黑白 / 糖果乐园。
+内置 42 套预设，每张卡片画两个色块：左半边是这套主题的浅色配色（页面 / 主色 / 强调色 / 文字），
+右半边是它的深色配色。**点击卡片立即应用**，同时把 CSS 填进输入框，方便继续调整。
+包括：Claude / 紫水晶薄雾 / T3 Chat / Catppuccin / 笔记本 / 自然 / 海风 / 午夜绽放 / 落日 /
+赛博朋克 / 星空 / 新粗野主义 / 极简黑白 / 糖果乐园等 42 套。
 
 ### 可读性检查
 
@@ -161,16 +171,18 @@ grep -A6 '"dsh"' "$HOME/.dsh/profiles/web/package.json"
 
 ### 背景与液态玻璃
 
-### 背景与液态玻璃
+在 **背景与玻璃 → 玻璃预览** 上滑动鼠标或点按，可先试用高光与水波。右侧显示实色占比和实际模糊半径。
+即使输入框玻璃处于关闭状态，也能在设置里比较三种档位。输入框聚焦时，文字下方会多一层淡淡的主题底色。
+动态壁纸也支持调整主界面和侧栏的实色占比，需要先应用一套主题。
 
 **背景与液态玻璃**是两个相互独立的开关，改完即时生效，不用点「应用主题」：只开玻璃不开背景也能用，
 反之亦然。背景有三种类型：
 
 | 类型 | 说明 |
 | --- | --- |
-| **动态（内置场景）** | 纯 CSS 生成的动态画面，不用下载任何东西 |
-| **图片** | 链接，或本地图片（压到 1920 px 后转 JPEG 存储） |
-| **视频** | `http(s)` 链接的循环视频 |
+| **动态（内置场景）** | CSS 或 WebGL 生成的动态画面 |
+| **图片** | HTTP(S) 链接或本地图片。缺少 IndexedDB 时，本地图片会缩放并转成 JPEG |
+| **视频** | HTTP(S) 链接或保存在 IndexedDB 中的本地 MP4、WebM、Ogg 视频 |
 
 #### 内置动态场景
 
@@ -179,7 +191,7 @@ grep -A6 '"dsh"' "$HOME/.dsh/profiles/web/package.json"
 | 引擎 | 场景 | 说明 |
 | --- | --- | --- |
 | **CSS** | 极光 · 网格渐变 · 星野 · 网格 | 纯 CSS 关键帧，不会失败，不需要显卡 |
-| **GPU** | 星云 · 等离子 · 波纹 · 极光 | WebGL 片元着色器，一个三角形一次绘制调用 |
+| **GPU** | 星云 · 等离子 · 波纹 | WebGL 片元着色器，一个三角形一次绘制调用 |
 
 CSS 引擎有两条硬约束：
 
@@ -223,7 +235,7 @@ GPU 引擎是手写的 GLSL（约 150 行装配代码，零依赖），而且**�
 内置动态场景是诚实的替代方案：动画发生在**窗口内部**——那才是插件被允许画的地方。
 
 每个参数都同时提供**下拉选档**和**滑块拖动**（两者保留、实时联动）：选档给一个精确值，
-拖动滑块则自动切到「自定义」。玻璃另有三档一键预设：**流畅（推荐，低配不卡）/ 均衡 / 精细**，
+拖动滑块则自动切到「自定义」。玻璃提供 **流畅、均衡、精细** 三档预设。
 「流畅」使用单层浅模糊。「均衡」和「精细」会让玻璃高光跟随鼠标，并从点击处扩散出水波。
 可调节玻璃透明度、模糊、饱和度、圆角、边缘高光、阴影和水纹强度。玻璃外轮廓保持固定。
 
@@ -269,7 +281,7 @@ Markdown、链接、选中和复制继续使用原生行为。系统开启「减
 
 1. **安全解析**：只读取 CSS 变量声明；选择器、`@apply`、`@import`、`url()`、`@theme inline` 自引用块一律忽略 ——
    **粘贴的文本从不作为样式表插入页面**。用户 URL 先校验再进 CSS：拒绝 `javascript:`、`file:`、
-   SVG data URL、含引号 / 反斜杠 / 括号的字符串；栅格 data URL ≤ 1.5 MB；视频只接受链接。
+   SVG data URL、含引号 / 反斜杠 / 括号的字符串。栅格 data URL ≤ 1.5 MB，本地视频通过 IndexedDB 引用。
 2. **`overrideTokens` 单层**：解析结果通过 `ctx.theme.overrideTokens()` 叠加一层覆盖层，浅色与深色分别下发。
 3. **只改 2 个壳层令牌**：背景只让 `--dsw-alias-bg-base`、`--dsw-specific-sidebar-fill` 变半透明，
    代码块 / 轨迹表 / 消息卡片使用的 `--dsw-alias-bg-layer-1/-2` 一律不动；无自定义主题时一个令牌都不覆盖。
@@ -281,7 +293,7 @@ Markdown、链接、选中和复制继续使用原生行为。系统开启「减
 6. **降级齐全**：无 `backdrop-filter` 回退实色、降低透明度偏好时完全不透明、页面隐藏时暂停视频、
    性能模式把模糊压到 8px。
 
-共接管 **156–180 个令牌**（alias 约 140 + 静态色阶 38）。几个刻意保留的决定
+共接管 **192–204 个令牌**（随主题来源略有差异，含静态色阶 38）。几个刻意保留的决定
 （边框默认降透明度、近灰 `--destructive` 忽略、`--chart-3/-4` 需过色相窗口、hover 方向按模式分）
 在英文 README 逐条说明。
 
@@ -291,7 +303,7 @@ Markdown、链接、选中和复制继续使用原生行为。系统开启「减
 
 ```bash
 node scripts/build.mjs              # 从 src/ 生成 client.js
-npm test                            # 140 项单测 + 全部兼容性脚本
+npm test                            # 188 项单测 + 6 个兼容性脚本
 node scripts/dump-mapping.mjs X.css # 打印某套主题的完整映射表（调试用）
 ```
 
@@ -299,10 +311,10 @@ node scripts/dump-mapping.mjs X.css # 打印某套主题的完整映射表（调
 `format-matrix.mjs`、`adversarial-probe.mjs`、`generator-parity.mjs`、`import-placeholder.mjs`、
 `audit-findings.mjs`、`preset-sweep.mjs`；同时校验 `client.js` 与 `src/` 字节级一致、
 内联 core 与 ESM 模块行为一致。`client.js` 是生成物，**别手改** —— 测试里有一项只读地在内存里重建
-并与它逐字节比对，改歪了会直接红。`preset-sweep.mjs` 需要 tweakcn 的 `theme-presets.ts`，
-单独 checkout 时会优雅跳过，不影响其余测试。浏览器半侧以
-`window.__ModuleLoader__.load({ id, factory })` 注册，React 由工厂参数注入（不打包）；
-Host 半侧（`index.js`）是空的，状态全在浏览器里。
+并与它逐字节比对，改歪了会直接红。`preset-sweep.mjs` 使用仓库内冻结的 tweakcn 预设快照，
+离线即可运行，不需要外部 checkout。浏览器半侧以
+`window.__ModuleLoader__.load({ id, factory })` 注册，React 由工厂参数注入（不打包），主题状态存在浏览器里；
+Host 半侧（`index.js`）负责注册受校验保护的对话回收站路由（`conversation-trash.js`）。
 
 ---
 

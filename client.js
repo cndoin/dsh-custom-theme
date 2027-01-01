@@ -3733,6 +3733,12 @@ function rgba(hex, alpha) {
 /** Round to three decimals so generated CSS stays stable across re-applies. */
 const num = (value) => Number(value.toFixed(3));
 
+/** A live scene has no URL. Keep CSS, shell opacity and caption hit testing
+ * on the same activation rule when switching between scenes and files. */
+function hasWallpaper(backdrop) {
+  return backdrop.enabled === true && (backdrop.kind === 'live' || backdrop.source !== '');
+}
+
 /**
  * CSS for the wallpaper layer and the composer glass.
  *
@@ -3764,10 +3770,7 @@ function buildBackdropCss(backdrop, captionFill) {
   // wallpaper switch is off (the first version gated everything behind
   // `enabled && source`, so ticking "liquid glass" alone silently did nothing).
   if (backdrop.enabled !== true && backdrop.glass !== true) return '';
-  // A procedural scene has no URL by design, so "does this backdrop have
-  // artwork?" is answered by the kind, not by the source string.
-  const hasMedia = backdrop.enabled === true
-    && (backdrop.kind === 'live' || backdrop.source !== '');
+  const hasMedia = hasWallpaper(backdrop);
   const blur = backdrop.performance ? Math.min(backdrop.blur, 8) : backdrop.blur;
   const dim = num(backdrop.dim / 100);
 
@@ -4137,7 +4140,7 @@ html[data-windows-titlebar] body [id^="dsh-pet-baifan"] * {
  * @param backdrop - normalised backdrop.
  * @returns CSS text.
  */
-function buildGlassCss(backdrop) {
+function buildGlassCss(backdrop, preview = false) {
   const alpha = num(backdrop.glassOpacity / 100);
   const lite = isLiteGlass(backdrop);
   // The single biggest cost is the backdrop-filter chain. The lite preset uses
@@ -4148,8 +4151,13 @@ function buildGlassCss(backdrop) {
   const hi = num(backdrop.glassHighlight / 100);
   const sh = num(backdrop.glassShadow / 100);
   const radius = backdrop.glassRadius;
-  const card = `body[${GLASS_ATTR}="on"] [data-composer-card]`;
-  const surface = `${card}:where(:not([data-error], [aria-invalid="true"], [data-dragging]))`;
+  // The sample is a private settings surface. Never mark it as a real
+  // composer or enable the user's glass switch to render a preview.
+  const host = preview ? 'body' : `body[${GLASS_ATTR}="on"]`;
+  const card = preview ? '.cctAtelier .cctGlassSample' : '[data-composer-card]';
+  const normal = ':where(:not([data-error], [aria-invalid="true"], [data-dragging]))';
+  const surface = `${host} ${card}${normal}`;
+  const day = `${host}:not([data-ds-dark-theme]) ${card}${normal}`;
   // The native workspace picker uses ::after for its own dashed outline.
   const lightSurface = `${surface}:where(:not([class*="_cardWorkspaceTrigger"]))`;
   const water = !lite && !backdrop.performance ? backdrop.refract / 24 : 0;
@@ -4181,6 +4189,9 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
     --glass-x: 50%;
     --glass-y: 16%;
     --glass-glow: 0.30;
+    --glass-plate: var(--dsw-specific-input-major, Canvas);
+    --glass-tint: var(--dsw-alias-state-business-primary, #609eff);
+    --glass-veil: 0%;
     ${transition}
   }
   ${surface}::before {
@@ -4193,8 +4204,12 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
     /* Convex liquid-glass sheen + Fresnel grazing perimeter (inspired by PlugFox/g1455). */
     background-image:
       linear-gradient(180deg,
-        rgba(255,255,255,${num(hi * 0.24)}) 0%,
-        rgba(255,255,255,${num(hi * 0.06)}) 26%,
+        color-mix(in srgb, var(--glass-plate) var(--glass-veil), transparent) 0%,
+        color-mix(in srgb, var(--glass-plate) var(--glass-veil), transparent) 48%,
+        transparent 100%),
+      linear-gradient(180deg,
+        rgba(255,255,255,${num(hi * 0.18)}) 0%,
+        rgba(255,255,255,${num(hi * 0.035)}) 26%,
         transparent 58%,
         rgba(255,255,255,${num(hi * 0.08)}) 100%),
       linear-gradient(135deg,
@@ -4202,7 +4217,7 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
         transparent 28%,
         transparent 72%,
         rgba(233,213,255,${num(hi * 0.12)}) 100%);
-    background-color: color-mix(in srgb, var(--dsw-specific-input-major, #202024) ${Math.round(alpha * 100)}%, transparent);
+    background-color: color-mix(in srgb, var(--glass-plate) ${Math.round(alpha * 100)}%, transparent);
     box-shadow:
       inset 0 0 0 1px rgba(255,255,255,${num(hi * 0.36)}),
       inset 0 1px 0.5px rgba(255,255,255,${num(hi * 0.56)}),
@@ -4214,7 +4229,7 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
     backdrop-filter: ${filter};
   }
   /* Light-mode optical calibration: keep rim crisp on bright canvases. */
-  body[${GLASS_ATTR}="on"]:not([data-ds-dark-theme]) [data-composer-card]:where(:not([data-error], [aria-invalid="true"], [data-dragging]))::before {
+  ${day}::before {
     box-shadow:
       inset 0 0 0 1px rgba(255,255,255,${num(Math.min(0.85, hi * 0.72))}),
       inset 0 1px 0.5px rgba(255,255,255,${num(Math.min(0.95, hi * 0.88))}),
@@ -4237,6 +4252,10 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
         rgb(255 255 255 / calc(var(--glass-ripple-alpha) * ${num(0.14 + 0.32 * water)})) var(--glass-ripple-size),
         rgb(186 230 253 / calc(var(--glass-ripple-alpha) * ${num(0.06 + 0.14 * water)})) calc(var(--glass-ripple-size) + ${Math.max(4, Math.round(rippleFeather * 0.45))}px),
         transparent calc(var(--glass-ripple-size) + ${rippleFeather}px)),` : ''}
+      ${water > 0 ? `radial-gradient(ellipse 104px 3px at var(--glass-x) 0%,
+        rgb(255 255 255 / ${num(hi * 1.16)}) 0%, transparent 100%),
+      radial-gradient(ellipse 140px 6px at calc(100% - var(--glass-x)) 100%,
+        color-mix(in srgb, var(--glass-tint) ${Math.round(hi * 56)}%, transparent), transparent 100%),` : ''}
       radial-gradient(ellipse 240px 26px at var(--glass-x) -4px,
         rgb(255 255 255 / ${num(hi * 0.46)}) 0%,
         rgb(196 226 255 / ${num(hi * 0.16)}) 46%,
@@ -4255,7 +4274,7 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
       0 4px 12px -2px rgba(0,0,0,${num(sh * 0.42)}),
       0 1px 2px rgba(0,0,0,${num(sh * 0.24)});
   }
-  body[${GLASS_ATTR}="on"]:not([data-ds-dark-theme]) [data-composer-card]:where(:not([data-error], [aria-invalid="true"], [data-dragging])):not(:focus-within) {
+  ${day}:not(:focus-within) {
     border-color: rgba(15,23,42,${num(Math.max(0.08, hi * 0.18))});
     box-shadow:
       0 12px 32px -8px rgba(15,23,42,${num(sh * 0.55)}),
@@ -4263,6 +4282,9 @@ ${water > 0 ? `@property --glass-ripple-size { syntax: '<length>'; inherits: tru
       0 0 0 0.5px rgba(255,255,255,${num(Math.min(0.85, hi * 0.7))});
   }
   ${surface}:focus-within { --glass-glow: 0.58; }
+  /* Lift the original input colour behind the draft on focus. Leave the
+     footer and the host's focus stroke clear, and respect zero opacity. */
+  ${surface}:focus-within { --glass-veil: ${Math.round(Math.min(0.32, alpha * 1.65) * 100)}%; }
   ${lite ? '' : `${surface}:hover { --glass-glow: 1; }`}
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -4290,7 +4312,11 @@ ${water > 0 ? `@media (prefers-reduced-motion: reduce) {
     -webkit-backdrop-filter: none;
     filter: none;
   }
-  ${surface}::before { content: none; }
+  ${surface}::before {
+    content: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
   ${lite ? '' : `${lightSurface}::after { content: none; }`}
 }
 `;
@@ -4375,7 +4401,7 @@ function restingGlassVars() {
  *   real theme value is available for a token.
  */
 function buildBackgroundTokens(backdrop, themeTokens = {}) {
-  if (backdrop.enabled !== true || backdrop.source === '') return {};
+  if (!hasWallpaper(backdrop)) return {};
   // Keep enough of the surface colour that text stays readable; the scrim
   // supplies the rest of the contrast.
   const keep = clampNumber(backdrop.surfaceOpacity, 25, 95, DEFAULT_BACKDROP.surfaceOpacity);
@@ -5450,6 +5476,8 @@ const SPLASH_CSS = `
 // iOS-style refractive drag morph crafted for dsh-custom-theme.
 // See LICENSE for upstream copyright notices.
 const EFFORT_TRACK_INSET = 11;
+const EFFORT_RAIL_INSET = EFFORT_TRACK_INSET + 4;
+const EFFORT_THUMB_RADIUS = 14;
 const REASONING_CSS = `
 @property --effort-angle {
   syntax: '<angle>';
@@ -5469,17 +5497,22 @@ const REASONING_CSS = `
   --effort-indigo: #6d5dfc;
   --effort-violet: #9333ea;
   --effort-orchid: #d946ef;
-  --effort-highlight: var(--dsw-alias-brand-primary, #a881ff);
-  --effort-nebula: color-mix(in srgb, #ad49ea 74%, var(--effort-highlight));
+  --effort-highlight: var(--dsw-alias-state-business-primary, #a881ff);
+  --effort-nebula: color-mix(in srgb, #a346ed 82%, var(--effort-highlight));
   --effort-ink: var(--dsw-alias-label-primary, CanvasText);
   --effort-text-blue: #1d58b8;
   --effort-text-violet: #6d28d9;
-  --effort-tone: color-mix(in srgb, var(--effort-blue), var(--effort-violet) var(--effort-depth, 0%));
+  --effort-tone: color-mix(in oklab, var(--effort-blue), var(--effort-violet) var(--effort-depth, 0%));
+  --effort-glide: 0;
+  --effort-stretch: 0;
+  min-width: 0;
+  box-sizing: border-box;
+  user-select: none;
   position: relative;
   isolation: isolate;
   overflow: visible;
   margin: 6px 4px 6px;
-  padding: 10px 12px 5px;
+  padding: 10px 12px 6px;
   border-radius: 15px;
   color: var(--effort-ink);
   border: 1px solid color-mix(in srgb, var(--effort-ink) 12%, transparent);
@@ -5509,8 +5542,8 @@ const REASONING_CSS = `
   pointer-events: none;
   opacity: 0;
   background:
-    radial-gradient(ellipse 130px 52px at calc(12px + (100% - 24px) * var(--effort-pos, 0)) 78%,
-      color-mix(in srgb, var(--effort-tone) 26%, transparent) 0%,
+    radial-gradient(ellipse 112px 50px at calc(27px + (100% - 54px) * var(--effort-pos, 0)) 76%,
+      color-mix(in srgb, var(--effort-tone) 22%, transparent) 0%,
       transparent 74%);
   transition: opacity 240ms ease;
 }
@@ -5577,7 +5610,7 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
 /* ---- Header & Optical Status Pill ---- */
 .cctEffortHeader {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  width: 100%; padding: 0 1px 2px; border: 0; background: transparent;
+  width: 100%; box-sizing: border-box; padding: 0 1px 2px; border: 0; background: transparent;
   text-align: start; color: inherit; font: inherit; font-size: 13px; font-weight: 500;
   letter-spacing: -0.01em;
   cursor: pointer;
@@ -5585,6 +5618,7 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
 .cctEffortTitleGroup {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0;
 }
+.cctEffortTitleGroup > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cctEffortGlyph {
   flex: 0 0 auto; width: 14px; height: 14px; display: block;
   color: var(--dsw-alias-label-secondary, var(--effort-ink));
@@ -5640,7 +5674,7 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
 }
 .cctEffort[data-max="true"] .cctEffortValue {
   color: #ffffff;
-  background: linear-gradient(105deg, #3b82f6, #7c3aed 54%, var(--effort-nebula));
+  background: linear-gradient(105deg, #2256c7, #6731cc 54%, #8634c4);
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,0.42),
     0 2px 10px -2px color-mix(in srgb, var(--effort-nebula) 62%, transparent);
@@ -5651,20 +5685,30 @@ body[data-ds-dark-theme] .cctEffort[data-max="true"] {
 }
 /* ---- Rail, Recessed Crystal Channel & Liquid Energy Core ---- */
 .cctEffortRail { position: relative; height: 42px; }
+.cctEffort[data-dragging="true"] .cctEffortHeader { opacity: 0; }
+.cctEffort[data-dragging="true"] .cctEffortVisual::before {
+  content: "";
+  position: absolute; inset: -15px 2px auto; height: 6px;
+  background:
+    repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 6px) center left / 100% 3px no-repeat;
+  opacity: 0.19;
+}
 .cctEffortVisual {
   --effort-offset: calc(${EFFORT_TRACK_INSET}px + (100% - ${2 * EFFORT_TRACK_INSET}px) * var(--effort-position));
   position: absolute; inset: 0 4px;
+  container-type: inline-size;
   pointer-events: none;
 }
 .cctEffortTrack {
-  position: absolute; inset: 50% 0 auto; height: 22px;
+  position: absolute; inset: 50% 0 auto; height: 16px;
   overflow: hidden; transform: translateY(-50%);
   border-radius: 999px; corner-shape: round;
   background:
-    linear-gradient(180deg, rgba(0,0,0,0.10), rgba(0,0,0,0.03) 55%, rgba(255,255,255,0.08)),
-    color-mix(in srgb, var(--effort-ink) 10%, transparent);
+    linear-gradient(180deg, rgba(22,36,68,0.07), transparent 70%, rgba(255,255,255,0.15)),
+    color-mix(in srgb, var(--effort-ink) 8%, transparent);
   box-shadow:
-    inset 0 1.5px 3px rgba(0,0,0,0.18),
+    inset 0 1.5px 3px rgba(0,0,0,0.12),
     inset 0 -1px 0.5px rgba(255,255,255,0.22),
     inset 0 0 0 0.5px color-mix(in srgb, var(--effort-ink) 13%, transparent);
 }
@@ -5680,7 +5724,7 @@ body[data-ds-dark-theme] .cctEffortTrack {
 .cctEffortFill {
   position: absolute; inset: 0 auto 0 0; width: var(--effort-offset);
   border-radius: 999px 0 0 999px;
-  background: linear-gradient(90deg, var(--effort-cyan) 0%, var(--effort-blue) 42%, var(--effort-tone) 100%);
+  background: linear-gradient(98deg, #27b9ec, var(--effort-blue) 34%, var(--effort-tone) 96%);
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,0.52),
     inset 0 -1.5px 2px rgba(0,0,0,0.18),
@@ -5692,7 +5736,7 @@ body[data-ds-dark-theme] .cctEffortTrack {
   content: "";
   position: absolute;
   inset: 1.5px 2px auto 3px;
-  height: 44%;
+  height: 36%;
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(255,255,255,0.50), rgba(255,255,255,0.06));
   pointer-events: none;
@@ -5746,45 +5790,53 @@ body[data-ds-dark-theme] .cctEffortTrack {
   background: rgba(255,255,255,0.86);
   box-shadow: 0 0 5px rgba(255,255,255,0.58);
 }
+.cctEffort[data-dragging="true"] .cctEffortStop[data-target="true"] {
+  transform: translate(-50%, -50%) scale(1.45);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--effort-tone) 36%, transparent);
+}
 .cctEffort[data-max="true"] .cctEffortStop { visibility: hidden; }
-/* ---- Floating Liquid-Glass Lens Bubble (visible only while dragging) ---- */
+/* The bubble occupies the header's space only during a gesture. Translate by
+   a fraction of its own width to keep even a long label inside both ends. */
 .cctEffortBubble {
   position: absolute;
-  left: var(--effort-offset);
-  bottom: calc(100% - 2px);
-  padding: 3px 10px;
+  display: flex; align-items: center; gap: 7px;
+  box-sizing: border-box; max-width: 100%;
+  width: max-content;
+  left: calc(var(--effort-position) * 100%);
+  bottom: calc(100% + 1px);
+  padding: 2px 9px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
   line-height: 16px;
   white-space: nowrap;
   color: var(--effort-ink);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #1b1d26) 80%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, Canvas) 88%, var(--effort-tone));
   -webkit-backdrop-filter: blur(14px) saturate(180%);
   backdrop-filter: blur(14px) saturate(180%);
-  border: 0.5px solid rgba(255,255,255,0.34);
+  border: 1px solid color-mix(in srgb, var(--effort-tone) 32%, transparent);
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,0.45),
-    0 6px 18px rgba(0,0,0,0.28);
-  opacity: 0;
-  transform: translate(-50%, 6px) scale(0.88);
-  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    0 3px 8px rgba(12,24,48,0.12);
+  transform: translateX(calc(var(--effort-position) * -100%));
   pointer-events: none;
 }
-.cctEffort[data-dragging="true"] .cctEffortBubble {
-  opacity: 1;
-  transform: translate(-50%, 0) scale(1);
+.cctEffortOrdinal {
+  flex: none; font-size: 10px; font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--effort-ink) 82%, var(--effort-tone));
+  border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  padding-left: 7px;
 }
-/* ---- Apple iOS 26-Inspired Liquid-Glass Optical Lens Droplet Thumb ---- */
+/* ---- Glass lens. The optical layer is clipped, never the focus ring. ---- */
 .cctEffortThumb {
   position: absolute; top: 50%; left: var(--effort-offset);
-  width: 28px; height: 28px; box-sizing: border-box;
+  width: ${2 * EFFORT_THUMB_RADIUS}px; height: ${2 * EFFORT_THUMB_RADIUS}px; box-sizing: border-box;
   transform: translate(-50%, -50%) scale(1);
-  border-radius: 999px; corner-shape: round;
+  border-radius: 999px; corner-shape: round; overflow: hidden;
   /* Translucent crystal dome with curved top specular & luminous rim */
   background:
-    radial-gradient(ellipse 68% 46% at 38% 24%, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.32) 60%, transparent 100%),
-    radial-gradient(circle at 50% 65%, rgba(255,255,255,0.68) 0%, rgba(235,241,252,0.82) 100%);
+    radial-gradient(ellipse 62% 38% at 34% 16%, #fff, rgba(255,255,255,0.18) 72%, transparent),
+    radial-gradient(ellipse at 55% 55%, rgba(255,255,255,0.44) 12%, rgba(243,248,255,0.88) 66%, rgba(209,218,255,0.9));
   -webkit-backdrop-filter: blur(5px) saturate(185%) brightness(1.06);
   backdrop-filter: blur(5px) saturate(185%) brightness(1.06);
   box-shadow:
@@ -5796,11 +5848,14 @@ body[data-ds-dark-theme] .cctEffortTrack {
     0 0 0 0.75px rgba(15,23,42,0.10);
   transition:
     left 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    width 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    background 200ms ease,
+    transform 290ms cubic-bezier(0.2, 1.65, 0.32, 1),
     box-shadow 220ms ease;
+}
+.cctEffortThumb::before {
+  content: ""; position: absolute; inset: 1px; border-radius: inherit;
+  background:
+    radial-gradient(ellipse 32% 11% at calc(34% + var(--effort-glide) * 18%) 11%, #fff, transparent),
+    radial-gradient(ellipse 45% 14% at calc(66% - var(--effort-glide) * 16%) 92%, #fff, transparent);
 }
 /* Luminous energy core jewel inside the glass droplet. */
 .cctEffortThumb::after {
@@ -5821,36 +5876,40 @@ body[data-ds-dark-theme] .cctEffortTrack {
   transform: translate(-50%, -50%) scale(1);
   box-shadow: 0 0 8px color-mix(in srgb, var(--effort-tone) 75%, transparent);
 }
-.cctEffortRail:hover .cctEffortThumb {
+.cctEffort:where([data-locked="false"][data-dragging="false"]) .cctEffortRail:hover .cctEffortThumb {
   transform: translate(-50%, -50%) scale(1.07);
 }
-/* Active drag: morphs into a crystal-clear refractive liquid-glass capsule! */
-.cctEffort[data-dragging="true"] .cctEffortThumb {
-  width: 34px;
-  height: 24px;
+/* Speed changes the lens shape and direction shifts the highlights. The
+   horizontal centre and hit area stay fixed relative to the pointer. */
+.cctEffort[data-dragging="true"] .cctEffortRail .cctEffortThumb {
   background:
-    radial-gradient(ellipse 75% 44% at 45% 22%, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.18) 65%, transparent 100%),
-    linear-gradient(180deg, rgba(255,255,255,0.34), rgba(255,255,255,0.14));
-  -webkit-backdrop-filter: blur(3px) saturate(210%) brightness(1.12) contrast(1.08);
-  backdrop-filter: blur(3px) saturate(210%) brightness(1.12) contrast(1.08);
+    radial-gradient(ellipse 85% 40% at calc(42% + var(--effort-glide) * 18%) 12%, #fffe, transparent 84%),
+    radial-gradient(ellipse closest-side, transparent 48%, #ffffff40 84%, #ffffffb0),
+    linear-gradient(145deg, #d6edff36, #ffffff12 48%, #e8d5ff35);
+  -webkit-backdrop-filter: blur(2px) saturate(145%) brightness(1.07);
+  backdrop-filter: blur(2px) saturate(145%) brightness(1.07);
   transition:
-    width 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
-    background 150ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 150ms ease;
-  transform: translate(-50%, -50%) scale(1.06);
+  transform: translate(-50%, -50%) scale(calc(1.36 + var(--effort-stretch) * 0.36), calc(1.04 - var(--effort-stretch) * 0.14));
   box-shadow:
     inset 0 1.5px 1px rgba(255,255,255,0.96),
     inset 1.5px 0 1.5px rgba(186,230,253,0.78),
     inset -1.5px 0 1.5px rgba(245,208,254,0.74),
     inset 0 -1.5px 2px rgba(0,0,0,0.16),
-    0 5px 16px rgba(0,0,0,0.28),
-    0 0 0 2.5px color-mix(in srgb, var(--effort-tone) 34%, transparent);
+    0 4px 9px rgba(0,0,0,0.24),
+    0 0 0 1px color-mix(in srgb, var(--effort-tone) 46%, transparent);
 }
 .cctEffort[data-dragging="true"] .cctEffortThumb::after {
-  opacity: 0.28;
-  transform: translate(-50%, -50%) scale(0.65);
+  /* Magnify the nearest stop as it passes under the transparent lens. The
+     visual's inline container supplies the live travel width, even on zoom. */
+  left: calc(50% + (100cqw - ${2 * EFFORT_TRACK_INSET}px) * var(--effort-delta));
+  width: 5px; height: 6px;
+  opacity: 1;
+  background: #fff;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--effort-tone) 65%, transparent), 0 0 6px #fff;
+  transform: translate(-50%, -50%);
+  transition: none;
 }
 .cctEffort[data-max="true"] .cctEffortThumb {
   box-shadow:
@@ -5867,7 +5926,7 @@ body[data-ds-dark-theme] .cctEffortTrack {
 }
 .cctEffortRange {
   position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box;
-  margin: 0; appearance: none; background: transparent; outline: none;
+  margin: 0; padding: 0; border: 0; appearance: none; background: transparent; outline: none;
   cursor: grab; touch-action: none;
 }
 .cctEffortRange::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; }
@@ -5875,10 +5934,10 @@ body[data-ds-dark-theme] .cctEffortTrack {
 .cctEffort[data-dragging="true"] .cctEffortRange { cursor: grabbing; }
 .cctEffortRange[aria-disabled="true"], .cctEffortHeader:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
-  .cctEffort, .cctEffort::before, .cctEffortFill, .cctEffortThumb,
-  .cctEffortThumb::after, .cctEffortValue, .cctEffortValueDot,
-  .cctEffortStop, .cctEffortGlyph, .cctEffortBubble {
-    transition: none;
+  .cctEffort, .cctEffort::before, .cctEffort *, .cctEffort *::after { transition: none !important; }
+  .cctEffort .cctEffortThumb {
+    transform: translate(-50%, -50%) !important;
+    --effort-glide: 0;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -5914,20 +5973,22 @@ body[data-ds-dark-theme] .cctEffortTrack {
     100% { transform: translate3d(-100%,0,0); opacity: 0; }
   }
 }
-@media (prefers-reduced-transparency: reduce) {
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .cctEffort, .cctEffortBubble, .cctEffortThumb {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
-  .cctEffort { background: var(--dsw-alias-bg-layer-1, #1e2028); }
-  .cctEffortThumb { background: #ffffff; }
+  .cctEffort, .cctEffortBubble { background: var(--dsw-alias-bg-layer-1, Canvas) !important; }
+  .cctEffortThumb { background: #ffffff !important; }
+  .cctEffortThumb::before, .cctEffort::before { display: none; }
 }
 @media (forced-colors: active) {
-  .cctEffortTrack, .cctEffortStop { forced-color-adjust: none; background: GrayText; }
+  .cctEffort * { animation: none !important; }
+  .cctEffortTrack, .cctEffortStop { forced-color-adjust: none; background: GrayText !important; }
   .cctEffortFill, .cctEffortThumb, .cctEffortStop[data-filled="true"] {
-    forced-color-adjust: none; background: Highlight;
+    forced-color-adjust: none; background: Highlight !important;
   }
-  .cctEffortThumb { outline: 1px solid CanvasText; }
+  .cctEffortThumb { outline: 2px solid CanvasText; }
   .cctEffortThumb::after, .cctEffortFill::before, .cctEffort::before, .cctEffort::after { display: none; }
   .cctEffortStars, .cctEffortSweep { display: none; }
 }
@@ -5997,6 +6058,24 @@ function reasoningAppearance({ choices, selected, pendingIndex }, preview, locke
   return { position, index, hasPosition, depth, animate };
 }
 
+/** A grab inside the thumb preserves the contact point. A track click seeks
+ *  directly. Cap the grab zone below half a step on densely spaced models. */
+function effortGrip(rect, clientX, selected, max) {
+  const left = rect.left + EFFORT_RAIL_INSET;
+  const width = Math.max(1, rect.width - 2 * EFFORT_RAIL_INSET);
+  const offset = clientX - (left + width * selected / max);
+  const grabbed = selected >= 0 && Math.abs(offset) <= Math.min(EFFORT_THUMB_RADIUS, width * 0.49 / max);
+  const origin = left + (grabbed ? offset : 0);
+  return x => Math.min(1, Math.max(0, (x - origin) / width));
+}
+
+/** Signed velocity in CSS pixels per millisecond, compressed at flick speeds.
+ *  Keep the coordinates unfiltered so motion styling never steers the value. */
+function effortGlide(dx, elapsed) {
+  if (!Number.isFinite(elapsed) || elapsed <= 0 || elapsed > 100 || !Number.isFinite(dx)) return 0;
+  return Math.tanh(dx / Math.max(4, elapsed) / 1.2);
+}
+
 /**
  * Latest-wins batching for high-frequency pointer samples.
  *
@@ -6045,7 +6124,7 @@ const NATIVE_EFFORT_ATTR = 'data-cct-native-effort-hidden';
 
 /**
  * Hide the host's duplicate native Effort row while the flagship inline
- * slider is mounted. rc.4's ModelSelect renders two direct menuitem buttons
+ * slider is mounted. 0.4.0-rc.2's ModelSelect renders a material div then two menuitem buttons
  * (Model, Effort) before plugin options. We mark only the second direct host
  * button: disabling it excludes it from the host's arrow-key row query, and
  * the plugin stylesheet hides it. Everything is restored on unmount so turning
@@ -6096,11 +6175,14 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
       typeof cancelAnimationFrame === 'function' ? id => cancelAnimationFrame(id) : null,
     );
   }
-  React.useEffect(() => () => previewFrame.current?.cancel(), []);
+  React.useEffect(() => () => endGesture(), []);
   React.useEffect(() => hideDuplicateNativeEffort(rootRef.current), []);
   const { choices, selected } = view;
   const max = choices.length - 1;
-  const { position, index, hasPosition, depth, animate } = reasoningAppearance(view, preview, locked);
+  React.useEffect(() => {
+    if (gesture.current && (locked || selected !== gesture.current.selected)) cancelGesture();
+  }, [locked, selected]);
+  const { position, index, hasPosition, depth, animate } = reasoningAppearance(view, preview?.position ?? null, locked);
   const label = hasPosition ? choices[index].label : view.current.reasoningEffort;
   const effortId = choices[index].id;
   const colored = hasPosition && effortId !== undefined && !/^(?:off|none)$/i.test(effortId);
@@ -6126,22 +6208,30 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
     }
   }
 
-  function pointerPosition(clientX, rect) {
-    const inset = EFFORT_TRACK_INSET + 4;
-    return Math.min(1, Math.max(0, (clientX - rect.left - inset) / Math.max(1, rect.width - 2 * inset)));
+  function endGesture() {
+    const active = gesture.current;
+    gesture.current = null;
+    previewFrame.current?.cancel();
+    if (active?.settle != null) clearTimeout(active.settle);
+    if (active?.target.hasPointerCapture?.(active.pointerId)) {
+      active.target.releasePointerCapture(active.pointerId);
+    }
   }
 
   function cancelGesture() {
-    gesture.current = null;
-    previewFrame.current?.cancel();
+    endGesture();
     setPreview(null);
   }
 
   return h('div', {
     ref: rootRef,
     className: 'cctEffort', 'data-dragging': preview !== null, 'data-max': animate,
-    'data-colored': colored,
-    style: { '--effort-depth': `${depth * 100}%`, '--effort-pos': position },
+    'data-colored': colored, 'data-locked': locked,
+    style: {
+      '--effort-depth': `${depth * 100}%`, '--effort-pos': position,
+      '--effort-glide': preview?.glide ?? 0, '--effort-stretch': Math.abs(preview?.glide ?? 0),
+      '--effort-delta': index / max - position,
+    },
   },
     h('button', {
       type: 'button', role: 'menuitem', className: 'cctEffortHeader', disabled: locked,
@@ -6179,12 +6269,15 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
       choices.map((choice, step) => {
         const stop = step / max;
         return h('span', {
-          key: choice.id ?? 'provider-default', className: 'cctEffortStop',
+          key: choice.id === undefined ? 'provider-default' : `effort:${choice.id}`, className: 'cctEffortStop',
           'data-filled': colored && stop <= position,
+          'data-target': index === step,
           style: { left: `calc(${stop * 100}% + ${(1 - 2 * stop) * EFFORT_TRACK_INSET}px)` },
         });
       }),
-      hasPosition && h('span', { className: 'cctEffortBubble' }, label),
+      preview !== null && h('span', { className: 'cctEffortBubble' },
+        h('span', { className: 'cctEffortValueText', dir: 'auto' }, label),
+        h('span', { className: 'cctEffortOrdinal' }, `${index + 1} / ${choices.length}`)),
       hasPosition && h('span', { className: 'cctEffortThumb' })),
       h('input', {
         ref: range, className: 'cctEffortRange', type: 'range', min: 0, max, step: 1, value: index,
@@ -6199,32 +6292,48 @@ function ReasoningRange({ view, directory, locked, reportFailure, t }) {
             cancelGesture();
           }
         },
+        onBlur: () => { if (gesture.current) cancelGesture(); },
         onChange: event => { if (gesture.current === null) void commit(event.currentTarget.valueAsNumber); },
         onPointerDown: event => {
-          if (locked || saving.current || gesture.current !== null || !event.isPrimary || event.button !== 0) return;
+          if (!event.isPrimary || event.button !== 0) return;
           event.preventDefault();
-          event.currentTarget.focus({ preventScroll: true });
-          event.currentTarget.setPointerCapture(event.pointerId);
+          if (locked || saving.current || gesture.current !== null) return;
+          const target = event.currentTarget;
+          target.focus({ preventScroll: true });
+          target.setPointerCapture(event.pointerId);
           // Measure once per gesture: layout does not change while the pointer
           // is captured, and every move can reuse the same track rectangle.
-          const rect = event.currentTarget.getBoundingClientRect();
-          gesture.current = { pointerId: event.pointerId, selected, rect };
-          setPreview(pointerPosition(event.clientX, rect));
+          const positionAt = effortGrip(target.getBoundingClientRect(), event.clientX, selected, max);
+          gesture.current = {
+            pointerId: event.pointerId, selected, target, positionAt,
+            x: event.clientX, time: event.timeStamp, settle: null,
+          };
+          setPreview({ position: positionAt(event.clientX), glide: 0 });
         },
         onPointerMove: event => {
           const active = gesture.current;
           if (active?.pointerId !== event.pointerId) return;
           // Coalesce the flood of high-polling-rate move events into at most
           // one React render per animation frame; the final sample wins.
-          previewFrame.current?.push(event.clientX, clientX => {
-            if (gesture.current === active) setPreview(pointerPosition(clientX, active.rect));
+          previewFrame.current?.push({ x: event.clientX, time: event.timeStamp }, ({ x, time }) => {
+            if (gesture.current !== active) return;
+            const position = active.positionAt(x);
+            const glide = effortGlide(x - active.x, time - active.time);
+            active.x = x;
+            active.time = time;
+            setPreview({ position, glide });
+            // Relax on a stationary hold. No polling or idle animation loop.
+            if (active.settle != null) clearTimeout(active.settle);
+            active.settle = glide === 0 ? null : setTimeout(() => {
+              if (gesture.current === active) setPreview({ position, glide: 0 });
+            }, 80);
           });
         },
         onPointerUp: event => {
           const active = gesture.current;
           if (active?.pointerId !== event.pointerId) return;
           const startedAt = active.selected;
-          const nextIndex = Math.round(pointerPosition(event.clientX, active.rect) * max);
+          const nextIndex = Math.round(active.positionAt(event.clientX) * max);
           cancelGesture();
           void commit(nextIndex, startedAt);
         },
@@ -6806,7 +6915,7 @@ const DICTIONARIES = {
     'conversation.error.failed': '操作没有完成，请刷新后重试。',
     'reasoning.label': '思考程度',
     'reasoning.enable': '启用思考程度滑条',
-    'reasoning.hint': '在模型菜单中直接展开星云滑条，并隐藏重复的原生推理等级行。关闭后恢复原生推理等级菜单。',
+    'reasoning.hint': '在模型菜单里拖动预览，松开选定档位，按 Esc 取消。关闭滑条后恢复原生推理等级菜单。',
     'reasoning.default': '随供应商',
     'reasoning.error': '思考程度未能应用，请再试一次。',
     'intro.title': '从 tweakcn 导入主题',
@@ -6888,21 +6997,22 @@ const DICTIONARIES = {
     'bg.localImage': '正在使用本地图片',
     'bg.pickFile': '选择本地图片',
     'bg.clear': '清除地址',
-    'bg.security': '只允许 http(s) 链接或本地图片（转成内置数据）；SVG、脚本链接、超大文件会被拒绝。视频请用链接，本地视频不入库。',
+    'bg.security': '可用 HTTP(S) 链接或本地图片、视频。单个文件最大 150 MiB，本地视频保存在此设备的 IndexedDB 中。',
     'bg.blur': '背景模糊',
     'bg.dim': '背景暗化',
     'bg.tint': '着色',
     'bg.tintClear': '清除着色',
     'bg.tintStrength': '着色强度',
     'bg.glass': '输入框液态玻璃',
-    'bg.glassHint': '作用于对话输入框。「均衡」和「精细」档的高光会跟随鼠标，按下时从点击处荡开一圈水波。',
+    'bg.glassPreview': '玻璃预览',
+    'bg.glassHint': '在预览上移动或点按，查看高光和水波。预览显示表面浓度与实际模糊半径。打开液态玻璃后，输入框会同步应用这些设置。',
     'bg.stepSelect': '选择档位',
     'bg.stepCustom': '自定义',
     'bg.glassPreset': '玻璃档位',
-    'bg.glassPresetLite': '流畅（推荐 · 低配不卡）',
+    'bg.glassPresetLite': '流畅（静态）',
     'bg.glassPresetBalanced': '均衡',
     'bg.glassPresetFine': '精细（高配）',
-    'bg.glassPresetHint': '「流畅」使用静态玻璃。选「均衡」或「精细」即可看到跟随鼠标的水纹。',
+    'bg.glassPresetHint': '流畅档使用静态玻璃，均衡和精细档支持动态高光。',
     'bg.presetApplied': '已应用玻璃档位。',
     'bg.glassOpacity': '玻璃实色占比（越低越透）',
     'bg.glassBlur': '玻璃模糊',
@@ -7078,7 +7188,7 @@ const DICTIONARIES = {
     'conversation.error.failed': 'The operation did not complete. Refresh and try again.',
     'reasoning.label': 'Reasoning effort',
     'reasoning.enable': 'Enable reasoning effort slider',
-    'reasoning.hint': 'Show the starfield slider directly in the model menu and hide the duplicate native reasoning row. Turn it off to restore the built-in effort menu.',
+    'reasoning.hint': 'Drag to preview a level in the model menu. Release to apply or press Esc to cancel. Turn off the slider to restore the built-in effort menu.',
     'reasoning.default': 'Provider default',
     'reasoning.error': 'Could not apply the reasoning effort. Try again.',
     'intro.title': 'Import a theme from tweakcn',
@@ -7160,21 +7270,22 @@ const DICTIONARIES = {
     'bg.localImage': 'Using a local image',
     'bg.pickFile': 'Choose a local image',
     'bg.clear': 'Clear URL',
-    'bg.security': 'Only http(s) URLs or local images (stored as inline data) are allowed; SVG, script URLs and oversized files are refused. Use a URL for video — local video files are not stored.',
+    'bg.security': 'Use an HTTP(S) URL or a local image or video up to 150 MiB. Local videos stay in IndexedDB on this device.',
     'bg.blur': 'Background blur',
     'bg.dim': 'Background dimming',
     'bg.tint': 'Colour cast',
     'bg.tintClear': 'Clear cast',
     'bg.tintStrength': 'Cast strength',
     'bg.glass': 'Liquid glass on the composer',
-    'bg.glassHint': 'Balanced and Fine add a highlight that follows the pointer and a water ripple that starts where you press the composer.',
+    'bg.glassPreview': 'Glass preview',
+    'bg.glassHint': 'Move or tap here to try the light and ripple. The preview shows opacity and effective blur. Enable glass to apply these settings to the composer.',
     'bg.stepSelect': 'Choose a step',
     'bg.stepCustom': 'Custom',
     'bg.glassPreset': 'Glass quality',
-    'bg.glassPresetLite': 'Smooth (recommended · no lag)',
+    'bg.glassPresetLite': 'Smooth (static)',
     'bg.glassPresetBalanced': 'Balanced',
     'bg.glassPresetFine': 'Fine (high-end)',
-    'bg.glassPresetHint': 'Smooth keeps the glass static. Choose Balanced or Fine for pointer-following water highlights.',
+    'bg.glassPresetHint': 'Smooth keeps the glass still. Balanced and Fine add moving highlights.',
     'bg.presetApplied': 'Glass quality applied.',
     'bg.glassOpacity': 'Glass solidity (lower = clearer)',
     'bg.glassBlur': 'Glass blur',
@@ -8003,6 +8114,10 @@ const DICTIONARIES = {
   --cct-line: color-mix(in srgb, var(--dsw-alias-border-l2) 78%, transparent);
   --cct-line-strong: color-mix(in srgb, var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)) 78%, transparent);
   --cct-accent: var(--dsw-alias-brand-primary, #7c8cff);
+  /* In the stock dark scheme brand-primary is nearly white. Use the host's
+     paired button ink for selection marks and badges on that surface. */
+  --cct-control-fill: var(--dsw-alias-button-primary-fill, var(--cct-accent));
+  --cct-control-ink: var(--dsw-alias-label-primary-foreground, #fff);
   --cct-accent-soft: color-mix(in srgb, var(--cct-accent) 14%, transparent);
   --cct-accent-ink: color-mix(in srgb, var(--cct-accent) 58%, var(--dsw-alias-label-primary));
   --cct-radius: 22px;
@@ -8450,7 +8565,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 }
 .cctAtelier .cctCheck input[type='checkbox']:checked {
   border-color: transparent;
-  background: linear-gradient(135deg, var(--cct-accent), color-mix(in srgb, var(--cct-accent) 74%, var(--dsw-alias-state-business-primary, #38bdf8)));
+  background: var(--cct-control-fill);
   box-shadow: 0 3px 8px -3px color-mix(in srgb, var(--cct-accent) 56%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.26);
 }
 .cctAtelier .cctCheck input[type='checkbox']:checked::after {
@@ -8460,7 +8575,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
   top: 2px;
   width: 4px;
   height: 8px;
-  border: solid var(--dsw-alias-label-on-color, #fff);
+  box-sizing: content-box;
+  border: solid var(--cct-control-ink);
   border-width: 0 2px 2px 0;
   transform: rotate(42deg);
 }
@@ -8530,7 +8646,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 }
 .cctAtelier .cctSwitch[data-on='true'] {
   border-color: transparent;
-  background: linear-gradient(135deg, var(--cct-accent), color-mix(in srgb, var(--cct-accent) 72%, var(--dsw-alias-state-business-primary, #38bdf8)));
+  background: var(--cct-control-fill);
   box-shadow: 0 5px 12px -5px color-mix(in srgb, var(--cct-accent) 62%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.24);
 }
 .cctAtelier .cctSwitch::after {
@@ -8542,7 +8658,10 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
   box-shadow: 0 2px 5px rgb(0 0 0 / 0.28), 0 0 0 0.5px rgb(0 0 0 / 0.08);
   transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.15);
 }
-.cctAtelier .cctSwitch[data-on='true']::after { transform: translateX(20px); }
+.cctAtelier .cctSwitch[data-on='true']::after {
+  transform: translateX(20px);
+  background: radial-gradient(ellipse 60% 45% at 40% 18%, #ffffff6b, transparent), var(--cct-control-ink);
+}
 .cctAtelier .cctSwitch:disabled { opacity: 0.42; cursor: default; }
 .cctAtelier .cctConflict {
   padding: 12px 15px;
@@ -8610,8 +8729,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
   vertical-align: 1px;
 }
 .cctAtelier .cctSceneBadge[data-engine='gpu'] {
-  color: var(--dsw-alias-label-on-color);
-  background: linear-gradient(135deg, var(--cct-accent), color-mix(in srgb, var(--cct-accent) 70%, var(--dsw-alias-state-business-primary, #38bdf8)));
+  color: var(--cct-control-ink);
+  background: var(--cct-control-fill);
   border-color: transparent;
 }
 
@@ -8653,17 +8772,21 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 .cctAtelier input[type='range'] {
   appearance: none;
   -webkit-appearance: none;
-  height: 20px;
+  height: 24px;
   margin: 0;
   padding: 0;
   background: transparent;
   accent-color: var(--cct-accent);
-  cursor: pointer;
+  cursor: grab;
+  --cct-fill: color-mix(in srgb, var(--cct-accent) 80%, var(--dsw-alias-state-business-primary, #647aff));
+  --cct-well: color-mix(in srgb, var(--cct-accent) 13%, var(--dsw-alias-bg-layer-2));
+  --cct-tip: calc(8px + (100% - 16px) * var(--cct-progress, 0));
 }
+.cctAtelier input[type='range']:active { cursor: grabbing; }
 .cctAtelier input[type='range']::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--cct-accent) 48%, var(--dsw-alias-bg-layer-2)), color-mix(in srgb, var(--cct-accent) 18%, var(--dsw-alias-bg-layer-2)));
+  background: linear-gradient(90deg, var(--cct-fill) var(--cct-tip), var(--cct-well) var(--cct-tip));
   box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.18);
 }
 .cctAtelier input[type='range']::-webkit-slider-thumb {
@@ -8682,6 +8805,12 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
   transform: scale(1.12);
   box-shadow: 0 3px 8px rgb(0 0 0 / 0.30), 0 0 0 4px color-mix(in srgb, var(--cct-accent) 18%, transparent);
 }
+.cctAtelier input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.45, 1.08);
+  background: radial-gradient(ellipse 68% 52% at 42% 12%, #fff, #fffa 50%, #ffffff29),
+    color-mix(in srgb, var(--cct-fill) 22%, #ffffff85);
+  box-shadow: inset 0 0 0 1px #ffffffb0, inset 0 -2px 3px #aaa4ff80, 0 3px 8px #16246140;
+}
 .cctAtelier input[type='range']:focus-visible { outline: none; }
 .cctAtelier input[type='range']:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--cct-accent) 28%, transparent), 0 2px 6px rgb(0 0 0 / 0.28);
@@ -8689,7 +8818,10 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 .cctAtelier input[type='range']::-moz-range-track {
   height: 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--cct-accent) 24%, var(--dsw-alias-bg-layer-2));
+  background: var(--cct-well);
+}
+.cctAtelier input[type='range']::-moz-range-progress {
+  height: 6px; border-radius: 999px; background: var(--cct-fill);
 }
 .cctAtelier input[type='range']::-moz-range-thumb {
   width: 15px;
@@ -8704,6 +8836,52 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
   flex-wrap: wrap;
   gap: 8px 18px;
   padding: 4px 2px;
+}
+/* A stationary colour field makes blur, tint, radius and the moving rim
+   visible against both smooth gradients and the fine curved lines. */
+.cctGlassStage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 23px clamp(16px, 7cqw, 48px);
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse 38% 140% at 89% 8%, #ffcfed, transparent),
+    radial-gradient(ellipse 65% 150% at 27% 120%, #78ddfa, transparent),
+    linear-gradient(115deg, #adc0ff, #f2f4ff 40%, #ae9fff);
+}
+body[data-ds-dark-theme] .cctGlassStage {
+  background:
+    radial-gradient(ellipse 40% 130% at 83% 8%, #9d61bd, transparent),
+    radial-gradient(ellipse 65% 140% at 22% 135%, #0875ae, transparent),
+    linear-gradient(118deg, #0a345b, #182148 48%, #522c93);
+}
+.cctGlassStage::before {
+  content: "";
+  position: absolute; inset: 0; z-index: -1;
+  background: repeating-radial-gradient(ellipse 87% 240% at 7% -98%, #ffffff78 0 1px, transparent 1.5px 10px);
+  mask-image: linear-gradient(116deg, transparent 25%, #000 84%, transparent 105%);
+}
+.cctGlassSample {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  min-height: 70px;
+  gap: 6px 12px; padding: 14px 19px;
+  font-size: 13px; font-weight: 600; letter-spacing: 0;
+  color: var(--dsw-alias-label-primary);
+  user-select: none;
+}
+.cctGlassSample > span { display: inline-flex; align-items: center; gap: 8px; }
+.cctGlassSample > small { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .cctAtelier input[type='range']::-webkit-slider-thumb { transition: none; }
+}
+@media (forced-colors: active) {
+  .cctAtelier .cctCheck input[type='checkbox'] { appearance: auto; }
+  .cctAtelier .cctCheck input[type='checkbox']:checked::after { content: none; }
+  .cctAtelier .cctSwitch[data-on='true'] { background: Highlight; forced-color-adjust: none; }
+  .cctAtelier .cctSwitch[data-on='true']::after { background: HighlightText; }
+  .cctAtelier input[type='range'] { appearance: auto; }
+  .cctAtelier input[type='range']:focus-visible { outline: 2px solid Highlight; }
 }
 .cctAtelier .cctPresetRow { gap: 10px; }
 .cctAtelier .cctPresetHint { font-size: 12px; line-height: 1.65; color: var(--dsw-alias-label-secondary); }
@@ -8982,8 +9160,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
     padding: 8px 9px;
   }
   .cctAtelier .cctSliderLabel { font-size: 12px; }
-  .cctAtelier .cctStepSelect { font-size: 10.5px; padding: 3px 6px; }
-  .cctAtelier .cctSliderValue { padding: 2px 6px; font-size: 10px; }
+  .cctAtelier .cctStepSelect { font-size: 12px; padding: 3px 6px; }
+  .cctAtelier .cctSliderValue { padding: 2px 5px; font-size: 11.5px; }
   .cctAtelier .cctCard > .cctSliderRow > input[type='range'] { width: 100%; }
   .cctAtelier .cctPresetRow { gap: 8px; }
   .cctAtelier .cctFlagRow { gap: 8px 16px; }
@@ -9052,14 +9230,15 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
      *
      * @returns `{ enable, disable }`.
      */
-    function createPointerGlass() {
-      const SELECTOR = '[data-composer-card]';
+    function createPointerGlass(boundary = null) {
+      const SELECTOR = boundary ? '.cctGlassSample' : '[data-composer-card]';
       let enabled = false;
       let moveAttached = false;
       let frame = 0;
       let pending = null;
       let card = null;
       let rect = null;
+      let observer = null;
       let boundaryAttached = false;
       // Only the light layer moves. Custom performance mode can still cap its
       // updates, while Balanced and Fine follow the display's animation frames.
@@ -9077,6 +9256,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
       const isStatic = () => reduceMQ?.matches === true;
 
       const doc = typeof document === 'undefined' ? null : document;
+      const area = boundary ?? doc;
       const win = typeof window === 'undefined' ? null : window;
       const canListen = doc !== null && win !== null
         && typeof doc.addEventListener === 'function'
@@ -9095,6 +9275,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 
       const reset = () => {
         if (card !== null) write(restingGlassVars());
+        observer?.disconnect();
+        observer = null;
         card = null;
         rect = null;
         pending = null;
@@ -9164,6 +9346,12 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
           reset();
           card = next;
           rect = next.getBoundingClientRect();      // measured ONCE on enter
+          // A multiline draft or attachment can resize the card without a
+          // window resize. Only observe the currently hovered surface.
+          if (typeof ResizeObserver === 'function') {
+            observer = new ResizeObserver(invalidateRect);
+            observer.observe(next);
+          }
         }
         attachMove();
         onMove(event);                              // no first-frame delay
@@ -9225,9 +9413,9 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
 
       const attachBoundary = () => {
         if (!canListen || boundaryAttached) return;
-        doc.addEventListener('pointerover', onOver, { capture: true, passive: true });
-        doc.addEventListener('pointerout', onOut, { capture: true, passive: true });
-        doc.addEventListener('pointerdown', onPress, { capture: true, passive: true });
+        area.addEventListener('pointerover', onOver, { capture: true, passive: true });
+        area.addEventListener('pointerout', onOut, { capture: true, passive: true });
+        area.addEventListener('pointerdown', onPress, { capture: true, passive: true });
         win.addEventListener('blur', onWindowBlur);
         reduceMQ?.addEventListener?.('change', onWindowBlur);
         doc.addEventListener('visibilitychange', onVisibility);
@@ -9237,9 +9425,9 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
       };
       const detachBoundary = () => {
         if (!canListen || !boundaryAttached) return;
-        doc.removeEventListener('pointerover', onOver, true);
-        doc.removeEventListener('pointerout', onOut, true);
-        doc.removeEventListener('pointerdown', onPress, true);
+        area.removeEventListener('pointerover', onOver, true);
+        area.removeEventListener('pointerout', onOut, true);
+        area.removeEventListener('pointerdown', onPress, true);
         win.removeEventListener('blur', onWindowBlur);
         reduceMQ?.removeEventListener?.('change', onWindowBlur);
         doc.removeEventListener('visibilitychange', onVisibility);
@@ -9268,6 +9456,30 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
         },
       };
     }
+    /** Show the actual material, including the Lite and accessibility paths,
+     * even before glass is enabled on the live composer. */
+    function GlassPreview({ backdrop, t }) {
+      const ref = React.useRef(null);
+      const lite = isLiteGlass(backdrop);
+      const water = !backdrop.performance && backdrop.refract > 0;
+      const blur = backdrop.performance ? Math.min(backdrop.glassBlur, 8) : backdrop.glassBlur;
+      useEffect(() => {
+        if (lite || !ref.current) return;
+        const tracker = createPointerGlass(ref.current);
+        tracker.enable(backdrop.performance ? 32 : 0, water);
+        return () => tracker.disable();
+      }, [lite, backdrop.performance, water]);
+      return h('div', { className: 'cctGlassStage' },
+        h('style', null, buildGlassCss(backdrop, true)),
+        h('div', { className: 'cctGlassSample', ref },
+          h('span', null,
+            h('svg', { width: 18, height: 18, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': true },
+              h('circle', { cx: 8, cy: 12, r: 6, stroke: 'currentColor', strokeWidth: 1.5 }),
+              h('circle', { cx: 12, cy: 8, r: 6, stroke: 'currentColor', strokeWidth: 1.5, opacity: 0.65 })),
+            t('bg.glassPreview')),
+          h('small', null, `${backdrop.glassOpacity}% · ${blur} px`)));
+    }
+
     // ---------------------------------------------------------------------
     // Optional interface motion
     // ---------------------------------------------------------------------
@@ -9834,8 +10046,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
           dom.style.textContent = css;
         }
 
-        const needsCaptionDrag = bd.enabled === true
-          && (bd.kind === 'live' || bd.source !== '')
+        const needsCaptionDrag = hasWallpaper(bd)
           && document.documentElement.hasAttribute('data-windows-titlebar');
         if (needsCaptionDrag && captionDrag === null) {
           captionDrag = document.createElement('div');
@@ -9934,7 +10145,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
           staleCanvas?.remove?.();
         }
 
-        if (bd.enabled === true && (bd.kind === 'live' || bd.source !== '')) body.setAttribute(BACKDROP_ATTR, 'on');
+        if (hasWallpaper(bd)) body.setAttribute(BACKDROP_ATTR, 'on');
         else body.removeAttribute(BACKDROP_ATTR);
         if (bd.glass) body.setAttribute(GLASS_ATTR, 'on');
         else body.removeAttribute(GLASS_ATTR);
@@ -10138,7 +10349,6 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
             }
           }
           state = next;
-          const hasWallpaper = bd => bd.enabled && bd.source !== '';
           // Shell transparency depends on the presence of active wallpaper.
           // Sliders and valid-to-valid source changes need no token writes.
           const tokensDirty = patch.css !== undefined || patch.enabled !== undefined
@@ -10646,6 +10856,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
             h('input', {
               key: 'i', id: `cct-${key}`, type: 'range', min, max, step,
               value: current,
+              style: { '--cct-progress': (current - min) / (max - min) },
+              'aria-valuetext': `${current}${suffix ?? ''}`,
               onChange: event => setBackdrop(key, Number(event.target.value)),
             }),
             h('span', { key: 'v', className: 'cctSliderValue' }, `${current}${suffix ?? ''}`),
@@ -11443,6 +11655,7 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
               ]),
               h('span', { key: 'h', className: 'cctPresetHint' }, t('bg.glassPresetHint')),
             ]),
+            h(GlassPreview, { key: 'glassPreview', backdrop: bd, t }),
             h('div', { className: 'cctHint', key: 'glassHint' }, t('bg.glassHint')),
             slider('glassOpacity', t('bg.glassOpacity'), 0, 70, 1, '%'),
             slider('glassBlur', t('bg.glassBlur'), 0, 32, 1, 'px'),
@@ -11560,6 +11773,8 @@ body[data-dsh-custom-theme-motion] .cctHeroOrbB { animation: cctHeroFloatB 8s ea
               h('input', {
                 key: 's', id: 'cct-splash-dur', className: 'cctRange', type: 'range',
                 min: 600, max: 6000, step: 200, value: sp.duration,
+                style: { '--cct-progress': (sp.duration - 600) / 5400 },
+                'aria-valuetext': `${(sp.duration / 1000).toFixed(1)}s`,
                 onChange: event => setSplash('duration', Number(event.target.value)),
               }),
             ]),
