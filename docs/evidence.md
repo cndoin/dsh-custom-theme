@@ -8,10 +8,27 @@ mostly third-party code). Everything a contributor needs to re-verify the plugin
 
 ## DSH integration facts
 
-Verified against the locally installed DeepSeek Harness client bundles, by reading the shipped
-JavaScript/CSS — not by guessing selectors. The live runtime was last re-verified on
-**0.4.0-rc.2** on 2027-01-01; that audit is recorded first below. The 0.3.0-rc.4 and older
-audits remain as historical evidence.
+Verified against the installed DeepSeek Harness 0.4.0-rc.2 client and host bundles.
+Earlier audits remain below for reference.
+
+### Workspace cleanup on DSH 0.4.0-rc.2 (2027-01-02)
+
+- The native workspace deletion retains session logs and removes the registration.
+  The plugin adds a workspace menu entry through `contextMenus.register`. Its host
+  reads `getSessionHeaders()` and `archivedSessionIds` to review all unarchived roots.
+  The client refreshes the session list after processing to clear stale rows.
+- For permanent deletion, v2.7 checks the JSONL backend's delete capability and
+  delegates session removal to `workspaceRegistry.deleteSession`. A moved trash item
+  returns to its original storage location under the archive flag before this call.
+- `tests/workspace-removal.test.mjs` exercises the route, file operations and directory
+  checks with disposable folders. A separate local integration check used the installed
+  `JsonlSessionPersistence` and `WorkspaceRegistry` with in-memory registry tables
+  and temporary v4 compressed JSONL sessions. It verified restoration, direct deletion,
+  trash purging and workspace removal both with and without erasing project files.
+- Chrome checks used the generated client with mocked session data and responses.
+  The desktop check used the linked plugin and stopped at the review dialog. An offline
+  Windows drive initially blocked unrelated projects. After reloading the updated
+  plugin, reachable projects offered both choices and missing folders stayed protected.
 
 ### Live re-verification on DSH 0.4.0-rc.2 (2027-01-01)
 
@@ -34,8 +51,8 @@ audits remain as historical evidence.
   On the host, `workspaceRegistry.archivedSessionIds`, `archiveSession`,
   `unarchiveSession` and `WorkspaceActiveSessionError.activity` remain, and
   `archiveSession(id)` still rejects an active session with that error. JSONL
-  persistence keeps public `config.root`; `SessionPersistence` gained deletion members but
-  this plugin is only a consumer of `list` / `stat` / `open` / `close`. Session directories
+  persistence keeps public `config.root`. At v2.5 the plugin only consumed
+  `list` / `stat` / `open` / `close`. Session directories
   are still `encodeSegment(id)` (identity for the ids the trash accepts) and project
   directories are `--<projectKey>--`, which still satisfy the trash's safe-name check.
   `--archive-session`-style session stop and session search changes are not used.

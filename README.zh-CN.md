@@ -4,13 +4,13 @@
 
 [English](README.md) · [在线免安装预览（Playground）](docs/playground/index.html)
 
-**v2.6.0 新增 [侧栏多选与批量删除](#侧栏多选与批量删除)**。在工作区标题旁点「多选对话」，勾选后只需确认一次。
+**v2.7.0 新增 [删除工作区及对话](#删除工作区及对话)**。清理后对话不会散落到「未分组」。[侧栏多选](#侧栏多选与批量删除)也可以直接彻底删除对话。
 
 ![浅色模式拖动思考滑条、深色模式选中最高档，以及两种模式下的玻璃预览](assets/liquid-glass.png)
 
 图中使用实际控件和示例模型数据。可选档位由当前模型决定。
 
-**v2.6.0 适配 DeepSeek Harness 0.4.0-rc.2。** 仍在使用 0.3.0-rc.4 的用户可留在 [v2.4.1](https://github.com/cndoin/dsh-custom-theme/releases/tag/v2.4.1)。
+**v2.7.0 适配 DeepSeek Harness 0.4.0-rc.2。** 仍在使用 0.3.0-rc.4 的用户可留在 [v2.4.1](https://github.com/cndoin/dsh-custom-theme/releases/tag/v2.4.1)。
 
 | 模块 | 说明 |
 | --- | --- |
@@ -20,7 +20,7 @@
 | **自定义开机动画** | **10 套内置纯 GPU 动效模版**（极光徽章 / Linear 星芒光束 / 液态玻璃幕布 / Raycast 聚光灯 / macOS 流光 Hello / 极客终端启动 / 脉冲星环 / 赛博网格 / 东方水墨 / 极简绽放）+ 自定义静态/动态图片与 MP4/WebM 视频，4 种丝滑退场过渡与一键预览 |
 | **交互动效 & 浮窗** | 新回复文字淡入、输入框交互反馈、可选**右下角实时调色悬浮条**，低配机自动降载与多外观插件冲突自检 |
 | **思考程度** | 抓住滑块任意位置拖动，玻璃随速度拉伸，高光随方向移动。浮标显示档位名称和序号。松手选定，按 Esc 取消。最高档确认后，悬停或聚焦时才播放星云动画 |
-| **对话管理** | 支持工作区侧栏多选、Shift 连选、全选已展开的对话和批量移入回收站，可逐条恢复 |
+| **对话管理** | 支持侧栏多选、Shift 连选、回收站恢复、彻底删除和整组清理。删除项目目录需要单独确认完整路径 |
 | **状态 / 开销** | 外观设置保存在浏览器 `localStorage`。流畅档使用静态玻璃，系统开启减少动态效果后停用跟随光效 |
 
 在 **设置 → 自定义主题 → 启用思考程度滑条** 可以即时开关。默认开启，关闭后仍可使用原生推理等级菜单。
@@ -65,8 +65,8 @@
 >    `ModelDirectoryState` 与 `conversation.input.model.options` 的 `locked` / `reportFailure`
 >    属主属性均未改变。
 > 5. **正文宽度变量与 Conversation 滚动标记迁移**到消息列与滚动区；本插件两者都未使用，样式也不依赖。
-> 6. **Cordis 监听器选项、冒号服务键、会话搜索与辅助模型迁移**均不涉及本插件；`sessionPersistence`
->    只使用文档化的消费方调用（`list`、`stat`、`open`、`close`）。
+> 6. **会话存储**　插件继续使用 `list`、`stat`、`open`、`close` 管理回收站。彻底删除前检查
+>    `sessionPersistence.capabilities().delete`，由宿主 `workspaceRegistry.deleteSession(id)` 清理会话文件和登记。
 >
 > Windows 与 macOS 的窗口适配（Windows 标题栏拖拽修复、macOS 壁纸层的 `no-drag` 豁免）
 > 依赖的 `dataset.windowsTitlebar` / `dataset.platform` 两个标记在 0.4.0-rc.2 仍由 preload 写入，逻辑未变。
@@ -90,12 +90,12 @@ dsh plugin --profile web install
 ```bash
 sha256sum -c SHA256SUMS.txt
 mkdir -p "$HOME/.dsh/plugins/dsh-custom-theme"
-tar -xzf dsh-custom-theme-2.6.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
+tar -xzf dsh-custom-theme-2.7.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
 dsh plugin --profile web add link:"$HOME/.dsh/plugins/dsh-custom-theme"
 dsh plugin --profile web install
 ```
 
-Windows 也可以在 PowerShell 中运行 `Get-FileHash .\dsh-custom-theme-2.6.0.tgz -Algorithm SHA256`，与校验文件中的值比对。
+Windows 也可以在 PowerShell 中运行 `Get-FileHash .\dsh-custom-theme-2.7.0.tgz -Algorithm SHA256`，与校验文件中的值比对。
 
 > **没有发布到 npm。** npm 上 `dsh-custom-theme` 这个名字属于另一位作者
 > （`Sparrived`，v0.10.0），和本项目无关。本插件只通过 GitHub 分发；
@@ -122,6 +122,29 @@ grep -A6 '"dsh"' "$HOME/.dsh/profiles/web/package.json"
 2. 到 [tweakcn.com](https://tweakcn.com) 挑一套主题，点 **Copy theme CSS** 复制。
 3. 粘贴进输入框，点 **应用主题**；想把主题配色整个清掉点 **恢复默认**。
 
+### 删除工作区及对话
+
+右键点击侧栏的工作区，选择 **删除工作区及对话…**，也可以从 **设置 → 对话与项目 → 工作区项目** 打开。Harness 自带的 **删除工作区** 只移除登记，留下的对话会出现在「未分组」。
+
+清单包含该工作区的未归档对话，包括折叠的对话。核对标题和数量后，按需要选择下列操作。**两项默认都不勾选，可以单独使用。**
+
+| 选择 | 对话记录 | 项目目录 |
+| --- | --- | --- |
+| 保持默认 | 移入对话回收站，可恢复 | 保留 |
+| 仅勾选「彻底删除对话及原始会话文件」 | 跳过回收站，清除会话目录、关联子智能体记录和旁支对话 | 保留 |
+| 仅勾选「同时永久删除整个项目目录」 | 移入对话回收站，可恢复 | 输入完整路径后永久删除 |
+| 两项都勾选 | 彻底删除 | 输入完整路径后永久删除 |
+
+![同一示例项目的两个清理预览，左侧为默认状态，右侧勾选两项后等待输入完整路径](assets/workspace-cleanup.png)
+
+**永久删除目录会跳过系统回收站**，包括代码、隐藏文件、`.git` 和未提交的修改。恢复对话不会恢复项目文件或工作区登记。盘符根目录、受保护或不可用的目录、共享或嵌套项目、多目录工作区会禁用此选项。
+
+插件会保留原有归档。对话处理成功后才移除工作区。如果有任务运行、其他对话依赖记录或清单发生变化，请查看结果再重试。已完成的操作会保留。
+
+- **只删除对话**　单条和多选的确认框都可以勾选「彻底删除对话及原始会话文件」，保留工作区和项目文件。
+- **清理旧记录**　打开 **设置 → 对话与项目 → 对话回收站**，选择单条 **彻底删除** 或 **清空回收站…**，核对清单后勾选确认。永久删除的对话不可恢复。
+- **本地链接更新**　如果版本号已更新，但打开清单仍报错，在插件管理器中停用再重新启用「自定义主题」，让宿主加载新代码。
+
 ### 侧栏多选与批量删除
 
 1. 展开需要整理的工作区，点击侧栏标题旁的 **多选对话** 图标。也可以从某条对话的 **⋯ → 多选对话** 开始，这条对话会自动勾选。
@@ -136,7 +159,6 @@ grep -A6 '"dsh"' "$HOME/.dsh/profiles/web/package.json"
 - **选择范围**　空白对话、已归档的对话和折叠隐藏的行不参加全选。收起工作区会取消其中隐藏行的勾选。多选只处理对话，保留工作区和项目文件。
 - **处理中**　正在运行或仍被派生对话依赖的记录会保留。仍挂载的空闲对话会先隐藏，释放后打开回收站即可继续搬移。回收站每 4 秒重试一次，最多 30 次，之后可重新打开。
 - **单条删除和归档**　原有的 **⋯ → 删除对话…** 仍可使用。Harness 自带的 **归档会话** 会保留原位置的记录，插件不会把归档历史自动移入回收站。
-- **移除工作区**　在 **设置 → 对话与项目** 中可单独移除侧栏中的项目登记，项目文件和对话会保留。
 
 ### 总开关
 
@@ -313,7 +335,7 @@ Markdown、链接、选中和复制继续使用原生行为。系统开启「减
 
 ```bash
 node scripts/build.mjs              # 从 src/ 生成 client.js
-npm test                            # 193 项测试 + 6 个兼容性脚本
+npm test                            # 204 项测试 + 6 个兼容性脚本
 node scripts/dump-mapping.mjs X.css # 打印某套主题的完整映射表（调试用）
 ```
 
@@ -324,7 +346,7 @@ node scripts/dump-mapping.mjs X.css # 打印某套主题的完整映射表（调
 并与它逐字节比对，改歪了会直接红。`preset-sweep.mjs` 使用仓库内冻结的 tweakcn 预设快照，
 离线即可运行，不需要外部 checkout。浏览器半侧以
 `window.__ModuleLoader__.load({ id, factory })` 注册，React 由工厂参数注入（不打包），主题状态存在浏览器里；
-Host 半侧（`index.js`）负责注册受校验保护的对话回收站路由（`conversation-trash.js`）。
+宿主入口 `index.js` 注册对话回收站路由，`conversation-trash.js` 管理会话，`workspace-removal.js` 核对项目清单与目录。
 
 ---
 

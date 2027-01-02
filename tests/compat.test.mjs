@@ -14,7 +14,7 @@ const pkg = JSON.parse(await read('package.json'));
 const client = await read('client.js');
 
 test('manifest targets verified 0.4.0-rc.2 and drops the internal primitives inject', () => {
-  assert.equal(pkg.version, '2.6.0');
+  assert.equal(pkg.version, '2.7.0');
   assert.equal(pkg.engines.dsh, '^0.4.0-rc.2',
     'only the 0.4 candidate line re-verified against the live 0.4.0-rc.2 API is claimed');
   assert.ok(pkg.dsh.bundle.patch === './cordis.patch.yml');

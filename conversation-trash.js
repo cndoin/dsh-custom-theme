@@ -1,13 +1,10 @@
 import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { createWorkspaceRemovals, TrashError } from './workspace-removal.js';
 
 export const CONVERSATION_TRASH_PATH = '/api/custom-theme/conversation-trash';
 const SESSION_ID = /^(?:session-[a-z0-9][a-z0-9_-]{0,105}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 const PROJECT_DIR = /^[^<>:"/\\|?*\x00-\x1f]+$/;
-
-class TrashError extends Error {
-  constructor(code) { super(code); this.code = code; }
-}
 
 /**
  * Normalise a session creation instant to Unix epoch milliseconds.
@@ -73,7 +70,7 @@ async function restoreRequested(path) {
   return true;
 }
 
-export function createConversationTrash({ persistence, workspaces, sessions, log }) {
+export function createConversationTrash({ persistence, workspaces, sessions, log, activity }) {
   // `JsonlSessionPersistence` keeps its root on the concrete backend, which has
   // been a public `config` object since 0.3 (`config.root`); older builds also
   // exposed the resolved `root` directly. Read both, and stay unsupported when
@@ -84,6 +81,11 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
   const root = typeof configuredRoot === 'string' && isAbsolute(configuredRoot)
     ? resolve(configuredRoot) : null;
   const trash = root === null ? null : join(dirname(root), basename(root) + '.custom-theme-trash');
+  const active = async id => {
+    if (!activity) throw new TrashError('unavailable');
+    return (await activity(id)).length > 0;
+  };
+  const projects = createWorkspaceRemovals({ workspaces, sessionRoot: root, active });
   let jobs = Promise.resolve();
 
   function serialize(run) {
@@ -273,11 +275,96 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
     return {};
   }
 
+  // Harness deletes a root together with its side/subagent tree. Check
+  // every member for running work and keep independently seeded forks safe.
+  async function checkDeletionSet(id) {
+    const headers = [
+      ...(await persistence.list()).map(item => item.header),
+      ...sessions.list().map(session => session.header),
+    ];
+    const ids = new Set([id]);
+    for (const parent of ids) {
+      for (const h of headers) {
+        if (h.parentSession === parent && (h.origin === 'side' || h.origin === 'subagent')) ids.add(h.id);
+      }
+    }
+    for (const h of headers) {
+      if (h.isSeeded && ids.has(h.parentSession) && !ids.has(h.id)) throw new TrashError('dependent');
+    }
+    for (const target of ids) if (await active(target)) throw new TrashError('active');
+  }
+
+  async function purge(id, source, queuedAt) {
+    if (root === null || typeof workspaces.deleteSession !== 'function' || !persistence.capabilities?.().delete) {
+      throw new TrashError('unsupported');
+    }
+    const path = join(trash, id);
+    const entry = await directory(trash) ? await readEntry(path, id) : null;
+    if (source === 'trash') {
+      // An old tab must never delete a restored or later re-trashed chat.
+      if (!entry || queuedAt !== entry.queuedAt || await restoreRequested(path)
+        || !workspaces.archivedSessionIds.includes(id)) throw new TrashError('changed');
+    } else if (source !== 'live' || entry || workspaces.archivedSessionIds.includes(id)) {
+      throw new TrashError('archived');
+    }
+
+    // A moved record must be back under the persistence root for the native
+    // reservation to lock and verify it. Keep it archived the entire time.
+    const saved = join(path, 'session');
+    let returned = null;
+    try {
+      if (entry && await directory(saved)) {
+        const project = join(root, entry.project);
+        const target = join(project, id);
+        if (!await directory(root) || !await directory(project)) throw new TrashError('missing');
+        if (await directory(target) || sessions.get(id) || await persistence.stat(id)) throw new TrashError('conflict');
+        await rename(saved, target);
+        returned = target;
+      }
+      const stored = await persistence.stat(id);
+      if (!stored) throw new TrashError('missing');
+      if (stored.header.id !== id || stored.header.origin === 'subagent' || stored.header.origin === 'side') {
+        throw new TrashError('changed');
+      }
+      const project = projectOf(stored, id);
+      if (!await directory(root) || !await directory(join(root, project)) || !await directory(join(root, project, id))) {
+        throw new TrashError('missing');
+      }
+      if (entry && (project !== entry.project || createdAtOf(stored.header.createdAt) !== entry.createdAt)) {
+        throw new TrashError('changed');
+      }
+      await checkDeletionSet(id);
+      const latest = await persistence.stat(id);
+      if (latest?.revision !== stored.revision || latest?.header.id !== id || projectOf(latest, id) !== project
+        || workspaces.archivedSessionIds.includes(id) !== Boolean(entry)) throw new TrashError('changed');
+      const deleted = await workspaces.deleteSession(id);
+      if (!deleted.includes(id) || await persistence.stat(id)) throw new TrashError('failed');
+      returned = null;
+      if (entry) await removeRecord(path);
+      return { purged: true, deleted };
+    } catch (error) {
+      if (returned && await directory(returned) && !await directory(saved) && !sessions.get(id)) {
+        await rename(returned, saved);
+      }
+      if (error.name === 'WorkspaceSessionReleaseTimeoutError' || error.name === 'SessionAlreadyOwnedError') {
+        throw new TrashError('active');
+      }
+      throw error;
+    }
+  }
+
   return {
     list: () => serialize(() => list({ settle: true })),
-    queue(id, title, { skipArchived = false } = {}) {
+    plan: id => serialize(() => projects.plan(id)),
+    begin: (token, mode, confirmation) => serialize(() => projects.begin(token, mode, confirmation)),
+    finish: token => serialize(() => projects.finish(token)),
+    queue(id, title, { skipArchived = false, token } = {}) {
       if (!SESSION_ID.test(id)) throw new TrashError('invalid');
-      return serialize(() => queue(id, title, skipArchived));
+      return serialize(() => projects.member(token, 'queue', id, () => queue(id, title, skipArchived || token !== undefined)));
+    },
+    purge(id, source, queuedAt, token) {
+      if (!SESSION_ID.test(id)) throw new TrashError('invalid');
+      return serialize(() => projects.member(token, 'purge', id, () => purge(id, source, queuedAt)));
     },
     restore(id) {
       if (!SESSION_ID.test(id)) throw new TrashError('invalid');
@@ -294,7 +381,8 @@ export function conversationTrashRoute(service, log) {
     async fetch(request) {
       const result = (value, status = 200) => Response.json(value, { status, headers: { 'cache-control': 'no-store' } });
       if (request.headers.get('x-dsh-custom-theme') !== 'conversation-trash'
-        || request.headers.get('content-type') !== 'application/json') return result({ error: 'invalid' }, 400);
+        || request.headers.get('content-type') !== 'application/json'
+        || request.headers.get('sec-fetch-site') === 'cross-site') return result({ error: 'invalid' }, 400);
       try {
         let size = 0;
         const chunks = [];
@@ -305,10 +393,24 @@ export function conversationTrashRoute(service, log) {
         }
         const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (payload?.action === 'list') return result({ value: await service.list() });
+        if (payload?.action === 'plan' && typeof payload.id === 'string') {
+          return result({ value: await service.plan(payload.id) });
+        }
+        if (payload?.action === 'begin' && typeof payload.token === 'string'
+          && (payload.confirmation === null || typeof payload.confirmation === 'string')) {
+          return result({ value: await service.begin(payload.token, payload.mode, payload.confirmation) });
+        }
+        if (payload?.action === 'finish' && typeof payload.token === 'string') {
+          return result({ value: await service.finish(payload.token) });
+        }
         if (typeof payload?.id !== 'string') return result({ error: 'invalid' }, 400);
+        if (payload.action === 'purge' && payload.confirm === 'permanently-delete'
+          && (payload.source === 'live' || payload.source === 'trash')) {
+          return result({ value: await service.purge(payload.id, payload.source, payload.queuedAt, payload.token) });
+        }
         if (payload.action === 'queue' && typeof payload.title === 'string') {
           return result({ value: await service.queue(payload.id, payload.title, {
-            skipArchived: payload.skipArchived === true,
+            skipArchived: payload.skipArchived === true, token: payload.token,
           }) });
         }
         if (payload.action === 'restore') return result({ value: await service.restore(payload.id) });

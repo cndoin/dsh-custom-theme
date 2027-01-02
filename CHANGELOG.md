@@ -3,6 +3,26 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.7.0] - 2027-01-02
+
+### Added
+
+- **Remove workspace and chats…** reviews all unarchived chats, including collapsed
+  ones. It moves them to recoverable trash before unregistering the workspace so
+  they stay out of Ungrouped. Existing archives and project files are kept by default.
+- Permanently delete a chat, a selection or the chats in a workspace, including
+  original session files. Purge an older trash entry or empty the reviewed list.
+- Separately opt in to erasing the project folder by entering its full path.
+  The host checks the folder identity, other workspaces, active sessions and
+  current membership. It blocks shared, nested, missing and protected folders.
+
+### Verification
+
+- 204 tests, six compatibility scripts and all 42 presets passed locally.
+- Checked Chinese and English dialogs in Chrome with sample data. Tested actual file
+  operations with the installed Harness 0.4.0-rc.2 modules in temporary directories.
+  Verified the desktop preview and cancelled without deleting user data.
+
 ## [2.6.0] - 2027-01-02
 
 ### Added

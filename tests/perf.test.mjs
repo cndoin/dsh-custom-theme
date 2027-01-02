@@ -311,8 +311,10 @@ function mountReasoningHarness() {
   });
   assert.equal(typeof capturedOption, 'function', 'root option slot was registered');
   assert.ok(injectedServices.some(names => names.includes('modelDirectories')));
-  assert.equal(injectedServices.some(names => names.includes('sessions')), false,
-    'reasoning no longer depends on the private sessions.subagentAddress helper');
+  assert.equal(injectedServices.some(names => names.includes('modelDirectories') && names.includes('sessions')), false,
+    'reasoning stays independent of sessions and the private sessions.subagentAddress helper');
+  assert.ok(injectedServices.filter(names => names.includes('sessions')).every(names => names.includes('workspaces')),
+    'only workspace cleanup reads session titles and refreshes the public list');
   const failures = [];
   let tree = runtime.mount(capturedOption, {
     sessionId: 'session-1', locked: false, reportFailure: message => failures.push(message),

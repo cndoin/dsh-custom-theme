@@ -10,8 +10,10 @@ export function apply(ctx) {
     const service = createConversationTrash({
       persistence: scope.sessionPersistence, workspaces: scope.workspaceRegistry,
       sessions: scope.sessions, log: scope.logger,
+      activity: id => scope.waterfall('workspace/session-activity', { sessionId: id }, () => Promise.resolve([])),
     });
-    scope.connection.fetch.register(conversationTrashRoute(service, scope.logger));
+    scope.effect(() => scope.connection.fetch.register(conversationTrashRoute(service, scope.logger)),
+      'custom-theme: conversation trash route');
     void service.list().catch(error => scope.logger.warn('Conversation trash could not load: %s', error.message));
   });
 }

@@ -1,7 +1,7 @@
 {
   "name": "dsh-custom-theme",
-  "version": "2.6.0",
-  "description": "DeepSeek Harness themes with 42 presets, live wallpapers, liquid glass, a reasoning slider, custom startup animations and sidebar multi-select with recoverable chat trash",
+  "version": "2.7.0",
+  "description": "DeepSeek Harness themes with 42 presets, live wallpapers, liquid glass, a reasoning slider, startup animations, multi-select, chat trash and workspace cleanup",
   "type": "module",
   "main": "index.js",
   "repository": {
@@ -23,6 +23,7 @@
   "files": [
     "index.js",
     "conversation-trash.js",
+    "workspace-removal.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
@@ -36,7 +37,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/core.test.mjs && node --test tests/backdrop.test.mjs tests/conversation-trash.test.mjs tests/perf.test.mjs tests/compat.test.mjs && node scripts/format-matrix.mjs && node scripts/adversarial-probe.mjs && node scripts/generator-parity.mjs && node scripts/import-placeholder.mjs && node scripts/audit-findings.mjs && node scripts/preset-sweep.mjs",
+    "test": "node --test tests/core.test.mjs && node --test tests/backdrop.test.mjs tests/conversation-trash.test.mjs tests/workspace-removal.test.mjs tests/perf.test.mjs tests/compat.test.mjs && node scripts/format-matrix.mjs && node scripts/adversarial-probe.mjs && node scripts/generator-parity.mjs && node scripts/import-placeholder.mjs && node scripts/audit-findings.mjs && node scripts/preset-sweep.mjs",
     "check": "node scripts/build.mjs && node --check client.js && npm test"
   },
   "keywords": [
@@ -77,6 +78,9 @@
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-model-selection",
         "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-remote-access",
+        "@deepseek-ai/dsh-client-ui-context-menu",
         "@deepseek-ai/dsh-client-locale"
       ]
     }

@@ -6375,6 +6375,26 @@ function registerReasoningSlider(ctx, t, controller) {
   padding: 9px 0; border-top: 1px solid var(--dsw-alias-border-l2);
 }
 .cctConversationRowText { min-width: 0; overflow-wrap: anywhere; }
+.cctConversationRow { flex-wrap: wrap; gap: 8px; }
+.cctConversationRowText { flex: 1 1 144px; }
+.cctTrashActions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.cctTrashActions .cctButton { padding: 5px 9px; }
+.cctTrashHeading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+.cctRemovalOption { padding: 10px 12px; margin-top: 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; }
+.cctRemovalOption label { display: flex; align-items: start; gap: 8px; font-size: 13px; font-weight: 500; line-height: 19px; cursor: pointer; }
+.cctRemovalOption input[type=checkbox] { flex: none; margin: 2px 0; width: 15px; height: 15px; accent-color: var(--dsw-alias-state-error-primary); }
+.cctRemovalOption:has(input:checked) {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 6%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);
+}
+.cctRemovalOption:has(input:checked) label { color: var(--dsw-alias-state-error-primary); }
+.cctRemovalOption .cctModalStatus { margin-top: 5px; overflow-wrap: anywhere; }
+.cctRemovalPath { margin: 8px 0; font: 12px/18px ui-monospace, monospace; overflow-wrap: anywhere; user-select: text; }
+.cctRemovalOption .cctInput {
+  width: 100%; height: 36px; min-height: 0; margin-top: 8px; padding: 8px 10px; resize: none;
+}
+.cctModal:has(.cctRemovalOption) .cctBatchList { max-height: min(22vh, 178px); }
+.cctModalFooter .cctPermanent { border-color: currentColor; font-weight: 550; }
 .cctConversationRow button { flex: none; }
 .cctConversationMenuAction {
   display: block; width: 100%; padding: 7px 9px; border: 0; border-radius: 6px;
@@ -6537,15 +6557,21 @@ function reviewChats(rows, projects) {
 // Reuse the same protected, size-bounded request as single-chat deletion.
 // One outstanding request at a time lets the host finish its archive/rollback
 // and keeps later rows independent of an active chat or a failed file move.
-async function trashChats(rows, send, onProgress) {
-  const report = { moved: 0, queued: 0, failures: [] };
+async function trashChats(rows, send, onProgress, { permanent = false, fromTrash = false, token } = {}) {
+  const report = { moved: 0, queued: 0, purged: 0, failures: [] };
   const unique = new Map(rows.map(row => [row.id, row]));
   let completed = 0;
   for (const row of unique.values()) {
     const { id, title } = row;
     try {
-      const result = await send('queue', { id, title: title.slice(0, 300), skipArchived: true });
-      if (result?.moved === true) report.moved++;
+      const result = permanent
+        ? await send('purge', { id, source: fromTrash ? 'trash' : 'live', queuedAt: row.queuedAt,
+          confirm: 'permanently-delete', token })
+        : await send('queue', { id, title: title.slice(0, 300), skipArchived: true, token });
+      if (permanent) {
+        if (result?.purged !== true) throw new Error('failed');
+        report.purged++;
+      } else if (result?.moved === true) report.moved++;
       else if (result?.moved === false) report.queued++;
       else throw new Error('failed');
     } catch (error) {
@@ -6565,13 +6591,16 @@ async function conversationTrashRequest(action, target = {}) {
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || data?.value === undefined) {
+    if (response.status === 400 && data?.error === 'invalid' && ['plan', 'begin', 'purge', 'finish'].includes(action)) {
+      throw new Error('reload');
+    }
     throw new Error(data?.error ?? (response.status === 404 ? 'unavailable' : 'failed'));
   }
   return data.value;
 }
 
 function registerConversationManagement(ctx, t) {
-  ctx.inject(['workspaces'], scope => {
+  ctx.inject(['workspaces', 'sessions', 'contextMenus', 'remoteAccess'], scope => {
     const listeners = new Set();
     let state = { request: null, revision: 0, batch: null };
     const subscribe = listener => {
@@ -6592,7 +6621,8 @@ function registerConversationManagement(ctx, t) {
     const getWorkspaces = () => scope.workspaces.list.getSnapshot();
     const errorLabel = error => {
       const reason = error?.message;
-      const codes = ['active', 'archived', 'dependent', 'unsupported', 'changed', 'missing', 'conflict', 'unavailable', 'failed'];
+      const codes = ['active', 'archived', 'dependent', 'unsupported', 'changed', 'missing', 'conflict',
+        'unavailable', 'reload', 'protected', 'shared', 'confirmation', 'partial', 'failed'];
       return t(codes.includes(reason) ? `conversation.error.${reason}` : 'conversation.error.failed');
     };
 
@@ -6765,10 +6795,36 @@ function registerConversationManagement(ctx, t) {
       const [error, setError] = useState(null);
       const [result, setResult] = useState(null);
       const [completed, setCompleted] = useState(0);
-      const verb = request.action;
-      const batch = verb === 'batch';
-      const failures = batch && result ? result.failures : [];
-      const preview = batch && !result ? request.rows : failures;
+      const kind = request.action;
+      const project = kind === 'project';
+      const restoring = kind === 'restore';
+      const fromTrash = kind === 'purge';
+      const [plan, setPlan] = useState(null);
+      const [permanent, setPermanent] = useState(fromTrash);
+      const [removeFiles, setRemoveFiles] = useState(false);
+      const [typedPath, setTypedPath] = useState('');
+      const [ack, setAck] = useState(false);
+      const rows = project ? (plan?.rows ?? []) : (request.rows ?? [request]);
+      const failures = result?.failures ?? [];
+      const preview = result ? failures : restoring || kind === 'queue' ? [] : rows;
+      const count = rows.length;
+      const irreversible = permanent || removeFiles;
+      const locked = busy || (project && !plan) || (fromTrash && !ack)
+        || (removeFiles && (!plan || typedPath !== plan.path));
+      useEffect(() => {
+        if (!project) return;
+        let current = true;
+        conversationTrashRequest('plan', { id: request.id }).then(value => {
+          if (!current) return;
+          const list = scope.sessions.list.getSnapshot().byId;
+          const rows = value.ids.map(id => ({
+            id, title: list[id]?.displayTitle || list[id]?.title || t('conversation.untitled'),
+          }));
+          setPlan({ ...value, rows: reviewChats(rows, getWorkspaces().items) });
+        }).catch(cause => { if (current) setError(errorLabel(cause)); });
+        return () => { current = false; };
+      }, [request]);
+
       const close = () => { if (!inFlight.current) show(null); };
       useEffect(() => {
         restoreFocus.current = typeof document !== 'undefined' ? document.activeElement : null;
@@ -6809,57 +6865,104 @@ function registerConversationManagement(ctx, t) {
         };
       }, []);
       useEffect(() => {
-        if (result !== null) dialog.current?.querySelector?.('[data-modal-autofocus]')?.focus?.();
-      }, [result]);
+        if (result !== null && !busy) dialog.current?.querySelector?.('[data-modal-autofocus]')?.focus?.();
+      }, [result, busy]);
       async function submit() {
-        if (inFlight.current) return;
+        if (inFlight.current || locked || result) return;
         inFlight.current = true;
         setBusy(true);
         setError(null);
+        setCompleted(0);
         try {
-          if (batch) {
-            const report = await trashChats(request.rows, conversationTrashRequest, setCompleted);
-            const retry = new Set(report.failures.map(item => item.id));
-            update({ batch: retry.size && browser ? { ...emptyBatch(), selected: retry } : null });
-            setResult(report);
-          } else if (verb === 'project') {
-            await scope.workspaces.delete(request.id);
-            setResult(t('conversation.removedProject'));
+          if (restoring) {
+            await conversationTrashRequest('restore', { id: request.id });
+            setResult({});
           } else {
-            const done = await conversationTrashRequest(verb, { id: request.id, title: request.title });
-            setResult(t(verb === 'restore' ? 'conversation.restored'
-              : (done.moved ? 'conversation.trashed' : 'conversation.queued')));
+            if (project) {
+              await conversationTrashRequest('begin', {
+                token: plan.token, mode: permanent ? 'purge' : 'queue', confirmation: removeFiles ? typedPath : null,
+              });
+            }
+            const report = await trashChats(rows, conversationTrashRequest, setCompleted, {
+              permanent, fromTrash, token: plan?.token,
+            });
+            if (kind === 'batch') {
+              const retry = new Set(report.failures.map(item => item.id));
+              update({ batch: retry.size && browser ? { ...emptyBatch(), selected: retry } : null });
+            }
+            if (project && report.failures.length === 0) {
+              try {
+                report.project = await conversationTrashRequest('finish', { token: plan.token });
+              } catch (cause) { setError(errorLabel(cause)); }
+            }
+            setResult(report);
           }
           update({ revision: snapshot().revision + 1 });
+          // The host drops workspace memberships before the sidebar refreshes
+          // its list of cold sessions. Expire stale rows in every grouping.
+          try { await scope.sessions.refresh(); }
+          catch { setError(t('conversation.error.refresh')); }
         } catch (cause) { setError(errorLabel(cause)); }
         finally { inFlight.current = false; setBusy(false); }
       }
+      const choice = (key, checked, change, hint, disabled = false, extra = null) =>
+        h('div', { className: 'cctRemovalOption' },
+          h('label', null, h('input', {
+            type: 'checkbox', checked, disabled: disabled || busy,
+            onChange: event => change(event.target.checked),
+          }), t('conversation.' + key)),
+          h('p', { className: 'cctModalStatus' }, hint), extra);
+      const title = result
+        ? t(restoring ? 'conversation.restored' : project ? 'conversation.project.result' : 'conversation.result')
+        : project ? t('conversation.action.project') : restoring ? t('conversation.action.restore')
+          : format(t(permanent ? 'conversation.purge.title' : 'conversation.batch.title'), { count });
+      const description = result
+        ? restoring ? request.title : format(t(permanent ? 'conversation.purge.summary' : 'conversation.batch.summary'),
+          { ...result, failed: failures.length })
+        : project ? format(t('conversation.confirm.project'), { name: request.title })
+          : restoring ? format(t('conversation.confirm.restore'), { name: request.title })
+            : kind === 'queue' ? request.title : t(permanent ? 'conversation.purge.hint' : 'conversation.confirm.batch');
+      const submitText = restoring ? 'restore' : removeFiles ? 'files' : project ? (permanent ? 'projectPurge' : 'project')
+        : permanent ? 'purge' : 'queue';
       return h('div', {
         className: 'cctModalBackdrop',
-        onMouseDown: (event) => { if (event.target === event.currentTarget) close(); },
+        onMouseDown: event => { if (event.target === event.currentTarget) close(); },
       },
       h('div', {
         ref: dialog, className: 'cctModal', role: 'dialog', 'aria-modal': 'true',
         'aria-labelledby': 'cctConfirmTitle', 'aria-describedby': 'cctConfirmDescription', tabIndex: -1,
       },
-      h('h2', { id: 'cctConfirmTitle', className: 'cctModalTitle' },
-        batch ? format(t(result ? 'conversation.batch.done' : 'conversation.batch.title'), { count: request.rows.length })
-          : t(`conversation.action.${verb}`)),
-      h('p', { id: 'cctConfirmDescription', className: 'cctModalDescription' },
-        batch && result
-          ? format(t('conversation.batch.summary'), { ...result, failed: failures.length })
-          : format(t(`conversation.confirm.${verb}`), { name: request.title })),
+      h('h2', { id: 'cctConfirmTitle', className: 'cctModalTitle' }, title),
+      h('p', { id: 'cctConfirmDescription', className: 'cctModalDescription' }, description),
+      project && !plan && !error && h('p', { className: 'cctModalStatus' }, t('conversation.working')),
+      plan && !result && h('p', { className: 'cctModalStatus' },
+        format(t('conversation.project.count'), { count, archived: plan.archived })),
       preview.length > 0 && h('ul', { className: 'cctBatchList', tabIndex: 0 },
         preview.map(row => h('li', { key: row.id }, row.title,
           row.detail && h('div', { className: 'cctBatchDetail' }, row.detail),
           row.error && h('div', { className: 'cctConversationError' }, errorLabel(row.error))))),
-      busy && h('p', { role: 'status', className: 'cctModalStatus' },
-        batch ? format(t('conversation.batch.progress'), { done: completed, count: request.rows.length }) : t('conversation.working')),
-      busy && batch && h('progress', { className: 'cctBatchProgress', value: completed, max: request.rows.length,
+      !result && !restoring && !fromTrash && count > 0 &&
+        choice('purge.option', permanent, setPermanent,
+          t(permanent ? 'conversation.purge.hint' : 'conversation.recoverable')),
+      !result && fromTrash && choice('purge.ack', ack, setAck, t('conversation.purge.noUndo')),
+      !result && plan && choice('files.option', removeFiles, value => { setRemoveFiles(value); setTypedPath(''); },
+        plan.blocked ? errorLabel(new Error(plan.blocked)) : t('conversation.files.hint'), Boolean(plan.blocked),
+        h(React.Fragment, null,
+          h('div', { className: 'cctRemovalPath', dir: 'ltr' }, plan.path),
+          removeFiles && h('input', {
+            type: 'text', className: 'cctInput', value: typedPath, autoComplete: 'off', spellCheck: false,
+            'aria-label': t('conversation.files.type'), placeholder: t('conversation.files.type'),
+            disabled: busy, onChange: event => setTypedPath(event.target.value),
+          }))),
+      busy && !result && h('p', { role: 'status', className: 'cctModalStatus' },
+        count ? format(t('conversation.batch.progress'), { done: completed, count }) : t('conversation.working')),
+      busy && !result && count > 1 && h('progress', { className: 'cctBatchProgress', value: completed, max: count,
         'aria-label': t('conversation.working') }),
-      batch && result?.queued > 0 && h('p', { className: 'cctModalStatus' }, t('conversation.queued')),
-      batch && failures.length > 0 && h('p', { className: 'cctModalStatus' }, t('conversation.batch.retry')),
-      !batch && result !== null && h('p', { role: 'status', className: 'cctModalStatus' }, result),
+      result?.queued > 0 && h('p', { className: 'cctModalStatus' }, t('conversation.queued')),
+      kind === 'batch' && failures.length > 0 && h('p', { className: 'cctModalStatus' }, t('conversation.batch.retry')),
+      result && project && h('p', { role: 'status', className: 'cctModalStatus' },
+        t(!result.project ? 'conversation.project.kept' : result.project.files
+          ? 'conversation.files.removed' : 'conversation.removedProject')),
       error !== null && h('p', { role: 'alert', className: 'cctConversationError' }, error),
       h('div', { className: 'cctModalFooter' },
         h('button', {
@@ -6867,9 +6970,9 @@ function registerConversationManagement(ctx, t) {
           'data-modal-autofocus': true,
         }, t(result === null ? 'conversation.cancel' : 'conversation.close')),
         result === null && h('button', {
-          type: 'button', disabled: busy, onClick: submit,
-          className: verb === 'restore' ? 'cctButton' : 'cctButton cctButtonDanger',
-        }, t(batch ? 'conversation.action.queue' : `conversation.action.${verb}`)))));
+          type: 'button', disabled: locked, onClick: submit,
+          className: restoring ? 'cctButton' : 'cctButton cctButtonDanger' + (irreversible ? ' cctPermanent' : ''),
+        }, t('conversation.action.' + submitText)))));
     }
 
     function Overlay() {
@@ -6917,31 +7020,56 @@ function registerConversationManagement(ctx, t) {
         return () => { current = false; if (timer !== null) clearTimeout(timer); };
       }, [revision]);
 
-      const row = (id, title, detail, action) => h('div', { className: 'cctConversationRow', key: id },
+      const purge = entries => show({
+        action: 'purge', rows: reviewChats(entries.map(item => ({
+          ...item, title: item.title || t('conversation.untitled'),
+        })), workspaces.items),
+      });
+      const row = (id, title, detail, action, entry) => h('div', { className: 'cctConversationRow', key: id },
         h('div', { className: 'cctConversationRowText' },
           h('div', { className: 'cctTitle' }, title),
           h('div', { className: 'cctHint' }, detail)),
-        h('button', {
+        h('div', { className: 'cctTrashActions' }, h('button', {
           type: 'button', className: action === 'project' ? 'cctButton cctButtonDanger' : 'cctButton',
           onClick: () => show({ id, title, action }),
           'aria-label': `${t(`conversation.action.${action}`)} · ${title}`,
-        }, t(`conversation.action.${action}`)));
+        }, t(`conversation.action.${action}`)),
+        entry && h('button', {
+          type: 'button', className: 'cctButton cctButtonDanger', onClick: () => purge([entry]),
+          'aria-label': t('conversation.action.purge') + ' · ' + title,
+        }, t('conversation.action.purge'))));
 
       return h('div', { className: 'cctRoot' },
         h('section', { className: 'cctCard' },
-          h('h3', { className: 'cctTitle' }, t('conversation.trash')),
+          h('div', { className: 'cctTrashHeading' },
+            h('h3', { className: 'cctTitle' }, t('conversation.trash')),
+            trash.rows.length > 0 && h('button', {
+              type: 'button', className: 'cctButton cctButtonDanger', onClick: () => purge(trash.rows),
+            }, t('conversation.purge.all'))),
           h('div', { className: 'cctHint' }, t('conversation.trashHint')),
           trash.status === 'loading' && h('div', { role: 'status' }, t('conversation.working')),
           trash.error !== null && h('div', { role: 'alert', className: 'cctConversationError' }, trash.error),
           trash.status === 'ready' && trash.rows.length === 0 && h('div', { className: 'cctHint' }, t('conversation.empty')),
           trash.rows.map(entry => row(entry.id, entry.title || t('conversation.untitled'),
-            t(entry.moved ? 'conversation.trashed' : 'conversation.waiting'), 'restore'))),
+            t(entry.moved ? 'conversation.trashed' : 'conversation.waiting'), 'restore', entry))),
         h('section', { className: 'cctCard' },
           h('h3', { className: 'cctTitle' }, t('conversation.projects')),
           h('div', { className: 'cctHint' }, t('conversation.projectsHint')),
           workspaces.items.map(project => row(project.workspaceId, project.title || project.path, project.path, 'project'))));
     }
 
+    // Keep DSH's original workspace action available for people who
+    // deliberately want to keep the chats in Ungrouped.
+    scope.effect(() => scope.contextMenus.register({
+      id: 'custom-theme.workspace-cleanup', target: 'workspace', order: 290,
+      resolve: ({ workspaceId, displayTitle }) =>
+        scope.remoteAccess.source('workspace', workspaceId, 'workspace/delete').getSnapshot()
+          ? [{
+            id: 'cleanup', label: t('conversation.project.menu'), icon: { key: 'workspace.delete' },
+            danger: true, separatorBefore: true,
+            run: () => show({ id: workspaceId, title: displayTitle, action: 'project' }),
+          }] : [],
+    }), 'custom-theme: workspace cleanup');
     const register = (name, id, Component, options = {}) => {
       scope.slots.inject(name, function* () { yield scope.slots.register({ name, id, ...options }, Component); });
     };
@@ -7245,31 +7373,57 @@ const DICTIONARIES = {
     'conversation.batch.retry': '关闭后，列表中仍可见的未完成对话会保持选中，方便重试。',
     'conversation.error.archived': '这条对话已在其他位置归档，已跳过。',
     'conversation.projects': '工作区项目',
-    'conversation.projectsHint': '移除工作区会从侧栏移除项目登记，保留项目文件与对话。',
+    'conversation.projectsHint': '删除工作区及对话时，默认把未归档对话移入回收站。项目目录默认保留。',
     'conversation.empty': '回收站为空',
     'conversation.untitled': '未命名对话',
     'conversation.action.queue': '移入回收站',
     'conversation.action.restore': '恢复对话',
-    'conversation.action.project': '移除工作区',
+    'conversation.action.project': '删除工作区及对话',
     'conversation.confirm.queue': '将「{name}」移入可恢复的回收站。原工作区里的文件会保留。',
     'conversation.confirm.restore': '将「{name}」恢复到会话列表。',
-    'conversation.confirm.project': '从侧栏移除「{name}」？这个工作区的项目文件和对话仍会保留。',
+    'conversation.confirm.project': '移除「{name}」前会先处理以下对话。若有未完成的对话，将保留工作区。',
     'conversation.close': '关闭',
     'conversation.cancel': '取消',
     'conversation.working': '正在处理…',
     'conversation.restored': '对话已恢复。',
-    'conversation.removedProject': '工作区已从侧栏移除。',
+    'conversation.removedProject': '已移除工作区，项目目录已保留。',
     'conversation.trashed': '已移入回收站',
     'conversation.queued': '对话已从列表隐藏。会话释放后，打开回收站或重启 DSH 可继续搬移。',
     'conversation.waiting': '等待搬移，可撤回',
-    'conversation.error.active': '这条对话还有正在运行的工作。任务结束后再删除。',
-    'conversation.error.dependent': '另一个派生对话仍依赖这条对话的记录，因此无法移入回收站。',
-    'conversation.error.unsupported': '当前会话存储布局暂不支持回收站。',
-    'conversation.error.changed': '对话记录已经改变，操作已停止。',
+    'conversation.error.active': '仍有正在运行或被占用的会话。请在任务结束后重试。',
+    'conversation.error.dependent': '另一个派生对话仍依赖这条记录，已保留。',
+    'conversation.error.unsupported': '当前会话存储不支持此操作。',
+    'conversation.error.changed': '记录或目录已改变。请关闭窗口，重新核对。',
     'conversation.error.missing': '没有找到这条对话的记录。',
     'conversation.error.conflict': '已有同 ID 的对话，无法覆盖恢复。',
     'conversation.error.unavailable': '当前 DSH 宿主未加载回收站服务。',
+    'conversation.error.reload': '宿主可能仍在运行旧版主题。请在插件管理器中停用并重新启用「自定义主题」，再试一次。',
     'conversation.error.failed': '操作没有完成，请刷新后重试。',
+    'conversation.error.confirmation': '完整路径与预览不符。请重新确认。',
+    'conversation.error.protected': '该目录受保护、不可用或包含多个工作目录，仅可处理对话和工作区登记。',
+    'conversation.error.shared': '另一个工作区也使用该目录或与其嵌套。已禁止删除目录。',
+    'conversation.error.partial': '清理目录时遇到错误，部分文件可能已删除。请核对目录后再继续。',
+    'conversation.error.refresh': '请重新加载客户端以刷新对话列表。',
+    'conversation.result': '对话处理结果',
+    'conversation.project.menu': '删除工作区及对话…',
+    'conversation.project.count': '将处理 {count} 条对话，保留 {archived} 条已归档记录。',
+    'conversation.project.kept': '工作区清理未完成。请核对处理结果后再试。',
+    'conversation.project.result': '工作区处理结果',
+    'conversation.action.projectPurge': '彻底删除对话并移除工作区',
+    'conversation.purge.title': '彻底删除 {count} 条对话？',
+    'conversation.purge.option': '彻底删除对话及原始会话文件',
+    'conversation.purge.hint': '跳过回收站。会清除会话目录、关联的子智能体记录和旁支对话，删除后不可恢复。',
+    'conversation.purge.noUndo': '会话原始文件会被永久清除，项目目录和代码文件保留。',
+    'conversation.purge.ack': '我确认永久删除以上对话',
+    'conversation.purge.all': '清空回收站…',
+    'conversation.action.purge': '彻底删除',
+    'conversation.purge.summary': '已彻底删除 {purged} 条，未完成 {failed} 条。',
+    'conversation.recoverable': '默认移入回收站，可从「设置 → 对话与项目」恢复。',
+    'conversation.files.option': '同时永久删除整个项目目录',
+    'conversation.files.hint': '包含源代码、隐藏文件和未提交的修改。文件不进入回收站，删除后不可恢复。',
+    'conversation.files.type': '输入上方完整目录路径以确认',
+    'conversation.action.files': '永久删除目录并移除工作区',
+    'conversation.files.removed': '工作区及项目目录已删除。',
     'reasoning.label': '思考程度',
     'reasoning.enable': '启用思考程度滑条',
     'reasoning.hint': '在模型菜单里拖动预览，松开选定档位，按 Esc 取消。关闭滑条后恢复原生推理等级菜单。',
@@ -7532,31 +7686,57 @@ const DICTIONARIES = {
     'conversation.batch.retry': 'Unfinished chats still in the list stay selected for retry after you close this window.',
     'conversation.error.archived': 'This chat was archived elsewhere and was skipped.',
     'conversation.projects': 'Workspaces',
-    'conversation.projectsHint': 'Removing a workspace clears its sidebar registration. Its files and chats are kept.',
+    'conversation.projectsHint': 'Remove a workspace and move its unarchived chats to trash. Project folders are kept by default.',
     'conversation.empty': 'Trash is empty',
     'conversation.untitled': 'Untitled chat',
     'conversation.action.queue': 'Move to trash',
     'conversation.action.restore': 'Restore chat',
-    'conversation.action.project': 'Remove workspace',
+    'conversation.action.project': 'Remove workspace and chats',
     'conversation.confirm.queue': 'Move “{name}” to recoverable trash. Files in its workspace are kept.',
     'conversation.confirm.restore': 'Restore “{name}” to the chat list.',
-    'conversation.confirm.project': 'Remove “{name}” from the sidebar? Its files and chats will be kept.',
+    'conversation.confirm.project': 'The chats below will be processed before removing “{name}”. If any fail, the workspace stays.',
     'conversation.close': 'Close',
     'conversation.cancel': 'Cancel',
     'conversation.working': 'Working…',
     'conversation.restored': 'Chat restored.',
-    'conversation.removedProject': 'Workspace removed from the sidebar.',
+    'conversation.removedProject': 'Workspace removed. Its folder was kept.',
     'conversation.trashed': 'Moved to trash',
     'conversation.queued': 'The chat is hidden. After it closes, open Trash or restart DSH to finish moving it.',
     'conversation.waiting': 'Waiting to move. You can still restore it.',
-    'conversation.error.active': 'This chat still has running work. Try again after it finishes.',
-    'conversation.error.dependent': 'A fork still depends on this chat’s history.',
-    'conversation.error.unsupported': 'This chat storage layout does not support trash.',
-    'conversation.error.changed': 'The chat record changed, so the operation stopped.',
+    'conversation.error.active': 'A chat is running or in use. Try again after it finishes.',
+    'conversation.error.dependent': 'A fork still needs this history. The chat was kept.',
+    'conversation.error.unsupported': 'This chat storage does not support the requested action.',
+    'conversation.error.changed': 'The record or folder changed. Close this window and review again.',
     'conversation.error.missing': 'The chat record could not be found.',
     'conversation.error.conflict': 'A chat with the same ID already exists.',
     'conversation.error.unavailable': 'This DSH host has not loaded the trash service.',
+    'conversation.error.reload': 'The host may still be running an earlier version. Disable and re-enable Custom Theme in the plugin manager, then retry.',
     'conversation.error.failed': 'The operation did not complete. Refresh and try again.',
+    'conversation.error.confirmation': 'The full path must match the preview.',
+    'conversation.error.protected': 'This folder is protected, unavailable or part of a multi-folder workspace. Only chats and the registration can be removed.',
+    'conversation.error.shared': 'Another workspace shares or overlaps this folder. Folder deletion is disabled.',
+    'conversation.error.partial': 'Folder cleanup was interrupted. Some files may already be gone. Check the directory before continuing.',
+    'conversation.error.refresh': 'Reload the client to refresh the chat list.',
+    'conversation.result': 'Chat results',
+    'conversation.project.menu': 'Remove workspace and chats…',
+    'conversation.project.count': 'Selected chats ({count}) · Existing archives kept ({archived})',
+    'conversation.project.kept': 'Workspace cleanup was incomplete. Check the results before retrying.',
+    'conversation.project.result': 'Workspace results',
+    'conversation.action.projectPurge': 'Delete chats forever and remove workspace',
+    'conversation.purge.title': 'Permanently delete selected chats ({count})?',
+    'conversation.purge.option': 'Permanently delete chats and original session files',
+    'conversation.purge.hint': 'Skip trash and erase the session directories, including related subagent and side conversations. This cannot be undone.',
+    'conversation.purge.noUndo': 'Original session files will be erased. Project folders and code will be kept.',
+    'conversation.purge.ack': 'I confirm permanent deletion of the listed chats',
+    'conversation.purge.all': 'Empty trash…',
+    'conversation.action.purge': 'Delete forever',
+    'conversation.purge.summary': 'Permanently deleted ({purged}) · Unfinished ({failed})',
+    'conversation.recoverable': 'By default, restore trashed chats from Settings → Chats and workspaces.',
+    'conversation.files.option': 'Also permanently delete the entire project folder',
+    'conversation.files.hint': 'Includes source code, hidden files and uncommitted changes. Files bypass trash and cannot be recovered.',
+    'conversation.files.type': 'Enter the full folder path above to confirm',
+    'conversation.action.files': 'Erase folder and remove workspace',
+    'conversation.files.removed': 'Workspace and project folder deleted.',
     'reasoning.label': 'Reasoning effort',
     'reasoning.enable': 'Enable reasoning effort slider',
     'reasoning.hint': 'Drag to preview a level in the model menu. Release to apply or press Esc to cancel. Turn off the slider to restore the built-in effort menu.',
