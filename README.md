@@ -5,11 +5,13 @@ Import themes from **[tweakcn](https://tweakcn.com)**, **VS Code JSON/JSONC**, o
 
 [中文说明](README.zh-CN.md) · [Online Theme Playground](docs/playground/index.html) · [Install with an AI agent](docs/ai-install.md)
 
+**New in v2.6.0** · [Select and delete multiple chats](#select-and-delete-multiple-chats) from the workspace sidebar with one confirmation.
+
 ![Light and dark glass previews beside the reasoning slider during a drag and at maximum effort](assets/liquid-glass.png)
 
-These are the v2.5.0 controls rendered with sample model data. The active model supplies the levels and labels.
+These are the plugin controls rendered with sample model data. The active model supplies the levels and labels.
 
-**v2.5.0 targets DeepSeek Harness 0.4.0-rc.2.** If you are on 0.3.0-rc.4, stay on [v2.4.1](https://github.com/cndoin/dsh-custom-theme/releases/tag/v2.4.1).
+**v2.6.0 targets DeepSeek Harness 0.4.0-rc.2.** If you are on 0.3.0-rc.4, stay on [v2.4.1](https://github.com/cndoin/dsh-custom-theme/releases/tag/v2.4.1).
 
 ---
 
@@ -31,6 +33,7 @@ These are the v2.5.0 controls rendered with sample model data. The active model 
 | **Floating quick dock & conflict guard** | Optional collapsible corner pill for live tweaking while viewing chats, plus automatic conflict detection for overlapping DSH appearance plugins. |
 | **Interaction effects** | Optional fade-in for new reply text, button feedback and glass that stays visible while typing. |
 | **Reasoning effort** | Drag the slider in the composer's model menu and release to apply a level to the current session. Levels and labels come from the active model. The color gets stronger with higher levels, and only the highest level sparkles. The slider is hidden when there is no choice. To use the keyboard, focus Reasoning effort, press Enter, then use the arrow keys. |
+| **Chat management** | Select a range or all expanded chats in the sidebar, move them to recoverable trash together and restore individual chats. |
 | **Local storage** | Appearance preferences stay in the renderer. The host handles recoverable chat deletion. Remote wallpapers load from the address you supply. |
 
 Turn the slider on or off under **Settings → Custom theme → Enable reasoning effort slider**.
@@ -42,22 +45,21 @@ the host confirms the highest level.
 The blue-to-violet track and starfield are adapted from
 [Bai-2008/dsh-better-panel](https://github.com/Bai-2008/dsh-better-panel) (MIT).
 
-### Delete chats and remove workspaces
+### Select and delete multiple chats
 
-- In a sidebar chat's **⋯** menu, choose **Delete chat…** to move a closed chat
-  to recoverable trash. Attached chats are hidden while they wait to be moved.
-  Chats with running work or a dependent fork are kept.
-- Open **Settings → Chats and workspaces** to restore chats or remove a
-  workspace registration. The workspace's files and chats are kept.
+1. Expand the workspaces you want to tidy up. Click **Select chats** in the sidebar header, or choose **⋯ → Select chats** on a chat to start with that chat checked.
+2. Click a row to toggle it. **Shift-click** selects a range. Use **Space** or **Enter** from the keyboard. **All** covers the rows in every expanded list, including rows you can scroll to. Expand any additional chats you want to include first.
+3. Click **Delete**, review the count and titles, then confirm **Move to trash**. The review shows available workspace names for mixed selections and the last six ID characters for duplicate titles. Press **Esc** to cancel the review and again to exit selection.
+4. Check the counts for moved, waiting and unfinished chats. Each failure has a reason. Unfinished rows still in the list stay selected for retry. Restore individual chats under **Settings → Chats and workspaces → Chat trash**.
 
-> **Archive is not Delete.** DSH has its own **Archive chat** action in the same
-> menu, and it deliberately keeps the chat's files on disk. This plugin's trash
-> uses the same "archived" flag to hide a chat before moving it, so the two look
-> similar — but they are different actions with different consequences. Archived
-> chats are never touched by this plugin, and a chat only leaves the disk when
-> you use **Delete chat…**. If a chat is open while you delete it, it is hidden
-> first and moved once it closes; the trash page keeps checking until that
-> happens, so you do not have to reopen it.
+![Three sample chats selected in a light sidebar and listed in the dark confirmation dialog](assets/batch-chats.png)
+
+*The preview uses the plugin controls with fictional chat titles.*
+
+- **Selection scope** · Blank chats, archived chats and hidden rows are excluded. Collapsing a group clears its hidden selections. Batch deletion keeps workspaces and project files.
+- **While work is running** · Active chats and histories needed by a fork are kept. Attached idle chats are hidden first. Once released, open Trash to finish moving them. Trash retries every four seconds for up to 30 attempts. Reopen it to check again.
+- **Single chats and archives** · **⋯ → Delete chat…** still works. Harness keeps its own archived chats in place. The plugin never sweeps native archives into trash.
+- **Remove a workspace** · The separate action under **Settings → Chats and workspaces** removes its sidebar registration and keeps its files and chats.
 
 ### Streaming and interaction effects
 
@@ -80,13 +82,14 @@ for CSS Custom Highlights. Wallpaper, glass and interaction effects start off.
 - Node.js 24.22.3 or a newer 24.x, or 26.13.1 and above (see `engines.node`), for development
   and rebuilding `client.js`. **Running the plugin needs no build step**: the generated
   `client.js` is committed.
-- **Compatibility (verified 2027-01-01 against the installed 0.4.0-rc.2 build): DSH
+- **Compatibility (verified 2027-01-02 against the installed 0.4.0-rc.2 build): DSH
   0.4.0-rc.2** — `engines.dsh` is `^0.4.0-rc.2`. Every runtime contract was re-checked
   inside the current `app.asar`: the `__ModuleLoader__.load({ id, factory })` closure
   factory, `ctx.theme.overrideTokens` (still requires a `{ light, dark }` pair),
   `ctx.locale.register` / `bind`, the slots this plugin registers into
   (`settings.section`, `settings.section.icon`, `conversation.input.model.options`,
-  `shell.overlay`, `sidebar.workspaces.session.menu.item`), the generator form of
+  `shell.overlay`, `sidebar.workspaces.header.action`, `sidebar.workspaces.session.row.action`,
+  `sidebar.workspaces.session.menu.item`), the generator form of
   `ctx.slots.inject` used for the settings section, the `connection.fetch.register`
   exact-route contract (`{ path, methods, requestBody, fetch }`), the host services
   `connection`, `workspaceRegistry`, `sessionPersistence` and `sessions`, and the stable
@@ -146,12 +149,12 @@ The archive includes the built `client.js`.
 ```bash
 sha256sum -c SHA256SUMS.txt
 mkdir -p "$HOME/.dsh/plugins/dsh-custom-theme"
-tar -xzf dsh-custom-theme-2.5.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
+tar -xzf dsh-custom-theme-2.6.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
 dsh plugin --profile web add link:"$HOME/.dsh/plugins/dsh-custom-theme"
 dsh plugin --profile web install
 ```
 
-On Windows, compare `Get-FileHash .\dsh-custom-theme-2.5.0.tgz -Algorithm SHA256`
+On Windows, compare `Get-FileHash .\dsh-custom-theme-2.6.0.tgz -Algorithm SHA256`
 with the value in the checksum file.
 
 > **Not on npm.** The name `dsh-custom-theme` on the public registry belongs to a different
@@ -363,7 +366,7 @@ The parser is exercised against a matrix of real generator outputs, not just the
 | Single-palette community exports | companion dark/light scheme derived from luminance |
 | `dsct1:` share codes | decoded to CSS + mapping options, even inside a sentence |
 
-`npm test` runs 188 unit tests plus six compatibility scripts.
+`npm test` runs 193 tests plus six compatibility scripts.
 
 ```
 ALL FORMATS PASS                 0 case(s) need attention
@@ -490,7 +493,7 @@ client.js               Generated browser half — committed, no build step at i
 index.js                Host half: registers the token-guarded conversation-trash route.
 conversation-trash.js   Host-side trash storage over workspaceRegistry + sessionPersistence.
 cordis.patch.yml        Inserts only this plugin's own entry.
-tests/                  188 unit tests, including a VM end-to-end DOM injection check.
+tests/                  193 tests, including a VM end-to-end DOM injection check.
 tests/fixtures/         Self-contained fact snapshots: 8 theme exports, the 42
                         tweakcn presets, the DSH token-name / declaration sheets.
 scripts/                Compatibility / adversarial / generator-parity probes.
@@ -522,7 +525,7 @@ the same code the tests import.
 
 ```bash
 node scripts/build.mjs     # regenerate client.js
-npm test                   # 188 unit tests + 6 compatibility scripts
+npm test                   # 193 tests + 6 compatibility scripts
 npm run check              # build + node --check + full test
 ```
 

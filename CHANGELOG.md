@@ -3,6 +3,27 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.6.0] - 2027-01-02
+
+### Added
+
+- Select chats from the workspace header or a chat menu. Click rows, Shift-click a range,
+  or select all listed chats across expanded workspaces. Esc exits selection.
+- Review titles once before moving chats to recoverable trash. Mixed selections show
+  workspace names when available. Duplicate titles include a short ID.
+- Track progress and see separate totals for moved, waiting and unfinished chats.
+  Unfinished rows stay selected if still visible. Active chats, histories needed by forks,
+  existing archives, unselected chats and project files are preserved.
+
+### Verification
+
+- Windows Harness 0.4.0-rc.2 loaded the sidebar controls. Checked selection, confirmation
+  preview, cancellation, select all, clear and Esc without removing personal chats.
+- Tested moves and restores against temporary JSONL directories via the host route.
+  A React browser fixture covered range selection, partial failure, retry, keyboard
+  controls, collapsed groups, narrow layouts and both locales in light and dark modes.
+- 193 Node tests and six compatibility scripts passed, including all 42 presets.
+
 ## [2.5.0] - 2027-01-01
 
 ### Added

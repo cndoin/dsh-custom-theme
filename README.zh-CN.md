@@ -4,11 +4,13 @@
 
 [English](README.md) · [在线免安装预览（Playground）](docs/playground/index.html)
 
+**v2.6.0 新增 [侧栏多选与批量删除](#侧栏多选与批量删除)**。在工作区标题旁点「多选对话」，勾选后只需确认一次。
+
 ![浅色模式拖动思考滑条、深色模式选中最高档，以及两种模式下的玻璃预览](assets/liquid-glass.png)
 
-图中使用 v2.5.0 实际控件和示例模型数据。可选档位由当前模型决定。
+图中使用实际控件和示例模型数据。可选档位由当前模型决定。
 
-**v2.5.0 适配 DeepSeek Harness 0.4.0-rc.2。** 仍在使用 0.3.0-rc.4 的用户可留在 [v2.4.1](https://github.com/cndoin/dsh-custom-theme/releases/tag/v2.4.1)。
+**v2.6.0 适配 DeepSeek Harness 0.4.0-rc.2。** 仍在使用 0.3.0-rc.4 的用户可留在 [v2.4.1](https://github.com/cndoin/dsh-custom-theme/releases/tag/v2.4.1)。
 
 | 模块 | 说明 |
 | --- | --- |
@@ -18,6 +20,7 @@
 | **自定义开机动画** | **10 套内置纯 GPU 动效模版**（极光徽章 / Linear 星芒光束 / 液态玻璃幕布 / Raycast 聚光灯 / macOS 流光 Hello / 极客终端启动 / 脉冲星环 / 赛博网格 / 东方水墨 / 极简绽放）+ 自定义静态/动态图片与 MP4/WebM 视频，4 种丝滑退场过渡与一键预览 |
 | **交互动效 & 浮窗** | 新回复文字淡入、输入框交互反馈、可选**右下角实时调色悬浮条**，低配机自动降载与多外观插件冲突自检 |
 | **思考程度** | 抓住滑块任意位置拖动，玻璃随速度拉伸，高光随方向移动。浮标显示档位名称和序号。松手选定，按 Esc 取消。最高档确认后，悬停或聚焦时才播放星云动画 |
+| **对话管理** | 支持工作区侧栏多选、Shift 连选、全选已展开的对话和批量移入回收站，可逐条恢复 |
 | **状态 / 开销** | 外观设置保存在浏览器 `localStorage`。流畅档使用静态玻璃，系统开启减少动态效果后停用跟随光效 |
 
 在 **设置 → 自定义主题 → 启用思考程度滑条** 可以即时开关。默认开启，关闭后仍可使用原生推理等级菜单。
@@ -33,12 +36,13 @@
 
 下文命令用于 CLI 管理的 `web` 配置。开发环境使用 Node.js 24.22.3 或更新的 24.x，或 26.13.1 及以上。
 
-> **版本兼容性（2027-01-01 核对，安装版 0.4.0-rc.2）**：仅声明已实测的
+> **版本兼容性（2027-01-02 核对，安装版 0.4.0-rc.2）**：仅声明已实测的
 > **DSH 0.4.0-rc.2**（`engines.dsh` 为 `^0.4.0-rc.2`）。
 > 已逐一核对 `app.asar` 与运行中的桌面组合：`__ModuleLoader__.load({id, factory})` 的闭包工厂、
 > `ctx.theme.overrideTokens`（仍要求 `{ light, dark }` 成对）、`ctx.locale.register` / `bind`、
 > `settings.section` / `settings.section.icon` / `conversation.input.model.options` /
-> `shell.overlay` / `sidebar.workspaces.session.menu.item` 插槽、
+> `shell.overlay` / `sidebar.workspaces.header.action` / `sidebar.workspaces.session.row.action` /
+> `sidebar.workspaces.session.menu.item` 插槽、
 > `slots.inject` 依赖的 generator 形式、`connection.fetch.register` 的
 > `{ path, methods, requestBody, fetch }` 精确路由契约，宿主服务 `connection` /
 > `workspaceRegistry` / `sessionPersistence` / `sessions`，以及 `body[data-ds-dark-theme]` /
@@ -86,12 +90,12 @@ dsh plugin --profile web install
 ```bash
 sha256sum -c SHA256SUMS.txt
 mkdir -p "$HOME/.dsh/plugins/dsh-custom-theme"
-tar -xzf dsh-custom-theme-2.5.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
+tar -xzf dsh-custom-theme-2.6.0.tgz -C "$HOME/.dsh/plugins/dsh-custom-theme" --strip-components=1
 dsh plugin --profile web add link:"$HOME/.dsh/plugins/dsh-custom-theme"
 dsh plugin --profile web install
 ```
 
-Windows 也可以在 PowerShell 中运行 `Get-FileHash .\dsh-custom-theme-2.5.0.tgz -Algorithm SHA256`，与校验文件中的值比对。
+Windows 也可以在 PowerShell 中运行 `Get-FileHash .\dsh-custom-theme-2.6.0.tgz -Algorithm SHA256`，与校验文件中的值比对。
 
 > **没有发布到 npm。** npm 上 `dsh-custom-theme` 这个名字属于另一位作者
 > （`Sparrived`，v0.10.0），和本项目无关。本插件只通过 GitHub 分发；
@@ -118,15 +122,21 @@ grep -A6 '"dsh"' "$HOME/.dsh/profiles/web/package.json"
 2. 到 [tweakcn.com](https://tweakcn.com) 挑一套主题，点 **Copy theme CSS** 复制。
 3. 粘贴进输入框，点 **应用主题**；想把主题配色整个清掉点 **恢复默认**。
 
-### 删除对话和移除工作区
+### 侧栏多选与批量删除
 
-- 对话行的 **⋯ → 删除对话…** 会先确认，再把已关闭的对话移入可恢复的回收站。仍挂载的对话会先从列表隐藏，释放后打开回收站可继续搬移。正在运行的会话、仍被派生对话依赖的记录会被保留。
-- 在 **设置 → 对话与项目** 可以恢复对话，也可以移除工作区的侧栏登记。移除工作区会保留目录文件与对话。
+1. 展开需要整理的工作区，点击侧栏标题旁的 **多选对话** 图标。也可以从某条对话的 **⋯ → 多选对话** 开始，这条对话会自动勾选。
+2. 点击对话行切换勾选。按住 **Shift** 点击另一行可连续选择，键盘可用 **空格** 或 **Enter** 切换。**全选** 覆盖各个已展开列表中已显示的对话，包括需要滚动才能看到的行。要选更多，请先展开对应的工作区和更多对话。
+3. 点击 **删除**，核对条数和标题，再点 **移入回收站**。跨工作区时会显示可用的工作区名称，重名对话会附上对话编号末六位。按 **Esc** 可取消确认，回到列表后再按一次可退出多选。
+4. 查看已移入、等待搬移和未完成的数量。失败记录会显示原因，关闭后仍在列表中的失败项保持选中，方便重试。要恢复某条对话，打开 **设置 → 对话与项目 → 对话回收站**。
 
-> **「归档」不是「删除」。** 同一个 **⋯** 菜单里 DSH 自己也有一项 **归档会话**，它刻意保留对话文件。
-> 本插件的回收站复用了同一个「已归档」标记来先把对话从列表隐藏，所以两者看起来很像，但后果不同：
-> **归档**的对话本插件一概不碰；只有用 **删除对话…** 才会真的把文件移走。
-> 删除时如果对话还开着，它会先隐藏、等你关掉后再搬；回收站页面会一直轮询到搬完为止，不用你手动重开。
+![浅色侧栏选择三条对话，深色确认框列出相同的三条标题](assets/batch-chats.png)
+
+*示例使用插件实际控件和虚构的对话标题。*
+
+- **选择范围**　空白对话、已归档的对话和折叠隐藏的行不参加全选。收起工作区会取消其中隐藏行的勾选。多选只处理对话，保留工作区和项目文件。
+- **处理中**　正在运行或仍被派生对话依赖的记录会保留。仍挂载的空闲对话会先隐藏，释放后打开回收站即可继续搬移。回收站每 4 秒重试一次，最多 30 次，之后可重新打开。
+- **单条删除和归档**　原有的 **⋯ → 删除对话…** 仍可使用。Harness 自带的 **归档会话** 会保留原位置的记录，插件不会把归档历史自动移入回收站。
+- **移除工作区**　在 **设置 → 对话与项目** 中可单独移除侧栏中的项目登记，项目文件和对话会保留。
 
 ### 总开关
 
@@ -303,7 +313,7 @@ Markdown、链接、选中和复制继续使用原生行为。系统开启「减
 
 ```bash
 node scripts/build.mjs              # 从 src/ 生成 client.js
-npm test                            # 188 项单测 + 6 个兼容性脚本
+npm test                            # 193 项测试 + 6 个兼容性脚本
 node scripts/dump-mapping.mjs X.css # 打印某套主题的完整映射表（调试用）
 ```
 

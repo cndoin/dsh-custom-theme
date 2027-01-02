@@ -1,7 +1,7 @@
 {
   "name": "dsh-custom-theme",
-  "version": "2.5.0",
-  "description": "All-in-one DeepSeek Harness appearance suite: tweakcn/VS Code/Base16 themes with 42 presets & WCAG 2.1 guard, IndexedDB image/video wallpapers, theme-synced WebGL shaders, Fresnel liquid glass, reasoning slider, and custom startup animations",
+  "version": "2.6.0",
+  "description": "DeepSeek Harness themes with 42 presets, live wallpapers, liquid glass, a reasoning slider, custom startup animations and sidebar multi-select with recoverable chat trash",
   "type": "module",
   "main": "index.js",
   "repository": {

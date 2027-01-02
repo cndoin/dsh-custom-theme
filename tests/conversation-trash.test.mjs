@@ -4,11 +4,74 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { conversationTrashRoute, createConversationTrash } from '../conversation-trash.js';
+import { selectChats, reviewChats, trashChats } from '../src/conversation-management.js';
 
 const id = 'session-example';
 const createdAt = '2026-06-01T10:00:00.000Z';
 /** DSH 0.3 stores the same instant as epoch milliseconds (`SessionHeader.createdAt: number`). */
 const createdAtMs = Date.parse(createdAt);
+
+const visible = ['four', 'one', 'two', 'three'].map(id => ({ id, title: 'Same title' }));
+const start = { selected: new Set(), anchor: null };
+
+test('Shift uses the rendered order in either direction, without changing an earlier selection', () => {
+  const one = selectChats(start, visible, 'two');
+  const range = selectChats(one, visible, 'four', true);
+  assert.deepEqual(range.selected, new Set(['four', 'one', 'two']));
+  assert.deepEqual(one.selected, new Set(['two']));
+  assert.equal(range.anchor, 'two');
+  const cleared = selectChats(range, visible, 'one', true);
+  assert.deepEqual(cleared.selected, new Set(['four']));
+  assert.deepEqual(selectChats(cleared, visible, 'three', true).selected, new Set(['four', 'two', 'three']));
+});
+
+test('select all and clear are limited to expanded chats and ignore stale anchors and new arrivals', () => {
+  const partial = selectChats(start, visible, 'one');
+  const full = selectChats(partial, visible, 'all');
+  assert.equal(full.selected.size, 4);
+  assert.equal(selectChats(full, visible, 'all').selected.size, 0);
+  const collapsed = selectChats(partial, visible.slice(2));
+  assert.equal(collapsed.selected.size, 0);
+  assert.equal(collapsed.anchor, null);
+  const added = selectChats(full, [...visible.slice(1), { id: 'new' }]);
+  assert.equal(added.count, 4);
+  assert.deepEqual(added.selected, new Set(['one', 'two', 'three']));
+  assert.deepEqual(selectChats(added, [], 'all').selected, new Set());
+});
+
+test('review separates same-title chats and workspaces without changing stored titles or including paths', () => {
+  const projects = [
+    { title: 'First', sessionIds: ['four', 'three'], path: '/not-for-display' },
+    { title: 'Second', sessionIds: ['one'], path: '/not-for-display' },
+  ];
+  const rows = reviewChats([...visible, { id: 'new', title: 'Unique' }], projects);
+  assert.deepEqual(rows.map(row => row.detail), ['First · …four', 'Second · …one', '…two', 'First · …three', '']);
+  assert.equal(rows[0].title, 'Same title');
+  assert.equal(reviewChats(visible.slice(0, 1), projects)[0].detail, '');
+  assert.equal(JSON.stringify(rows).includes('/not-for-display'), false);
+});
+
+test('batch deduplicates IDs, sends bounded requests serially and reports malformed or failed responses', async () => {
+  const calls = [], progress = [];
+  let busy = false;
+  const report = await trashChats([...visible, visible[0]], async (action, target) => {
+    assert.equal(action, 'queue');
+    assert.equal(target.skipArchived, true);
+    assert.equal(busy, false);
+    busy = true;
+    calls.push(target.id);
+    await new Promise(resolve => setImmediate(resolve));
+    busy = false;
+    if (target.id === 'one') throw new Error('unavailable');
+    if (target.id === 'two') return {};
+    return { moved: target.id === 'four' };
+  }, count => progress.push(count));
+  assert.deepEqual(calls, visible.map(row => row.id));
+  assert.deepEqual(progress, [1, 2, 3, 4]);
+  assert.equal(report.moved, 1);
+  assert.equal(report.queued, 1);
+  assert.deepEqual(report.failures.map(row => [row.id, row.error.message]), [['one', 'unavailable'], ['two', 'failed']]);
+});
 
 async function makeFixture(t, sessionId = id, options = {}) {
   const home = await mkdtemp(join(tmpdir(), 'custom-theme-trash-test-'));
@@ -77,6 +140,44 @@ async function makeFixture(t, sessionId = id, options = {}) {
   });
   return { service: makeService(), makeService, state, archived, artifact, moved, projectFile, root, home };
 }
+
+test('batch via the host route preserves active, dependent, archived and unselected chats and restores the rest', async t => {
+  const imported = '9c3af882-3c8b-4e30-a013-18c77f2b68a4';
+  const ids = ['session-a', 'session-active', 'session-fork', 'session-archived', 'session-live', imported, 'session-unselected'];
+  const fixtures = new Map();
+  for (const chat of ids) fixtures.set(chat, await makeFixture(t, chat, { configRoot: true, numericCreatedAt: true }));
+  fixtures.get('session-active').state.active = true;
+  fixtures.get('session-fork').state.dependent = true;
+  fixtures.get('session-live').state.live = true;
+  fixtures.get('session-archived').archived.add('session-archived');
+  const send = async (action, target) => {
+    const route = conversationTrashRoute(fixtures.get(target.id).service);
+    const response = await route.fetch(new Request(`http://localhost${route.path}`, {
+      method: 'POST', body: JSON.stringify({ action, ...target }),
+      headers: { 'content-type': 'application/json', 'x-dsh-custom-theme': 'conversation-trash' },
+    }));
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error);
+    return body.value;
+  };
+  const targets = ids.slice(0, -1).map(id => ({ id, title: '对话'.repeat(1500) }));
+  const report = await trashChats(targets, send, () => {});
+  assert.equal(report.moved, 2);
+  assert.equal(report.queued, 1);
+  assert.deepEqual(report.failures.map(row => row.error.message), ['active', 'dependent', 'archived']);
+  for (const [id, fixture] of fixtures) {
+    const { service, artifact, archived, moved, projectFile } = fixture;
+    if (['session-a', imported, 'session-live'].includes(id)) {
+      assert.equal((await service.list())[0].title.length, 300);
+      if (id !== 'session-live') assert.equal(await readFile(moved, 'utf8'), 'saved conversation');
+      await send('restore', { id });
+    }
+    assert.deepEqual(await service.list(), []);
+    assert.equal(archived.has(id), id === 'session-archived');
+    assert.equal(await readFile(artifact, 'utf8'), 'saved conversation');
+    assert.equal(await readFile(projectFile, 'utf8'), 'project output');
+  }
+});
 
 test('moves a closed conversation to recoverable trash and restores its exact files', async t => {
   const { service, artifact, moved, archived, projectFile, state } = await makeFixture(t);

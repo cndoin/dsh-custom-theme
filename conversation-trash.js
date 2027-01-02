@@ -182,7 +182,7 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
     return rows.sort((left, right) => right.queuedAt.localeCompare(left.queuedAt));
   }
 
-  async function queue(id, title) {
+  async function queue(id, title, skipArchived) {
     if (root === null) throw new TrashError('unsupported');
     await mkdir(trash, { recursive: true, mode: 0o700 });
     await directory(trash);
@@ -198,6 +198,10 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
     if (entry !== null && (entry.createdAt !== createdAt || entry.project !== project)) throw new TrashError('changed');
     await assertNoDependent(id);
     const created = entry === null;
+    // A second window can archive a chat between the batch preview and its
+    // turn in the queue. Never convert that native archive into a trash entry.
+    const alreadyArchived = () => skipArchived && created && workspaces.archivedSessionIds.includes(id);
+    if (alreadyArchived()) throw new TrashError('archived');
     if (created) {
       entry = { id, project, createdAt, title: title.slice(0, 300), queuedAt: new Date().toISOString() };
       if (await directory(path)) await rmdir(path);
@@ -213,6 +217,10 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
         await rmdir(temporary).catch(() => {});
         throw error;
       }
+    }
+    if (alreadyArchived()) {
+      await removeRecord(path);
+      throw new TrashError('archived');
     }
     try {
       await workspaces.archiveSession(id);
@@ -267,9 +275,9 @@ export function createConversationTrash({ persistence, workspaces, sessions, log
 
   return {
     list: () => serialize(() => list({ settle: true })),
-    queue(id, title) {
+    queue(id, title, { skipArchived = false } = {}) {
       if (!SESSION_ID.test(id)) throw new TrashError('invalid');
-      return serialize(() => queue(id, title));
+      return serialize(() => queue(id, title, skipArchived));
     },
     restore(id) {
       if (!SESSION_ID.test(id)) throw new TrashError('invalid');
@@ -299,7 +307,9 @@ export function conversationTrashRoute(service, log) {
         if (payload?.action === 'list') return result({ value: await service.list() });
         if (typeof payload?.id !== 'string') return result({ error: 'invalid' }, 400);
         if (payload.action === 'queue' && typeof payload.title === 'string') {
-          return result({ value: await service.queue(payload.id, payload.title) });
+          return result({ value: await service.queue(payload.id, payload.title, {
+            skipArchived: payload.skipArchived === true,
+          }) });
         }
         if (payload.action === 'restore') return result({ value: await service.restore(payload.id) });
         return result({ error: 'invalid' }, 400);
